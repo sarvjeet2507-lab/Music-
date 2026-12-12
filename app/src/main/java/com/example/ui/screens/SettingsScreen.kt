@@ -27,9 +27,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.CircularProgressIndicator
 import com.example.R
 import com.example.data.local.AppThemeMode
 import com.example.player.RepeatModeState
+import com.example.player.SoundQualityProfile
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.formatAlbumDuration
 import com.example.ui.components.formatBytesMb
@@ -45,6 +49,11 @@ fun SettingsScreen(
     bottomInsetPadding: Dp,
     onSelectThemeMode: (AppThemeMode) -> Unit,
     onToggleDynamicBlur: (Boolean) -> Unit,
+    onSelectSoundQuality: (SoundQualityProfile) -> Unit,
+    onToggleSmoothFade: (Boolean) -> Unit,
+    onConnectSpotify: () -> Unit,
+    onSyncSpotify: () -> Unit,
+    onDisconnectSpotify: () -> Unit,
     onToggleAutoNext: (Boolean) -> Unit,
     onToggleShuffle: (Boolean) -> Unit,
     onSelectRepeatMode: (RepeatModeState) -> Unit,
@@ -85,7 +94,7 @@ fun SettingsScreen(
                         color = colors.textPrimary
                     )
                     Text(
-                        text = "Theme, playback controls, battery engine & offline storage",
+                        text = "Ultra-smooth audio DSP, Spotify sync, theme & playback controls",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary
                     )
@@ -96,6 +105,209 @@ fun SettingsScreen(
                     tint = colors.accentPrimary,
                     modifier = Modifier.size(30.dp)
                 )
+            }
+        }
+
+        // 0. Ultra-Smooth Sound Quality & Audio Mastering Card
+        item(key = "settings_sound_quality_card") {
+            val activeProfile = settings.soundQualityProfile
+            GlassPanel(
+                shape = RoundedCornerShape(26.dp),
+                tintColor = colors.glassMedium,
+                accentBorder = colors.accentPrimary.copy(alpha = 0.65f)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = AuraIcons.SoundWave,
+                            contentDescription = null,
+                            tint = colors.accentPrimary,
+                            modifier = Modifier.size(21.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "Ultra-Smooth Sound Quality",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                text = "32-bit float PCM mastering • ${activeProfile.description}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.textSecondary
+                            )
+                        }
+                    }
+
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(SoundQualityProfile.entries, key = { it.name }) { profile ->
+                            val selected = activeProfile == profile
+                            GlassPanel(
+                                modifier = Modifier.testTag("settings_sound_${profile.name.lowercase()}"),
+                                shape = RoundedCornerShape(16.dp),
+                                tintColor = if (selected) colors.accentPrimary.copy(alpha = 0.22f) else colors.glassSubtle,
+                                accentBorder = if (selected) colors.accentPrimary else null,
+                                onClick = { onSelectSoundQuality(profile) }
+                            ) {
+                                Text(
+                                    text = profile.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (selected) colors.accentPrimary else colors.textSecondary,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    SettingsSwitchRow(
+                        title = "Ultra-Smooth Audio Fade",
+                        subtitle = "Silky 180ms volume ramp on Play & Pause with zero audio clicks or pops",
+                        checked = settings.smoothFadeEnabled,
+                        onCheckedChange = onToggleSmoothFade,
+                        accentColor = colors.accentEmerald,
+                        testTag = "settings_smooth_fade_switch"
+                    )
+                }
+            }
+        }
+
+        // 0b. Spotify Catalog & Account Sync Card
+        item(key = "settings_spotify_card") {
+            val spotify = uiState.spotifySession
+            GlassPanel(
+                shape = RoundedCornerShape(26.dp),
+                tintColor = colors.glassMedium,
+                accentBorder = colors.accentEmerald.copy(alpha = 0.6f)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = AuraIcons.SpotifyWaves,
+                            contentDescription = null,
+                            tint = colors.accentEmerald,
+                            modifier = Modifier.size(21.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Spotify Catalog Sync",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                text = when {
+                                    spotify.isConnected -> "Connected as ${spotify.displayName.ifBlank { "Spotify Listener" }} • ${uiState.spotifySavedTracks.size} Liked & ${uiState.spotifyPlaylists.size} Playlists"
+                                    spotify.isConfigured -> "Sign in with Spotify OAuth to search all Spotify songs, Liked Songs & Playlists"
+                                    else -> "Set SPOTIFY_CLIENT_ID in AI Studio Secrets panel (redirect: auraplay://spotify-callback) to link Spotify"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.textSecondary
+                            )
+                        }
+                    }
+
+                    if (spotify.isConnected) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            GlassPanel(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_spotify_sync_button"),
+                                shape = RoundedCornerShape(16.dp),
+                                tintColor = colors.accentEmerald.copy(alpha = 0.18f),
+                                accentBorder = colors.accentEmerald,
+                                onClick = { if (!uiState.isSyncingSpotify) onSyncSpotify() }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 11.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (uiState.isSyncingSpotify) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            color = colors.accentEmerald,
+                                            strokeWidth = 2.dp
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                    }
+                                    Text(
+                                        text = if (uiState.isSyncingSpotify) "Syncing…" else "Sync Library",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = colors.accentEmerald
+                                    )
+                                }
+                            }
+
+                            GlassPanel(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_spotify_disconnect_button"),
+                                shape = RoundedCornerShape(16.dp),
+                                tintColor = colors.glassStrong,
+                                onClick = onDisconnectSpotify
+                            ) {
+                                Text(
+                                    text = "Disconnect",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.textSecondary,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .padding(vertical = 11.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        GlassPanel(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_spotify_connect_button"),
+                            shape = RoundedCornerShape(16.dp),
+                            tintColor = colors.accentEmerald.copy(alpha = 0.18f),
+                            accentBorder = colors.accentEmerald,
+                            onClick = onConnectSpotify
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = AuraIcons.SpotifyWaves,
+                                    contentDescription = null,
+                                    tint = colors.accentEmerald,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Connect Spotify Account",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.accentEmerald
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 

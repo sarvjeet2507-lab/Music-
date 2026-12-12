@@ -486,6 +486,81 @@ object AuraIcons {
         }
     }
 
+    val ArtistMic: ImageVector by lazy {
+        icon("ArtistMic") {
+            path(
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(12f, 2f)
+                curveTo(10.34f, 2f, 9f, 3.34f, 9f, 5f)
+                verticalLineTo(11f)
+                curveTo(9f, 12.66f, 10.34f, 14f, 12f, 14f)
+                reflectiveCurveTo(15f, 12.66f, 15f, 11f)
+                verticalLineTo(5f)
+                curveTo(15f, 3.34f, 13.66f, 2f, 12f, 2f)
+                close()
+                moveTo(19f, 10f)
+                verticalLineTo(11f)
+                curveTo(19f, 14.87f, 15.87f, 18f, 12f, 18f)
+                reflectiveCurveTo(5f, 14.87f, 5f, 11f)
+                verticalLineTo(10f)
+                moveTo(12f, 18f)
+                verticalLineTo(22f)
+                moveTo(8f, 22f)
+                horizontalLineTo(16f)
+            }
+        }
+    }
+
+    val SoundWave: ImageVector by lazy {
+        icon("SoundWave") {
+            path(
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 2.1f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(3f, 10f)
+                verticalLineTo(14f)
+                moveTo(7.5f, 6f)
+                verticalLineTo(18f)
+                moveTo(12f, 3f)
+                verticalLineTo(21f)
+                moveTo(16.5f, 7f)
+                verticalLineTo(17f)
+                moveTo(21f, 10f)
+                verticalLineTo(14f)
+            }
+        }
+    }
+
+    val SpotifyWaves: ImageVector by lazy {
+        icon("SpotifyWaves") {
+            path(
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(12f, 2f)
+                curveTo(6.48f, 2f, 2f, 6.48f, 2f, 12f)
+                reflectiveCurveTo(6.48f, 22f, 12f, 22f)
+                reflectiveCurveTo(22f, 17.52f, 22f, 12f)
+                reflectiveCurveTo(17.52f, 2f, 12f, 2f)
+                close()
+                moveTo(7.2f, 9.6f)
+                quadTo(12.2f, 8.1f, 17.2f, 10.4f)
+                moveTo(8.1f, 12.8f)
+                quadTo(12.1f, 11.7f, 16.1f, 13.5f)
+                moveTo(9.0f, 15.8f)
+                quadTo(12.0f, 15.1f, 15.0f, 16.4f)
+            }
+        }
+    }
+
     private fun icon(name: String, builder: ImageVector.Builder.() -> Unit): ImageVector {
         return ImageVector.Builder(
             name = name,

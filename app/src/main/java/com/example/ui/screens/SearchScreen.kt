@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.TrackEntity
 import com.example.data.remote.MusicAlbum
+import com.example.data.remote.MusicArtist
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.GlassTrackRow
 import com.example.ui.components.TrackArtwork
@@ -56,14 +57,17 @@ import com.example.ui.theme.AuraIcons
 import com.example.ui.viewmodel.MusicUiState
 
 private val QUICK_SEARCH_TAGS = listOf(
+    "Arijit Singh Lo-Fi",
+    "Superhit BGM",
+    "South Hit Songs",
+    "Anirudh BGM",
+    "KGF Pushpa BGM",
+    "Sidhu Moose Wala",
+    "Atif Aslam Lo-Fi",
+    "Shreya Ghoshal",
+    "Pawan Singh",
     "Bollywood Hits",
-    "Hindi Song",
-    "Bhojpuri Song",
-    "Punjabi Song",
-    "Phonk Drift",
-    "Desi Hip Hop",
-    "Bollywood Romantic",
-    "Punjabi Bass"
+    "The Weeknd"
 )
 
 @Composable
@@ -75,6 +79,7 @@ fun SearchScreen(
     onDeleteSearchHistory: (String) -> Unit,
     onClearSearchHistory: () -> Unit,
     onClearPlayHistory: () -> Unit,
+    onOpenArtist: (MusicArtist, Boolean) -> Unit,
     onOpenAlbum: (MusicAlbum) -> Unit,
     onPlayAlbum: (MusicAlbum) -> Unit,
     onPlayTracks: (List<TrackEntity>, Int, Boolean?, String?) -> Unit,
@@ -86,6 +91,7 @@ fun SearchScreen(
     val colors = AuraGlassTheme.colors
     val tracks = uiState.displayedSearchTracks
     val albums = uiState.searchAlbums
+    val matchedArtists = uiState.searchArtists
     val searchHistory = uiState.searchHistory
     val recentlyPlayed = uiState.recentlyPlayedTracks
 
@@ -107,7 +113,7 @@ fun SearchScreen(
                     color = colors.textPrimary
                 )
                 Text(
-                    text = "Find full-length Bollywood, Hindi, Hip-Hop, Bhojpuri songs & music albums",
+                    text = "Search any singer, Spotify song, South, Superhit BGM, Lo-Fi & albums",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textSecondary
                 )
@@ -365,6 +371,25 @@ fun SearchScreen(
                 }
             }
 
+            // Browse Top Singers Carousel when Search is Empty
+            item(key = "browse_singers_header") {
+                Text(
+                    text = "All Singers • Tap for Songs & Lo-Fi",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.textPrimary
+                )
+            }
+            item(key = "browse_singers_row") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(uiState.featuredSingersForGroup.take(18), key = { "srch_feat_${it.id}" }) { artist ->
+                        ArtistAvatarCard(
+                            artist = artist,
+                            onClick = { onOpenArtist(artist, false) }
+                        )
+                    }
+                }
+            }
+
             val browseAlbums = uiState.displayedCatalogAlbums
             if (browseAlbums.isNotEmpty()) {
                 item(key = "browse_albums_header") {
@@ -387,6 +412,29 @@ fun SearchScreen(
                 }
             }
         } else {
+            // Matching Singers / Artists Section
+            if (matchedArtists.isNotEmpty()) {
+                item(key = "search_artists_header") {
+                    Text(
+                        text = "Singers & Artists (${matchedArtists.size})",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.textPrimary
+                    )
+                }
+                item(key = "search_artists_row") {
+                    val isLofiQuery = uiState.searchQuery.contains("lofi", ignoreCase = true) ||
+                        uiState.searchQuery.contains("lo-fi", ignoreCase = true)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(matchedArtists, key = { "match_art_${it.id}" }) { artist ->
+                            ArtistAvatarCard(
+                                artist = artist,
+                                onClick = { onOpenArtist(artist, isLofiQuery) }
+                            )
+                        }
+                    }
+                }
+            }
+
             // Matching Albums Section
             if (albums.isNotEmpty()) {
                 item(key = "search_albums_header") {

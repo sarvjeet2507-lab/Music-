@@ -2,8 +2,10 @@ package com.example
 
 import android.Manifest
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -12,6 +14,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -96,12 +99,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.local.AppThemeMode
 import com.example.data.local.TrackEntity
+import com.example.data.remote.SpotifyApi
 import com.example.ui.components.DynamicAuraBackground
 import com.example.ui.components.FloatingGlassMiniPlayer
 import com.example.ui.components.GlassPanel
 import com.example.ui.screens.AddAudioSourceDialog
 import com.example.ui.screens.AddToPlaylistDialog
 import com.example.ui.screens.AlbumDetailOverlay
+import com.example.ui.screens.ArtistDetailOverlay
 import com.example.ui.screens.CreatePlaylistDialog
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.FullPlayerOverlay
@@ -120,14 +125,31 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
+    private val sharedViewModel: MusicViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
         )
+        handleIncomingSpotifyCallback(intent)
         setContent {
-            AuraPlayRootHost()
+            AuraPlayRootHost(viewModel = sharedViewModel)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingSpotifyCallback(intent)
+    }
+
+    private fun handleIncomingSpotifyCallback(intent: Intent?) {
+        val data: Uri = intent?.data ?: return
+        if (data.scheme == "auraplay" && data.host == "spotify-callback") {
+            intent.data = null
+            sharedViewModel.handleSpotifyCallbackUri(data)
         }
     }
 }
@@ -162,6 +184,31 @@ private fun AuraPlayRootApp(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val uiScope = rememberCoroutineScope()
+
+    fun launchSpotifyConnect() {
+        uiScope.launch {
+            viewModel.buildSpotifyAuthorizeIntent()
+                .onSuccess { authIntent ->
+                    runCatching { context.startActivity(authIntent) }
+                        .onFailure { snackbarHostState.showSnackbar("No browser available to open Spotify sign-in") }
+                }
+                .onFailure { err ->
+                    snackbarHostState.showSnackbar(err.message ?: "Configure SPOTIFY_CLIENT_ID in Secrets panel")
+                }
+        }
+    }
+
+    fun openTrackInSpotify(spotifyTrackId: String) {
+        val safeId = spotifyTrackId.filter { it.isLetterOrDigit() }
+        if (safeId.isEmpty()) return
+        val webUri = Uri.parse(SpotifyApi.spotifyTrackWebUrl(safeId))
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, webUri))
+        }.onFailure {
+            uiScope.launch { snackbarHostState.showSnackbar("Unable to open Spotify link") }
+        }
+    }
 
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var showAddAudioDialog by remember { mutableStateOf(false) }
@@ -239,7 +286,11 @@ private fun AuraPlayRootApp(
                         selectedTab = uiState.selectedTab,
                         downloadCount = downloadCount,
                         isDownloading = isDownloadingAny,
-                        onSelectTab = viewModel::selectTab
+                        onSelectTab = { tab ->
+                            if (uiState.selectedAlbum != null) viewModel.closeAlbum()
+                            if (uiState.selectedArtist != null) viewModel.closeArtist()
+                            viewModel.selectTab(tab)
+                        }
                     )
                 }
 
@@ -262,6 +313,9 @@ private fun AuraPlayRootApp(
                                 bottomInsetPadding = bottomContentPadding,
                                 onOpenSearchTab = { viewModel.selectTab(MainTab.SEARCH) },
                                 onSelectCategory = viewModel::selectCategory,
+                                onSelectSingerGroup = viewModel::selectSingerGroup,
+                                onOpenArtist = viewModel::openArtist,
+                                onConnectSpotify = ::launchSpotifyConnect,
                                 onRefreshCatalog = viewModel::refreshCurrentCategory,
                                 onSuggestNewMusic = { vibe -> viewModel.suggestNewMusic(vibe, showToast = true) },
                                 onOpenAlbum = viewModel::openAlbum,
@@ -296,6 +350,10 @@ private fun AuraPlayRootApp(
                                 onDeleteSearchHistory = viewModel::deleteSearchHistoryItem,
                                 onClearSearchHistory = viewModel::clearSearchHistory,
                                 onClearPlayHistory = viewModel::clearPlayHistory,
+                                onOpenArtist = { artist, lofi ->
+                                    viewModel.submitSearchQuery()
+                                    viewModel.openArtist(artist, lofi)
+                                },
                                 onOpenAlbum = { album ->
                                     viewModel.submitSearchQuery()
                                     viewModel.openAlbum(album)
@@ -351,6 +409,11 @@ private fun AuraPlayRootApp(
                                 bottomInsetPadding = bottomContentPadding,
                                 onSelectThemeMode = viewModel::setThemeMode,
                                 onToggleDynamicBlur = viewModel::setDynamicBlurEnabled,
+                                onSelectSoundQuality = viewModel::setSoundQualityProfile,
+                                onToggleSmoothFade = viewModel::setSmoothFadeEnabled,
+                                onConnectSpotify = ::launchSpotifyConnect,
+                                onSyncSpotify = { viewModel.syncSpotifyLibrary(showToast = true) },
+                                onDisconnectSpotify = viewModel::disconnectSpotify,
                                 onToggleAutoNext = viewModel::setAutoNextEnabled,
                                 onToggleShuffle = viewModel::setShuffleEnabled,
                                 onSelectRepeatMode = viewModel::setRepeatMode,
@@ -360,6 +423,36 @@ private fun AuraPlayRootApp(
                                 onToggleOfflineOnly = viewModel::setOfflineOnlyMode,
                                 onImportLocalAudio = { localAudioPicker.launch(arrayOf("audio/*")) },
                                 onOpenAddAudioDialog = { showAddAudioDialog = true }
+                            )
+                        }
+                    }
+
+                    // Singer / Artist Profile Overlay (All Songs + Lo-Fi Songs + Albums)
+                    val activeArtist = uiState.displayedSelectedArtist
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = activeArtist != null && uiState.displayedSelectedAlbum == null,
+                        enter = slideInVertically(initialOffsetY = { it / 3 }) + fadeIn(tween(220)),
+                        exit = slideOutVertically(targetOffsetY = { it / 3 }) + fadeOut(tween(180))
+                    ) {
+                        activeArtist?.let { artist ->
+                            ArtistDetailOverlay(
+                                artist = artist,
+                                uiState = uiState,
+                                bottomInsetPadding = bottomContentPadding,
+                                onDismiss = viewModel::closeArtist,
+                                onToggleLofiFilter = viewModel::setArtistLofiFilter,
+                                onOpenAlbum = viewModel::openAlbum,
+                                onPlayAlbum = { album ->
+                                    ensureNotificationPermissionForPlayback()
+                                    viewModel.playAlbum(album)
+                                },
+                                onPlayTracks = { list, index, shuffle, albumTitle ->
+                                    ensureNotificationPermissionForPlayback()
+                                    viewModel.playTracks(list, index, shuffle, albumTitle)
+                                },
+                                onDownloadTrack = viewModel::downloadTrackForOffline,
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onAddToPlaylistClick = { trackPendingPlaylist = it }
                             )
                         }
                     }
@@ -420,6 +513,7 @@ private fun AuraPlayRootApp(
                                 isDownloading = isDownloadingAny,
                                 onSelectTab = { tab ->
                                     if (uiState.selectedAlbum != null) viewModel.closeAlbum()
+                                    if (uiState.selectedArtist != null) viewModel.closeArtist()
                                     viewModel.selectTab(tab)
                                 }
                             )
@@ -452,6 +546,8 @@ private fun AuraPlayRootApp(
                     val nextSpeed = speeds[(curIdx + 1) % speeds.size]
                     viewModel.setPlaybackSpeed(nextSpeed)
                 },
+                onCycleSoundQuality = viewModel::cycleSoundQualityProfile,
+                onOpenInSpotify = ::openTrackInSpotify,
                 onCycleSleepTimer = {
                     val nextMins = when {
                         uiState.playback.sleepTimerRemainingMs <= 0L -> 15

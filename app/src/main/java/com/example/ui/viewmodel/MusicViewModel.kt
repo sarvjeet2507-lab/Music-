@@ -16,11 +16,17 @@ import com.example.data.local.PlaylistWithTracks
 import com.example.data.local.SearchHistoryEntity
 import com.example.data.local.TrackEntity
 import com.example.data.local.UserSettings
+import android.content.Intent
 import com.example.data.remote.MusicAlbum
+import com.example.data.remote.MusicArtist
 import com.example.data.remote.MusicCategory
+import com.example.data.remote.SingerGroup
+import com.example.data.remote.SingersCatalog
+import com.example.data.remote.SpotifySessionState
 import com.example.player.AuraPlayerController
 import com.example.player.PlaybackState
 import com.example.player.RepeatModeState
+import com.example.player.SoundQualityProfile
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -45,11 +51,14 @@ enum class MainTab(val route: String) {
 data class MusicUiState(
     val selectedTab: MainTab = MainTab.HOME,
     val selectedCategory: MusicCategory = MusicCategory.HINDI,
+    val selectedSingerGroup: SingerGroup = SingerGroup.ALL,
     val searchQuery: String = "",
     val isLoadingCatalog: Boolean = false,
     val isSearchingOnline: Boolean = false,
     val isLoadingAlbumTracks: Boolean = false,
+    val isLoadingArtist: Boolean = false,
     val isLoadingSuggestions: Boolean = false,
+    val isSyncingSpotify: Boolean = false,
     val selectedSuggestionVibe: String = "All Mix",
     val isOnline: Boolean = true,
     val catalogTracks: List<TrackEntity> = emptyList(),
@@ -57,7 +66,13 @@ data class MusicUiState(
     val suggestedTracks: List<TrackEntity> = emptyList(),
     val searchResults: List<TrackEntity> = emptyList(),
     val searchAlbums: List<MusicAlbum> = emptyList(),
+    val searchArtists: List<MusicArtist> = emptyList(),
     val selectedAlbum: MusicAlbum? = null,
+    val selectedArtist: MusicArtist? = null,
+    val artistLofiFilterEnabled: Boolean = false,
+    val spotifySession: SpotifySessionState = SpotifySessionState(),
+    val spotifySavedTracks: List<TrackEntity> = emptyList(),
+    val spotifyPlaylists: List<MusicAlbum> = emptyList(),
     val allLibraryTracks: List<TrackEntity> = emptyList(),
     val offlineTracks: List<TrackEntity> = emptyList(),
     val recentlyPlayedTracks: List<TrackEntity> = emptyList(),
@@ -70,6 +85,18 @@ data class MusicUiState(
     val playback: PlaybackState = PlaybackState(),
     val isFullPlayerOpen: Boolean = false
 ) {
+    val featuredSingersForGroup: List<MusicArtist>
+        get() = SingersCatalog.filterFeatured(selectedSingerGroup)
+
+    val displayedSelectedArtist: MusicArtist?
+        get() {
+            val artist = selectedArtist ?: return null
+            val libraryById = allLibraryTracks.associateBy { it.id }
+            return artist.copy(
+                tracks = artist.tracks.map { libraryById[it.id] ?: it },
+                lofiTracks = artist.lofiTracks.map { libraryById[it.id] ?: it }
+            )
+        }
     val displayedHomeTracks: List<TrackEntity>
         get() {
             val libraryById = allLibraryTracks.associateBy { it.id }
@@ -169,11 +196,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _selectedTab = MutableStateFlow(MainTab.HOME)
     private val _selectedCategory = MutableStateFlow(MusicCategory.HINDI)
+    private val _selectedSingerGroup = MutableStateFlow(SingerGroup.ALL)
     private val _searchQuery = MutableStateFlow("")
     private val _isLoadingCatalog = MutableStateFlow(false)
     private val _isSearchingOnline = MutableStateFlow(false)
     private val _isLoadingAlbumTracks = MutableStateFlow(false)
+    private val _isLoadingArtist = MutableStateFlow(false)
     private val _isLoadingSuggestions = MutableStateFlow(false)
+    private val _isSyncingSpotify = MutableStateFlow(false)
     private val _selectedSuggestionVibe = MutableStateFlow("All Mix")
     private val _isOnline = MutableStateFlow(checkCurrentConnectivity(application))
     private val _catalogTracks = MutableStateFlow<List<TrackEntity>>(emptyList())
@@ -181,7 +211,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _suggestedTracks = MutableStateFlow<List<TrackEntity>>(emptyList())
     private val _searchResults = MutableStateFlow<List<TrackEntity>>(emptyList())
     private val _searchAlbums = MutableStateFlow<List<MusicAlbum>>(emptyList())
+    private val _searchArtists = MutableStateFlow<List<MusicArtist>>(emptyList())
     private val _selectedAlbum = MutableStateFlow<MusicAlbum?>(null)
+    private val _selectedArtist = MutableStateFlow<MusicArtist?>(null)
+    private val _artistLofiFilterEnabled = MutableStateFlow(false)
+    private val _spotifySavedTracks = MutableStateFlow<List<TrackEntity>>(emptyList())
+    private val _spotifyPlaylists = MutableStateFlow<List<MusicAlbum>>(emptyList())
     private val _selectedPlaylistId = MutableStateFlow<Long?>(null)
     private val _offlineStorageBytes = MutableStateFlow(0L)
     private val _isFullPlayerOpen = MutableStateFlow(false)
@@ -192,6 +227,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var suggestionSeed = 0
     private val categoryRefreshSeeds = mutableMapOf<MusicCategory, Int>()
     private var searchJob: Job? = null
+    private var artistJob: Job? = null
     private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
 
     private data class NavigationFilterBundle(
@@ -216,6 +252,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val selectedAlbum: MusicAlbum?,
         val isLoadingAlbumTracks: Boolean,
         val offlineStorageBytes: Long
+    )
+
+    private data class ArtistStateBundle(
+        val singerGroup: SingerGroup,
+        val searchArtists: List<MusicArtist>,
+        val selectedArtist: MusicArtist?,
+        val isLoadingArtist: Boolean,
+        val artistLofiFilterEnabled: Boolean
+    )
+
+    private data class SpotifyStateBundle(
+        val session: SpotifySessionState,
+        val savedTracks: List<TrackEntity>,
+        val playlists: List<MusicAlbum>,
+        val isSyncing: Boolean
     )
 
     private data class DiscoveryExtrasBundle(
@@ -292,6 +343,25 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         HistoryBundle(recent, history)
     }
 
+    private val artistFlow = combine(
+        _selectedSingerGroup,
+        _searchArtists,
+        _selectedArtist,
+        _isLoadingArtist,
+        _artistLofiFilterEnabled
+    ) { group, sArtists, selArtist, loadingArt, lofiOnly ->
+        ArtistStateBundle(group, sArtists, selArtist, loadingArt, lofiOnly)
+    }
+
+    private val spotifyFlow = combine(
+        repository.spotifySessionState,
+        _spotifySavedTracks,
+        _spotifyPlaylists,
+        _isSyncingSpotify
+    ) { session, saved, playlists, syncing ->
+        SpotifyStateBundle(session, saved, playlists, syncing)
+    }
+
     private val combinedMain = combine(
         navFlow,
         remoteFlow,
@@ -301,22 +371,34 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         Pair(Pair(nav, remote), Pair(albums, extras))
     }
 
+    private val combinedSecondary = combine(
+        artistFlow,
+        spotifyFlow,
+        historyFlow
+    ) { artist, spotify, history ->
+        Triple(artist, spotify, history)
+    }
+
     val uiState: StateFlow<MusicUiState> = combine(
         combinedMain,
         libraryFlow,
-        historyFlow,
+        combinedSecondary,
         playerController.playbackState
-    ) { main, lib, history, playback ->
+    ) { main, lib, secondary, playback ->
         val (nav, remote) = main.first
         val (albums, extras) = main.second
+        val (artist, spotify, history) = secondary
         MusicUiState(
             selectedTab = nav.tab,
             selectedCategory = nav.category,
+            selectedSingerGroup = artist.singerGroup,
             searchQuery = nav.query,
             isLoadingCatalog = remote.isLoadingCatalog,
             isSearchingOnline = remote.isSearchingOnline,
             isLoadingAlbumTracks = albums.isLoadingAlbumTracks,
+            isLoadingArtist = artist.isLoadingArtist,
             isLoadingSuggestions = extras.isLoadingSuggestions,
+            isSyncingSpotify = spotify.isSyncing,
             selectedSuggestionVibe = extras.selectedSuggestionVibe,
             isOnline = remote.isOnline,
             catalogTracks = remote.catalogTracks,
@@ -324,7 +406,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             suggestedTracks = extras.suggestedTracks,
             searchResults = remote.searchResults,
             searchAlbums = albums.searchAlbums,
+            searchArtists = artist.searchArtists,
             selectedAlbum = albums.selectedAlbum,
+            selectedArtist = artist.selectedArtist,
+            artistLofiFilterEnabled = artist.artistLofiFilterEnabled,
+            spotifySession = spotify.session,
+            spotifySavedTracks = spotify.savedTracks,
+            spotifyPlaylists = spotify.playlists,
             allLibraryTracks = lib.allTracks,
             offlineTracks = lib.offlineTracks,
             recentlyPlayedTracks = history.recentlyPlayedTracks,
@@ -359,6 +447,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val powerSaverOn = isSystemPowerSaveMode(application)
                 playerController.applyEcoBatteryMode(settings.ecoBatteryMode || powerSaverOn)
                 playerController.applyAutoNextEnabled(settings.autoNextEnabled)
+                playerController.applySoundQualityProfile(settings.soundQualityProfile)
+                playerController.applySmoothFadeEnabled(settings.smoothFadeEnabled)
+            }
+        }
+
+        viewModelScope.launch {
+            repository.spotifySessionState.collect { session ->
+                if (session.isConnected && _spotifySavedTracks.value.isEmpty() && !_isSyncingSpotify.value) {
+                    syncSpotifyLibrary(showToast = false)
+                }
             }
         }
 
@@ -441,6 +539,82 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun closeAlbum() {
         _selectedAlbum.value = null
         _isLoadingAlbumTracks.value = false
+    }
+
+    fun selectSingerGroup(group: SingerGroup) {
+        _selectedSingerGroup.value = group
+    }
+
+    fun openArtist(artist: MusicArtist, initialLofi: Boolean = false) {
+        artistJob?.cancel()
+        _selectedAlbum.value = null
+        _selectedArtist.value = artist
+        _artistLofiFilterEnabled.value = initialLofi
+        artistJob = viewModelScope.launch {
+            _isLoadingArtist.value = true
+            repository.fetchArtistProfile(artist)
+                .onSuccess { enriched ->
+                    if (_selectedArtist.value?.id == artist.id || _selectedArtist.value?.name == artist.name) {
+                        _selectedArtist.value = enriched
+                    }
+                }
+                .onFailure {
+                    _snackbarMessages.tryEmit("Could not load songs for ${artist.name} right now")
+                }
+            _isLoadingArtist.value = false
+        }
+    }
+
+    fun closeArtist() {
+        artistJob?.cancel()
+        _selectedArtist.value = null
+        _isLoadingArtist.value = false
+    }
+
+    fun setArtistLofiFilter(enabled: Boolean) {
+        _artistLofiFilterEnabled.value = enabled
+    }
+
+    suspend fun buildSpotifyAuthorizeIntent(): Result<Intent> {
+        return repository.spotifyAuth.buildAuthorizeIntent()
+    }
+
+    fun handleSpotifyCallbackUri(uri: Uri) {
+        viewModelScope.launch {
+            repository.spotifyAuth.handleAuthCallback(uri)
+                .onSuccess { displayName ->
+                    _snackbarMessages.tryEmit("Connected Spotify ($displayName) — loading your catalog!")
+                    syncSpotifyLibrary(showToast = false)
+                }
+                .onFailure { err ->
+                    _snackbarMessages.tryEmit(err.message ?: "Spotify connection failed")
+                }
+        }
+    }
+
+    fun syncSpotifyLibrary(showToast: Boolean = true) {
+        viewModelScope.launch {
+            _isSyncingSpotify.value = true
+            val savedDef = async { repository.fetchSpotifySavedTracks() }
+            val playlistsDef = async { repository.fetchSpotifyPlaylists() }
+            val savedTracks = savedDef.await().getOrDefault(emptyList())
+            val playlists = playlistsDef.await().getOrDefault(emptyList())
+            _spotifySavedTracks.value = savedTracks
+            _spotifyPlaylists.value = playlists
+            _isSyncingSpotify.value = false
+            if (showToast) {
+                _snackbarMessages.tryEmit("Synced Spotify: ${savedTracks.size} liked songs & ${playlists.size} playlists")
+            }
+        }
+    }
+
+    fun disconnectSpotify() {
+        viewModelScope.launch {
+            repository.spotifyAuth.disconnect()
+            _spotifySavedTracks.value = emptyList()
+            _spotifyPlaylists.value = emptyList()
+            _snackbarMessages.tryEmit("Disconnected Spotify account")
+        }
     }
 
     fun playAlbum(album: MusicAlbum, startIndex: Int = 0, shuffle: Boolean? = null) {
@@ -601,6 +775,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (query.trim().length < 2) {
             _searchResults.value = emptyList()
             _searchAlbums.value = emptyList()
+            _searchArtists.value = emptyList()
             _isSearchingOnline.value = false
             return
         }
@@ -609,16 +784,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         searchJob = viewModelScope.launch {
-            delay(360L)
+            delay(340L)
             val trimmed = query.trim()
             _isSearchingOnline.value = true
             val tracksDeferred = async { repository.searchLiveMusic(trimmed) }
             val albumsDeferred = async { repository.searchLiveAlbums(trimmed) }
+            val artistsDeferred = async { repository.searchLiveArtists(trimmed) }
             tracksDeferred.await().onSuccess { tracks ->
                 _searchResults.value = tracks
             }
             albumsDeferred.await().onSuccess { albums ->
                 _searchAlbums.value = albums
+            }
+            artistsDeferred.await().onSuccess { artists ->
+                _searchArtists.value = artists
             }
             repository.recordSearchQuery(trimmed)
             _isSearchingOnline.value = false
@@ -665,6 +844,29 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         if (tracks.isEmpty()) return
         val offlineOnly = uiState.value.settings.offlineOnlyMode
+        val target = tracks.getOrNull(startIndex)
+        if (!offlineOnly && target != null && !target.isOfflineAvailable && !target.streamUrl.startsWith("https://")) {
+            viewModelScope.launch {
+                val resolved = repository.resolvePlayableTrack(target)
+                if (!resolved.streamUrl.startsWith("https://")) {
+                    _snackbarMessages.tryEmit("No open audio stream for \"${target.title}\" — tap Open in Spotify")
+                    return@launch
+                }
+                val updatedList = tracks.mapIndexed { idx, item -> if (idx == startIndex) resolved else item }
+                val started = playerController.playQueue(
+                    tracks = updatedList,
+                    startIndex = startIndex,
+                    shuffle = shuffle,
+                    offlineOnly = false,
+                    albumTitle = albumTitle
+                )
+                if (started) {
+                    repository.saveTrackToLibrary(resolved)
+                }
+            }
+            return
+        }
+
         val started = playerController.playQueue(
             tracks = tracks,
             startIndex = startIndex,
@@ -878,6 +1080,31 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun setThemeMode(mode: AppThemeMode) {
         viewModelScope.launch {
             repository.preferences.setThemeMode(mode)
+        }
+    }
+
+    fun setSoundQualityProfile(profile: SoundQualityProfile) {
+        playerController.applySoundQualityProfile(profile)
+        viewModelScope.launch {
+            repository.preferences.setSoundQualityProfile(profile)
+            _snackbarMessages.tryEmit("Sound Quality: ${profile.label} (${profile.description})")
+        }
+    }
+
+    fun cycleSoundQualityProfile() {
+        val entries = SoundQualityProfile.entries
+        val current = uiState.value.settings.soundQualityProfile
+        val next = entries[(entries.indexOf(current) + 1) % entries.size]
+        setSoundQualityProfile(next)
+    }
+
+    fun setSmoothFadeEnabled(enabled: Boolean) {
+        playerController.applySmoothFadeEnabled(enabled)
+        viewModelScope.launch {
+            repository.preferences.setSmoothFadeEnabled(enabled)
+            _snackbarMessages.tryEmit(
+                if (enabled) "Ultra-Smooth Audio Fade enabled" else "Instant Play/Pause enabled"
+            )
         }
     }
 

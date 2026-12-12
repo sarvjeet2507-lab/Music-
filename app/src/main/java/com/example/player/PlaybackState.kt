@@ -24,6 +24,8 @@ data class PlaybackState(
     val playbackSpeed: Float = 1.0f,
     val isOfflineSource: Boolean = false,
     val ecoAudioOffloadActive: Boolean = true,
+    val soundQualityProfile: SoundQualityProfile = SoundQualityProfile.ULTRA_SMOOTH,
+    val smoothFadeEnabled: Boolean = true,
     val sleepTimerRemainingMs: Long = 0L,
     val errorMessage: String? = null
 ) {

@@ -13,7 +13,9 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
+import android.os.Bundle
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.example.data.local.TrackEntity
 import com.google.common.util.concurrent.ListenableFuture
@@ -47,9 +49,12 @@ class AuraPlayerController(
     private var activeAlbumTitle: String? = null
     private var positionPollJob: Job? = null
     private var sleepTimerJob: Job? = null
+    private var volumeFadeJob: Job? = null
     private var isForegroundUiActive: Boolean = true
     private var ecoBatteryMode: Boolean = true
     private var autoNextEnabled: Boolean = true
+    private var soundQualityProfile: SoundQualityProfile = SoundQualityProfile.ULTRA_SMOOTH
+    private var smoothFadeEnabled: Boolean = true
     private var consecutiveErrorSkips: Int = 0
     private var lastRecordedPlayedId: String? = null
 
@@ -182,6 +187,7 @@ class AuraPlayerController(
                     mediaController = controller
                     controller.addListener(playerListener)
                     applyAudioOffload(ecoBatteryMode)
+                    dispatchSoundProfileToService(soundQualityProfile)
                     syncFromPlayer()
                     updatePollingState()
                 }
@@ -207,9 +213,37 @@ class AuraPlayerController(
         _playbackState.update { it.copy(autoNextEnabled = enabled) }
     }
 
+    fun applySoundQualityProfile(profile: SoundQualityProfile) {
+        soundQualityProfile = profile
+        applyAudioOffload(ecoBatteryMode)
+        dispatchSoundProfileToService(profile)
+        _playbackState.update { it.copy(soundQualityProfile = profile) }
+    }
+
+    fun applySmoothFadeEnabled(enabled: Boolean) {
+        smoothFadeEnabled = enabled
+        _playbackState.update { it.copy(smoothFadeEnabled = enabled) }
+    }
+
+    private fun dispatchSoundProfileToService(profile: SoundQualityProfile) {
+        val controller = mediaController ?: return
+        val args = Bundle().apply {
+            putString(AuraPlaybackService.ARG_PROFILE_NAME, profile.name)
+        }
+        runCatching {
+            controller.sendCustomCommand(
+                SessionCommand(AuraPlaybackService.COMMAND_SET_SOUND_PROFILE, Bundle.EMPTY),
+                args
+            )
+        }
+    }
+
     private fun applyAudioOffload(enabled: Boolean) {
         val controller = mediaController ?: return
-        val mode = if (enabled && controller.playbackParameters.speed == 1.0f) {
+        val allowOffload = enabled &&
+            controller.playbackParameters.speed == 1.0f &&
+            soundQualityProfile == SoundQualityProfile.FLAT
+        val mode = if (allowOffload) {
             TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
         } else {
             TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
@@ -221,6 +255,48 @@ class AuraPlayerController(
             .buildUpon()
             .setAudioOffloadPreferences(prefs)
             .build()
+    }
+
+    private fun fadeInAndPlay(controller: MediaController) {
+        volumeFadeJob?.cancel()
+        if (!smoothFadeEnabled) {
+            controller.volume = 1.0f
+            controller.play()
+            return
+        }
+        controller.volume = 0.08f
+        controller.play()
+        volumeFadeJob = scope.launch {
+            val steps = 8
+            for (i in 1..steps) {
+                val frac = i.toFloat() / steps.toFloat()
+                // Smooth quadratic ease-out curve for zero audible pops
+                val vol = (0.08f + 0.92f * (1f - (1f - frac) * (1f - frac))).coerceIn(0.08f, 1.0f)
+                mediaController?.volume = vol
+                delay(22L)
+            }
+            mediaController?.volume = 1.0f
+        }
+    }
+
+    private fun fadeOutAndPause(controller: MediaController) {
+        volumeFadeJob?.cancel()
+        if (!smoothFadeEnabled) {
+            controller.pause()
+            return
+        }
+        val startVol = controller.volume.coerceIn(0.15f, 1.0f)
+        volumeFadeJob = scope.launch {
+            val steps = 6
+            for (i in 1..steps) {
+                val remain = 1f - (i.toFloat() / steps.toFloat())
+                mediaController?.volume = (startVol * remain * remain).coerceAtLeast(0.02f)
+                delay(20L)
+            }
+            mediaController?.pause()
+            mediaController?.volume = 1.0f
+            syncFromPlayer()
+        }
     }
 
     fun playQueue(
@@ -281,22 +357,20 @@ class AuraPlayerController(
                     delay(100)
                 }
                 mediaController?.let { ready ->
-                    ready.volume = 1.0f
                     ready.setMediaItems(mediaItems, resolvedIndex, 0L)
                     shuffle?.let { ready.shuffleModeEnabled = it }
                     ready.prepare()
-                    ready.play()
+                    fadeInAndPlay(ready)
                     syncFromPlayer()
                 }
             }
             return true
         }
 
-        existingController.volume = 1.0f
         existingController.setMediaItems(mediaItems, resolvedIndex, 0L)
         shuffle?.let { existingController.shuffleModeEnabled = it }
         existingController.prepare()
-        existingController.play()
+        fadeInAndPlay(existingController)
         _playbackState.update { it.copy(errorMessage = null) }
         syncFromPlayer()
         return true
@@ -318,15 +392,14 @@ class AuraPlayerController(
         val currentlyPlayingOrStarting =
             controller.isPlaying || (controller.playWhenReady && controller.playbackState == Player.STATE_BUFFERING)
         if (currentlyPlayingOrStarting) {
-            controller.pause()
+            fadeOutAndPause(controller)
         } else {
-            controller.volume = 1.0f
             if (controller.playbackState == Player.STATE_ENDED) {
                 controller.seekTo(0L)
             } else if (controller.playbackState == Player.STATE_IDLE && currentQueue.isNotEmpty()) {
                 controller.prepare()
             }
-            controller.play()
+            fadeInAndPlay(controller)
         }
         syncFromPlayer()
     }
@@ -470,6 +543,7 @@ class AuraPlayerController(
     fun release() {
         positionPollJob?.cancel()
         sleepTimerJob?.cancel()
+        volumeFadeJob?.cancel()
         mediaController?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
@@ -538,7 +612,11 @@ class AuraPlayerController(
                 repeatMode = mapRepeatMode(controller.repeatMode),
                 playbackSpeed = controller.playbackParameters.speed,
                 isOfflineSource = isOffline,
-                ecoAudioOffloadActive = ecoBatteryMode && controller.playbackParameters.speed == 1.0f
+                ecoAudioOffloadActive = ecoBatteryMode &&
+                    controller.playbackParameters.speed == 1.0f &&
+                    soundQualityProfile == SoundQualityProfile.FLAT,
+                soundQualityProfile = soundQualityProfile,
+                smoothFadeEnabled = smoothFadeEnabled
             )
         }
     }

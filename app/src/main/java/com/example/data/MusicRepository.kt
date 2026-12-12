@@ -15,8 +15,13 @@ import com.example.data.local.TrackEntity
 import com.example.data.local.TrackSourceType
 import com.example.data.local.UserSettings
 import com.example.data.remote.LatestMusicApi
+import com.example.data.remote.MusicAlbum
+import com.example.data.remote.MusicArtist
 import com.example.data.remote.MusicCategory
 import com.example.data.remote.OfflineDownloadManager
+import com.example.data.remote.SpotifyApi
+import com.example.data.remote.SpotifyAuthManager
+import com.example.data.remote.SpotifySessionState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,7 +31,9 @@ import java.util.UUID
 
 class MusicRepository(private val context: Context) {
     private val dao: MusicDao = AuraDatabase.getInstance(context).musicDao()
-    private val api = LatestMusicApi()
+    val spotifyAuth = SpotifyAuthManager(context)
+    private val spotifyApi = SpotifyApi(spotifyAuth)
+    private val api = LatestMusicApi(spotifyApi)
     val downloadManager = OfflineDownloadManager(context)
     val preferences = PreferencesRepository(context)
 
@@ -37,6 +44,7 @@ class MusicRepository(private val context: Context) {
     val searchHistory: Flow<List<SearchHistoryEntity>> = dao.observeSearchHistory()
     val playlistsWithTracks: Flow<List<PlaylistWithTracks>> = dao.observePlaylistsWithTracks()
     val userSettings: Flow<UserSettings> = preferences.settingsFlow
+    val spotifySessionState: Flow<SpotifySessionState> = spotifyAuth.sessionStateFlow
     val downloadProgress: StateFlow<Map<String, Float>> = downloadManager.downloadProgress
 
     suspend fun ensureStarterData() = withContext(Dispatchers.IO) {
@@ -133,13 +141,48 @@ class MusicRepository(private val context: Context) {
     }
 
     suspend fun searchLiveMusic(query: String): Result<List<TrackEntity>> {
-        val result = api.searchTracks(query = query, limit = 25)
+        val result = api.searchTracks(query = query, limit = 30)
         result.getOrNull()?.let { fetched ->
             if (fetched.isNotEmpty()) {
                 dao.insertTracksIgnore(fetched)
             }
         }
         return result
+    }
+
+    suspend fun searchLiveArtists(query: String): Result<List<MusicArtist>> {
+        return api.searchArtists(query = query, limit = 14)
+    }
+
+    suspend fun fetchArtistProfile(artist: MusicArtist): Result<MusicArtist> {
+        val result = api.fetchArtistProfile(artist)
+        result.getOrNull()?.let { enriched ->
+            val combined = (enriched.tracks + enriched.lofiTracks).distinctBy { it.id }
+            if (combined.isNotEmpty()) {
+                dao.insertTracksIgnore(combined)
+            }
+        }
+        return result
+    }
+
+    suspend fun resolvePlayableTrack(track: TrackEntity): TrackEntity {
+        val resolved = api.resolvePlayableStreamForTrack(track)
+        if (resolved.streamUrl.startsWith("https://") && resolved.streamUrl != track.streamUrl) {
+            dao.upsertTrack(resolved)
+        }
+        return resolved
+    }
+
+    suspend fun fetchSpotifySavedTracks(): Result<List<TrackEntity>> {
+        val res = spotifyApi.fetchUserSavedTracks(limit = 35)
+        res.getOrNull()?.let { list ->
+            if (list.isNotEmpty()) dao.insertTracksIgnore(list)
+        }
+        return res
+    }
+
+    suspend fun fetchSpotifyPlaylists(): Result<List<MusicAlbum>> {
+        return spotifyApi.fetchUserPlaylists(limit = 15)
     }
 
     suspend fun fetchSuggestedNewMusic(

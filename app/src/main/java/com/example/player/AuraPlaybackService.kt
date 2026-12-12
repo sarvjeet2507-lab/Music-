@@ -1,30 +1,47 @@
 package com.example.player
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.example.MainActivity
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 
 @OptIn(UnstableApi::class)
 class AuraPlaybackService : MediaSessionService() {
 
+    companion object {
+        const val COMMAND_SET_SOUND_PROFILE = "com.example.auraplay.SET_SOUND_PROFILE"
+        const val ARG_PROFILE_NAME = "profile_name"
+    }
+
     private var mediaSession: MediaSession? = null
+    private val ultraSmoothEngine = UltraSmoothAudioEngine()
+    private var activeSoundProfile: SoundQualityProfile = SoundQualityProfile.ULTRA_SMOOTH
 
     override fun onCreate() {
         super.onCreate()
 
-        // Follow cross-host/protocol HTTPS redirects (required for full-length Audius & Archive streams)
+        // Follow cross-host/protocol HTTPS redirects (required for Audius, Archive, Deezer & iTunes streams)
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(10_000)
@@ -35,14 +52,28 @@ class AuraPlaybackService : MediaSessionService() {
         val mediaSourceFactory = DefaultMediaSourceFactory(this)
             .setDataSourceFactory(dataSourceFactory)
 
-        // Battery-optimized buffer strategy: starts rapidly (1.5s) and buffers up to 120s
-        // so cellular/Wi-Fi radios sleep longer between bursts during background streaming.
+        // High-precision 32-bit float PCM AudioSink for ultra-smooth, low-noise headroom
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(true)
+                    .setEnableAudioTrackPlaybackParams(true)
+                    .build()
+            }
+        }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+
+        // Battery-optimized buffer strategy: starts rapidly (1.2s) and buffers up to 120s
+        // so streams play butter-smooth with zero micro-stutters.
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 35_000,
                 120_000,
-                1_500,
-                3_000
+                1_200,
+                2_500
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
@@ -52,7 +83,7 @@ class AuraPlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        val player = ExoPlayer.Builder(this)
+        val player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, true)
@@ -60,17 +91,23 @@ class AuraPlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 
-        // Enable DSP hardware audio offload by default for ultra-low screen-off battery draw.
-        val offloadPrefs = TrackSelectionParameters.AudioOffloadPreferences.Builder()
-            .setAudioOffloadMode(TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED)
-            .setIsGaplessSupportRequired(false)
-            .setIsSpeedChangeSupportRequired(false)
-            .build()
+        player.skipSilenceEnabled = false
 
-        player.trackSelectionParameters = player.trackSelectionParameters
-            .buildUpon()
-            .setAudioOffloadPreferences(offloadPrefs)
-            .build()
+        // Attach UltraSmoothAudioEngine automatically whenever the audio session initializes or changes
+        player.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                ultraSmoothEngine.attachToSession(audioSessionId, activeSoundProfile)
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying && player.audioSessionId > 0) {
+                    ultraSmoothEngine.attachToSession(player.audioSessionId, activeSoundProfile)
+                }
+            }
+        })
+
+        // Configure audio offload cleanly (disabled when DSP Ultra-Smooth profile is active so hardware EQ takes effect)
+        applyOffloadForProfile(player, activeSoundProfile)
 
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -82,8 +119,65 @@ class AuraPlaybackService : MediaSessionService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val sessionCallback = object : MediaSession.Callback {
+            override fun onConnect(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo
+            ): MediaSession.ConnectionResult {
+                val base = super.onConnect(session, controller)
+                val sessionCommands = base.availableSessionCommands.buildUpon()
+                    .add(SessionCommand(COMMAND_SET_SOUND_PROFILE, Bundle.EMPTY))
+                    .build()
+                return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                    .setAvailableSessionCommands(sessionCommands)
+                    .setAvailablePlayerCommands(base.availablePlayerCommands)
+                    .build()
+            }
+
+            override fun onCustomCommand(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo,
+                customCommand: SessionCommand,
+                args: Bundle
+            ): ListenableFuture<SessionResult> {
+                if (customCommand.customAction == COMMAND_SET_SOUND_PROFILE) {
+                    val name = args.getString(ARG_PROFILE_NAME).orEmpty()
+                    val parsed = SoundQualityProfile.entries.firstOrNull { it.name == name }
+                        ?: SoundQualityProfile.ULTRA_SMOOTH
+                    activeSoundProfile = parsed
+                    applyOffloadForProfile(player, parsed)
+                    if (player.audioSessionId > 0) {
+                        ultraSmoothEngine.attachToSession(player.audioSessionId, parsed)
+                    } else {
+                        ultraSmoothEngine.applyProfile(parsed)
+                    }
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                return super.onCustomCommand(session, controller, customCommand, args)
+            }
+        }
+
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivityPendingIntent)
+            .setCallback(sessionCallback)
+            .build()
+    }
+
+    private fun applyOffloadForProfile(player: ExoPlayer, profile: SoundQualityProfile) {
+        val offloadMode = if (profile == SoundQualityProfile.FLAT) {
+            TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+        } else {
+            TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+        }
+        val offloadPrefs = TrackSelectionParameters.AudioOffloadPreferences.Builder()
+            .setAudioOffloadMode(offloadMode)
+            .setIsGaplessSupportRequired(false)
+            .setIsSpeedChangeSupportRequired(false)
+            .build()
+
+        player.trackSelectionParameters = player.trackSelectionParameters
+            .buildUpon()
+            .setAudioOffloadPreferences(offloadPrefs)
             .build()
     }
 
@@ -100,6 +194,7 @@ class AuraPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        ultraSmoothEngine.release()
         mediaSession?.run {
             player.release()
             release()

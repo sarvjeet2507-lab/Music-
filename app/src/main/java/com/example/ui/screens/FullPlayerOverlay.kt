@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.TrackEntity
+import com.example.data.remote.SpotifyApi
 import com.example.player.RepeatModeState
 import com.example.ui.components.DynamicAuraBackground
 import com.example.ui.components.GlassCircleIconButton
@@ -82,6 +83,8 @@ fun FullPlayerOverlay(
     onCycleRepeat: () -> Unit,
     onToggleAutoNext: () -> Unit,
     onCycleSpeed: () -> Unit,
+    onCycleSoundQuality: () -> Unit,
+    onOpenInSpotify: (String) -> Unit,
     onCycleSleepTimer: () -> Unit,
     onToggleFavorite: (TrackEntity) -> Unit,
     onDownloadTrack: (TrackEntity) -> Unit,
@@ -168,7 +171,9 @@ fun FullPlayerOverlay(
                     GlassPanel(
                         shape = RoundedCornerShape(18.dp),
                         tintColor = colors.glassMedium,
-                        accentBorder = if (playback.isOfflineSource) colors.accentEmerald else colors.accentPrimary
+                        accentBorder = if (playback.isOfflineSource) colors.accentEmerald else colors.accentPrimary,
+                        onClick = onCycleSoundQuality,
+                        modifier = Modifier.testTag("full_player_sound_quality_badge")
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
@@ -176,17 +181,16 @@ fun FullPlayerOverlay(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
-                                imageVector = if (playback.isOfflineSource) AuraIcons.OfflinePin else AuraIcons.CloudStream,
-                                contentDescription = null,
+                                imageVector = if (playback.isOfflineSource) AuraIcons.OfflinePin else AuraIcons.SoundWave,
+                                contentDescription = "Cycle sound quality profile",
                                 tint = if (playback.isOfflineSource) colors.accentEmerald else colors.accentPrimary,
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = when {
-                                    playback.isOfflineSource && playback.ecoAudioOffloadActive -> "OFFLINE • DSP ECO"
-                                    playback.isOfflineSource -> "OFFLINE VAULT"
-                                    playback.ecoAudioOffloadActive -> "STREAM • DSP ECO"
-                                    else -> "LIVE STREAM"
+                                text = if (playback.isOfflineSource) {
+                                    "OFFLINE • ${playback.soundQualityProfile.shortBadge}"
+                                } else {
+                                    playback.soundQualityProfile.shortBadge
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.textPrimary
@@ -265,6 +269,21 @@ fun FullPlayerOverlay(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                        }
+
+                        val spotifyId = SpotifyApi.extractSpotifyTrackId(track.id)
+                        if (spotifyId != null) {
+                            IconButton(
+                                onClick = { onOpenInSpotify(spotifyId) },
+                                modifier = Modifier.testTag("full_player_open_spotify_button")
+                            ) {
+                                Icon(
+                                    imageVector = AuraIcons.SpotifyWaves,
+                                    contentDescription = "Open full song in Spotify",
+                                    tint = colors.accentEmerald,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
                         }
 
                         IconButton(

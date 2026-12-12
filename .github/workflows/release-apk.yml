@@ -16,14 +16,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
-      - name: Set up Gradle
+      - name: Set up Android SDK licenses & platform
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36.1" "build-tools;36.0.0" || true
+
+      - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
       - name: Prepare signing keystores
         env:
@@ -31,10 +38,12 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
+            base64 --decode debug.keystore.base64 > debug.keystore
+          fi
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 --decode > my-upload-key.jks
           else
-            # Fallback self-signed upload keystore when repo signing secrets are not set
             keytool -genkeypair -v \
               -keystore my-upload-key.jks \
               -alias upload \
@@ -50,8 +59,7 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || 'auraplay_release' }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'auraplay_release' }}
         run: |
-          chmod +x gradlew
-          ./gradlew :app:assembleRelease
+          gradle :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk AuraPlay-v1.0.${{ github.run_number }}.apk
 
       - name: Publish APK to GitHub Releases

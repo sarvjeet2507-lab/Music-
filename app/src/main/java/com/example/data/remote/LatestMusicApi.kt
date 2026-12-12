@@ -22,6 +22,9 @@ enum class MusicCategory(
 ) {
     HINDI("Hindi", "hindi bollywood song", "hindi", null, "solstice"),
     BOLLYWOOD("Bollywood", "bollywood song", "bollywood hits", null, "solstice"),
+    SOUTH_SONGS("South Songs", "south indian tamil telugu hit song", "anirudh tamil telugu song", null, "aurora"),
+    SUPERHIT_BGM("Superhit BGM", "kgf vikram leo mass bgm theme", "south movie mass bgm", null, "velvet"),
+    LOFI_ALL("Lo-Fi Singers", "arijit singh lofi slowed reverb", "hindi lofi slowed reverb", null, "horizon"),
     BHOJPURI("Bhojpuri", "bhojpuri song", "bhojpuri", null, "aurora"),
     PUNJABI("Punjabi", "punjabi song", "punjabi hits", null, "solstice"),
     PHONK("Phonk", "phonk drift bass", "brazilian phonk", null, "velvet"),
@@ -54,7 +57,9 @@ data class MusicAlbum(
  * (no 30-second previews) via the public Audius REST API v1 and Internet Archive
  * multi-track full-length album fallback.
  */
-class LatestMusicApi {
+class LatestMusicApi(
+    private val spotifyApi: SpotifyApi? = null
+) {
 
     companion object {
         private const val AUDIUS_BASE = "https://api.audius.co/v1"
@@ -149,6 +154,37 @@ class LatestMusicApi {
                 }
             }
 
+            MusicCategory.SOUTH_SONGS -> {
+                fetchAudiusSearch(query = primaryQ, genreLabel = "South", fallbackArtKey = category.fallbackArtKey, limit = 16)
+                    .forEach { collected[it.id] = it }
+                fetchAudiusSearch(query = secondaryQ, genreLabel = "South", fallbackArtKey = category.fallbackArtKey, limit = 14)
+                    .forEach { collected[it.id] = it }
+                SingersCatalog.searchDeezerTracks(primaryQ, genreLabel = "South", fallbackArtKey = category.fallbackArtKey, limit = 12)
+                    .forEach { collected.putIfAbsent(it.id, it) }
+                if (collected.size < 12) {
+                    SingersCatalog.searchItunesTracks(secondaryQ, genreLabel = "South", fallbackArtKey = category.fallbackArtKey, limit = 10)
+                        .forEach { collected.putIfAbsent(it.id, it) }
+                }
+            }
+
+            MusicCategory.SUPERHIT_BGM -> {
+                fetchAudiusSearch(query = primaryQ, genreLabel = "Superhit BGM", fallbackArtKey = category.fallbackArtKey, limit = 18)
+                    .forEach { collected[it.id] = it }
+                fetchAudiusSearch(query = secondaryQ, genreLabel = "Superhit BGM", fallbackArtKey = category.fallbackArtKey, limit = 16)
+                    .forEach { collected[it.id] = it }
+                SingersCatalog.searchDeezerTracks(primaryQ, genreLabel = "Superhit BGM", fallbackArtKey = category.fallbackArtKey, limit = 10)
+                    .forEach { collected.putIfAbsent(it.id, it) }
+            }
+
+            MusicCategory.LOFI_ALL -> {
+                fetchAudiusSearch(query = primaryQ, genreLabel = "Lo-Fi", fallbackArtKey = category.fallbackArtKey, limit = 18)
+                    .forEach { collected[it.id] = it }
+                fetchAudiusSearch(query = secondaryQ, genreLabel = "Lo-Fi", fallbackArtKey = category.fallbackArtKey, limit = 16)
+                    .forEach { collected[it.id] = it }
+                SingersCatalog.searchDeezerTracks(primaryQ, genreLabel = "Lo-Fi", fallbackArtKey = category.fallbackArtKey, limit = 10)
+                    .forEach { collected.putIfAbsent(it.id, it) }
+            }
+
             MusicCategory.BHOJPURI -> {
                 fetchAudiusSearch(query = primaryQ, genreLabel = "Bhojpuri", fallbackArtKey = category.fallbackArtKey, limit = 18)
                     .forEach { collected[it.id] = it }
@@ -200,6 +236,27 @@ class LatestMusicApi {
                 "bollywood party song" to "bollywood dance",
                 "bollywood movie song" to "bollywood classics",
                 "bollywood lofi" to "bollywood mashup"
+            )
+            MusicCategory.SOUTH_SONGS -> listOf(
+                "anirudh tamil hit song" to "telugu superhit song",
+                "sid sriram tamil telugu" to "pushpa rrr south song",
+                "tamil romantic hit song" to "malayalam kannada hit song",
+                "devi sri prasad telugu hits" to "thaman south superhit",
+                "yuvan shankar raja hits" to "south mass dance song"
+            )
+            MusicCategory.SUPERHIT_BGM -> listOf(
+                "kgf bgm theme" to "vikram leo anirudh bgm",
+                "salaar bgm mass" to "jailer hukum bgm theme",
+                "pushpa bgm theme" to "baahubali rrr bgm",
+                "mass south bgm theme" to "epic cinematic indian bgm",
+                "animal bgm theme" to "bollywood south mass bgm"
+            )
+            MusicCategory.LOFI_ALL -> listOf(
+                "arijit singh lofi slowed reverb" to "bollywood lofi slowed reverb",
+                "atif aslam lofi slowed" to "punjabi lofi slowed reverb",
+                "shreya ghoshal lofi" to "kishore kumar lofi chill",
+                "sidhu moose wala lofi" to "jubin nautiyal lofi slowed",
+                "hindi romantic lofi slowed" to "bhojpuri lofi chill"
             )
             MusicCategory.BHOJPURI -> listOf(
                 "bhojpuri song" to "bhojpuri",
@@ -327,40 +384,72 @@ class LatestMusicApi {
     suspend fun searchAlbums(
         query: String,
         fallbackArtKey: String = "aurora",
-        limit: Int = 8
+        limit: Int = 10
     ): Result<List<MusicAlbum>> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return@withContext Result.success(emptyList())
 
         val collected = LinkedHashMap<String, MusicAlbum>()
-        fetchAudiusSearchAlbums(trimmed, "Album", fallbackArtKey, limit)
-            .forEach { collected[it.id] = it }
+        coroutineScope {
+            val audiusDef = async { fetchAudiusSearchAlbums(trimmed, "Album", fallbackArtKey, limit) }
+            val deezerDef = async { SingersCatalog.searchDeezerAlbums(trimmed, fallbackArtKey, 6) }
+            val spotifyDef = async { spotifyApi?.searchAlbums(trimmed, limit = 6).orEmpty() }
+
+            spotifyDef.await().forEach { collected.putIfAbsent(it.id, it) }
+            audiusDef.await().forEach { collected.putIfAbsent(it.id, it) }
+            deezerDef.await().forEach { collected.putIfAbsent(it.id, it) }
+        }
 
         if (collected.size < 3) {
             fetchInternetArchiveAlbums(trimmed, "Album", fallbackArtKey, 3)
-                .forEach { collected[it.id] = it }
+                .forEach { collected.putIfAbsent(it.id, it) }
         }
 
-        Result.success(collected.values.toList())
+        Result.success(collected.values.toList().take(limit))
     }
 
     suspend fun fetchAlbumTracks(album: MusicAlbum): Result<List<TrackEntity>> = withContext(Dispatchers.IO) {
         if (album.tracks.isNotEmpty()) {
             return@withContext Result.success(album.tracks)
         }
-        if (album.id.startsWith("audius_album_")) {
-            val rawId = album.id.removePrefix("audius_album_")
-            val endpoint = "$AUDIUS_BASE/playlists/$rawId/tracks?app_name=$APP_NAME"
-            val tracks = fetchAudiusEndpoint(
-                endpoint = endpoint,
-                genreLabel = album.genre,
-                fallbackArtKey = album.localArtworkKey,
-                forcedAlbumTitle = album.title
-            )
-            return@withContext if (tracks.isNotEmpty()) {
-                Result.success(tracks)
-            } else {
-                Result.failure(IllegalStateException("Album tracks unavailable right now."))
+        when {
+            album.id.startsWith("audius_album_") -> {
+                val rawId = album.id.removePrefix("audius_album_")
+                val endpoint = "$AUDIUS_BASE/playlists/$rawId/tracks?app_name=$APP_NAME"
+                val tracks = fetchAudiusEndpoint(
+                    endpoint = endpoint,
+                    genreLabel = album.genre,
+                    fallbackArtKey = album.localArtworkKey,
+                    forcedAlbumTitle = album.title
+                )
+                return@withContext if (tracks.isNotEmpty()) Result.success(tracks)
+                else Result.failure(IllegalStateException("Album tracks unavailable right now."))
+            }
+
+            album.id.startsWith("deezer_album_") -> {
+                val rawId = album.id.removePrefix("deezer_album_")
+                val tracks = SingersCatalog.fetchDeezerAlbumTracks(
+                    deezerAlbumId = rawId,
+                    albumTitle = album.title,
+                    artworkUrl = album.artworkUrl,
+                    fallbackArtKey = album.localArtworkKey
+                )
+                return@withContext if (tracks.isNotEmpty()) Result.success(tracks)
+                else Result.failure(IllegalStateException("Album tracks unavailable right now."))
+            }
+
+            album.id.startsWith("spotify_album_") -> {
+                val rawId = album.id.removePrefix("spotify_album_")
+                val tracks = spotifyApi?.fetchAlbumTracks(rawId, album.title, album.artworkUrl).orEmpty()
+                return@withContext if (tracks.isNotEmpty()) Result.success(tracks)
+                else Result.failure(IllegalStateException("Connect Spotify to load Spotify album tracks."))
+            }
+
+            album.id.startsWith("spotify_playlist_") -> {
+                val rawId = album.id.removePrefix("spotify_playlist_")
+                val tracks = spotifyApi?.fetchPlaylistTracks(rawId, album.title).orEmpty()
+                return@withContext if (tracks.isNotEmpty()) Result.success(tracks)
+                else Result.failure(IllegalStateException("Connect Spotify to load Spotify playlist tracks."))
             }
         }
         Result.success(album.tracks)
@@ -370,29 +459,195 @@ class LatestMusicApi {
         query: String,
         genreTag: String? = null,
         fallbackArtKey: String = "aurora",
-        limit: Int = 25
+        limit: Int = 30
     ): Result<List<TrackEntity>> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return@withContext Result.success(emptyList())
 
         val collected = LinkedHashMap<String, TrackEntity>()
-        fetchAudiusSearch(
-            query = trimmed,
-            genreLabel = genreTag,
-            fallbackArtKey = fallbackArtKey,
-            limit = limit
-        ).forEach { collected[it.id] = it }
+        val seenTitleArtist = HashSet<String>()
 
-        if (collected.size < 8) {
-            fetchInternetArchiveFullSongs(
-                query = trimmed,
-                genreLabel = genreTag ?: "Full Song",
-                fallbackArtKey = fallbackArtKey,
-                limit = 10
-            ).forEach { collected[it.id] = it }
+        fun addUnique(tracks: List<TrackEntity>) {
+            for (t in tracks) {
+                val key = "${t.title.lowercase().trim()}|${t.artist.lowercase().substringBefore(',').trim()}"
+                if (seenTitleArtist.add(key)) {
+                    collected[t.id] = t
+                }
+            }
         }
 
-        Result.success(collected.values.toList())
+        coroutineScope {
+            val audiusDef = async {
+                fetchAudiusSearch(
+                    query = trimmed,
+                    genreLabel = genreTag,
+                    fallbackArtKey = fallbackArtKey,
+                    limit = 18
+                )
+            }
+            val spotifyDef = async {
+                spotifyApi?.searchTracks(trimmed, limit = 16).orEmpty()
+            }
+            val deezerDef = async {
+                SingersCatalog.searchDeezerTracks(
+                    query = trimmed,
+                    genreLabel = genreTag ?: "Singer Hits",
+                    fallbackArtKey = fallbackArtKey,
+                    limit = 16
+                )
+            }
+            val itunesDef = async {
+                SingersCatalog.searchItunesTracks(
+                    query = trimmed,
+                    genreLabel = genreTag ?: "Singer Hits",
+                    fallbackArtKey = fallbackArtKey,
+                    limit = 12
+                )
+            }
+
+            // Full-length Audius tracks first, then Spotify catalog, then Deezer & iTunes for 100% singer coverage
+            addUnique(audiusDef.await())
+            addUnique(spotifyDef.await())
+            addUnique(deezerDef.await())
+            addUnique(itunesDef.await())
+        }
+
+        if (collected.size < 8) {
+            addUnique(
+                fetchInternetArchiveFullSongs(
+                    query = trimmed,
+                    genreLabel = genreTag ?: "Full Song",
+                    fallbackArtKey = fallbackArtKey,
+                    limit = 10
+                )
+            )
+        }
+
+        Result.success(collected.values.toList().take(limit))
+    }
+
+    /**
+     * Searches ANY singer/artist worldwide across featured Indian/Global singers,
+     * Spotify Web API (when connected), and Deezer Public API (real artist portraits).
+     */
+    suspend fun searchArtists(query: String, limit: Int = 14): Result<List<MusicArtist>> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return@withContext Result.success(emptyList())
+
+        val collected = LinkedHashMap<String, MusicArtist>()
+        fun addArtist(artist: MusicArtist) {
+            val key = artist.name.lowercase().trim()
+            val existing = collected[key]
+            if (existing == null) {
+                collected[key] = artist
+            } else {
+                collected[key] = existing.copy(
+                    imageUrl = existing.imageUrl.ifBlank { artist.imageUrl },
+                    followersLabel = existing.followersLabel.ifBlank { artist.followersLabel },
+                    deezerArtistId = existing.deezerArtistId ?: artist.deezerArtistId,
+                    spotifyArtistId = existing.spotifyArtistId ?: artist.spotifyArtistId
+                )
+            }
+        }
+
+        coroutineScope {
+            val spotifyDef = async { spotifyApi?.searchArtists(trimmed, limit = 10).orEmpty() }
+            val deezerDef = async { SingersCatalog.searchDeezerArtists(trimmed, limit = 12) }
+
+            SingersCatalog.featuredSingers
+                .filter { it.name.contains(trimmed, ignoreCase = true) || it.category.contains(trimmed, ignoreCase = true) }
+                .forEach { addArtist(it) }
+
+            spotifyDef.await().forEach { addArtist(it) }
+            deezerDef.await().forEach { addArtist(it) }
+        }
+
+        Result.success(collected.values.toList().take(limit))
+    }
+
+    /**
+     * Loads a complete singer profile: portrait, All Songs (Audius full-length + Spotify + Deezer + iTunes),
+     * Lo-Fi / Slowed+Reverb songs specifically for this singer, and Albums.
+     */
+    suspend fun fetchArtistProfile(artist: MusicArtist): Result<MusicArtist> = withContext(Dispatchers.IO) {
+        val name = artist.name
+        val allTracks = LinkedHashMap<String, TrackEntity>()
+        val lofiTracks = LinkedHashMap<String, TrackEntity>()
+        val albums = LinkedHashMap<String, MusicAlbum>()
+        var enrichedArtist = artist
+
+        fun mergeUnique(target: LinkedHashMap<String, TrackEntity>, list: List<TrackEntity>) {
+            val seen = target.values.map { it.title.lowercase().trim() }.toHashSet()
+            for (t in list) {
+                if (seen.add(t.title.lowercase().trim())) {
+                    target[t.id] = t
+                }
+            }
+        }
+
+        coroutineScope {
+            val audiusAllDef = async { fetchAudiusSearch(name, artist.category.substringBefore("•").trim(), artist.localArtworkKey, 16) }
+            val audiusLofiDef = async { fetchAudiusSearch("$name lofi slowed reverb", "Lo-Fi", "horizon", 16) }
+            val audiusLofiAltDef = async { fetchAudiusSearch("$name lofi", "Lo-Fi", "horizon", 12) }
+            val deezerArtistDef = async { SingersCatalog.fetchDeezerArtistTopTracks(artist, 25) }
+            val deezerLofiDef = async { SingersCatalog.searchDeezerTracks("$name lofi", "Lo-Fi", "horizon", 12) }
+            val itunesDef = async { SingersCatalog.searchItunesTracks(name, artist.category.substringBefore("•").trim(), artist.localArtworkKey, 12) }
+            val spotifyAllDef = async { spotifyApi?.fetchArtistTopTracks(name, artist.spotifyArtistId, lofiOnly = false).orEmpty() }
+            val spotifyLofiDef = async { spotifyApi?.fetchArtistTopTracks(name, artist.spotifyArtistId, lofiOnly = true).orEmpty() }
+            val albumsDef = async { searchAlbums(name, artist.localArtworkKey, 8).getOrDefault(emptyList()) }
+
+            val (dzArtist, dzTopTracks) = deezerArtistDef.await()
+            enrichedArtist = dzArtist
+
+            // All Songs: Full-length Audius + Spotify + Official Deezer top hits + iTunes India
+            mergeUnique(allTracks, audiusAllDef.await())
+            mergeUnique(allTracks, spotifyAllDef.await())
+            mergeUnique(allTracks, dzTopTracks)
+            mergeUnique(allTracks, itunesDef.await())
+
+            // Lo-Fi Songs for this exact singer
+            mergeUnique(lofiTracks, audiusLofiDef.await())
+            mergeUnique(lofiTracks, audiusLofiAltDef.await())
+            mergeUnique(lofiTracks, spotifyLofiDef.await())
+            mergeUnique(lofiTracks, deezerLofiDef.await())
+
+            albumsDef.await().forEach { albums.putIfAbsent(it.id, it) }
+        }
+
+        val finalArtist = enrichedArtist.copy(
+            tracks = allTracks.values.toList(),
+            lofiTracks = lofiTracks.values.toList(),
+            albums = albums.values.toList()
+        )
+        Result.success(finalArtist)
+    }
+
+    /**
+     * Resolves a real playable HTTPS audio stream for Spotify catalog tracks that don't carry
+     * a direct Spotify preview_url (Spotify DRM-locks full audio), prioritizing full-length
+     * Audius streams first and falling back to Deezer/iTunes.
+     */
+    suspend fun resolvePlayableStreamForTrack(track: TrackEntity): TrackEntity = withContext(Dispatchers.IO) {
+        if (track.isOfflineAvailable || track.streamUrl.startsWith("https://")) {
+            return@withContext track
+        }
+        val query = "${track.title} ${track.artist.substringBefore(',').trim()}"
+        val audiusMatch = fetchAudiusSearch(query, track.genre, track.localArtworkKey, limit = 5).firstOrNull()
+        if (audiusMatch != null && audiusMatch.streamUrl.startsWith("https://")) {
+            return@withContext track.copy(
+                streamUrl = audiusMatch.streamUrl,
+                durationMs = audiusMatch.durationMs.coerceAtLeast(track.durationMs)
+            )
+        }
+        val deezerMatch = SingersCatalog.searchDeezerTracks(query, track.genre, track.localArtworkKey, limit = 3).firstOrNull()
+        if (deezerMatch != null && deezerMatch.streamUrl.startsWith("https://")) {
+            return@withContext track.copy(streamUrl = deezerMatch.streamUrl)
+        }
+        val itunesMatch = SingersCatalog.searchItunesTracks(query, track.genre, track.localArtworkKey, limit = 3).firstOrNull()
+        if (itunesMatch != null && itunesMatch.streamUrl.startsWith("https://")) {
+            return@withContext track.copy(streamUrl = itunesMatch.streamUrl)
+        }
+        track
     }
 
     /**
@@ -431,6 +686,9 @@ class LatestMusicApi {
         val queries = if (!vibeFilter.isNullOrBlank() && vibeFilter != "All Mix") {
             when (vibeFilter) {
                 "Bollywood" -> listOf(Triple("bollywood new song", "Bollywood", "solstice"), Triple("bollywood hits", "Bollywood", "solstice"))
+                "South" -> listOf(Triple("anirudh tamil telugu hits", "South", "aurora"), Triple("sid sriram south hits", "South", "aurora"))
+                "Superhit BGM" -> listOf(Triple("kgf vikram leo bgm", "Superhit BGM", "velvet"), Triple("mass south movie bgm", "Superhit BGM", "velvet"))
+                "Lo-Fi" -> listOf(Triple("arijit singh lofi slowed", "Lo-Fi", "horizon"), Triple("hindi bollywood lofi slowed", "Lo-Fi", "horizon"))
                 "Hindi" -> listOf(Triple("hindi new song", "Hindi", "solstice"), Triple("bollywood hits", "Hindi", "solstice"))
                 "Bhojpuri" -> listOf(Triple("bhojpuri song", "Bhojpuri", "aurora"), Triple("bhojpuri dj", "Bhojpuri", "aurora"))
                 "Punjabi" -> listOf(Triple("punjabi song", "Punjabi", "solstice"), Triple("punjabi bass", "Punjabi", "solstice"))

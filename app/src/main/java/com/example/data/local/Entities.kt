@@ -11,6 +11,8 @@ import androidx.room.Relation
 object TrackSourceType {
     const val CATALOG = "CATALOG"
     const val LATEST_LIVE = "LATEST_LIVE"
+    const val CATALOG_STREAM = "CATALOG_STREAM"
+    const val SPOTIFY_CATALOG = "SPOTIFY_CATALOG"
     const val LOCAL_FILE = "LOCAL_FILE"
     const val CUSTOM_URL = "CUSTOM_URL"
 }

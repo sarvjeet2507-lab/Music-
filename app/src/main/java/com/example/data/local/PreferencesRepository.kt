@@ -28,7 +28,9 @@ data class UserSettings(
     val autoNextEnabled: Boolean = true,
     val playbackSpeed: Float = 1.0f,
     val repeatMode: Int = 0,
-    val shuffleEnabled: Boolean = false
+    val shuffleEnabled: Boolean = false,
+    val soundQualityProfile: com.example.player.SoundQualityProfile = com.example.player.SoundQualityProfile.ULTRA_SMOOTH,
+    val smoothFadeEnabled: Boolean = true
 )
 
 class PreferencesRepository(context: Context) {
@@ -43,11 +45,16 @@ class PreferencesRepository(context: Context) {
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
         val REPEAT_MODE = intPreferencesKey("repeat_mode")
         val SHUFFLE_ENABLED = booleanPreferencesKey("shuffle_enabled")
+        val SOUND_QUALITY_PROFILE = stringPreferencesKey("sound_quality_profile")
+        val SMOOTH_FADE_ENABLED = booleanPreferencesKey("smooth_fade_enabled")
     }
 
     val settingsFlow: Flow<UserSettings> = dataStore.data.map { prefs ->
         val rawTheme = prefs[Keys.THEME_MODE]
         val parsedTheme = AppThemeMode.entries.firstOrNull { it.name == rawTheme } ?: AppThemeMode.LIGHT
+        val rawSound = prefs[Keys.SOUND_QUALITY_PROFILE]
+        val parsedSound = com.example.player.SoundQualityProfile.entries
+            .firstOrNull { it.name == rawSound } ?: com.example.player.SoundQualityProfile.ULTRA_SMOOTH
         UserSettings(
             themeMode = parsedTheme,
             ecoBatteryMode = prefs[Keys.ECO_BATTERY] ?: true,
@@ -56,7 +63,9 @@ class PreferencesRepository(context: Context) {
             autoNextEnabled = prefs[Keys.AUTO_NEXT] ?: true,
             playbackSpeed = prefs[Keys.PLAYBACK_SPEED] ?: 1.0f,
             repeatMode = prefs[Keys.REPEAT_MODE] ?: 0,
-            shuffleEnabled = prefs[Keys.SHUFFLE_ENABLED] ?: false
+            shuffleEnabled = prefs[Keys.SHUFFLE_ENABLED] ?: false,
+            soundQualityProfile = parsedSound,
+            smoothFadeEnabled = prefs[Keys.SMOOTH_FADE_ENABLED] ?: true
         )
     }
 
@@ -90,5 +99,13 @@ class PreferencesRepository(context: Context) {
 
     suspend fun setShuffleEnabled(enabled: Boolean) {
         dataStore.edit { it[Keys.SHUFFLE_ENABLED] = enabled }
+    }
+
+    suspend fun setSoundQualityProfile(profile: com.example.player.SoundQualityProfile) {
+        dataStore.edit { it[Keys.SOUND_QUALITY_PROFILE] = profile.name }
+    }
+
+    suspend fun setSmoothFadeEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.SMOOTH_FADE_ENABLED] = enabled }
     }
 }

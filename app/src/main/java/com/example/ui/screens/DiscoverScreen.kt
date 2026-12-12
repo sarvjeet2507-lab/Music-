@@ -50,7 +50,9 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.TrackEntity
 import com.example.data.remote.MusicAlbum
+import com.example.data.remote.MusicArtist
 import com.example.data.remote.MusicCategory
+import com.example.data.remote.SingerGroup
 import com.example.ui.components.GlassCircleIconButton
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.GlassTrackRow
@@ -61,7 +63,7 @@ import com.example.ui.theme.AuraGlassTheme
 import com.example.ui.theme.AuraIcons
 import com.example.ui.viewmodel.MusicUiState
 
-private val SUGGESTION_VIBES = listOf("All Mix", "Bollywood", "Hindi", "Bhojpuri", "Punjabi", "Phonk", "Hip-Hop")
+private val SUGGESTION_VIBES = listOf("All Mix", "Bollywood", "South", "Superhit BGM", "Lo-Fi", "Hindi", "Bhojpuri", "Punjabi", "Phonk", "Hip-Hop")
 
 @Composable
 fun DiscoverScreen(
@@ -69,6 +71,9 @@ fun DiscoverScreen(
     bottomInsetPadding: Dp,
     onOpenSearchTab: () -> Unit,
     onSelectCategory: (MusicCategory) -> Unit,
+    onSelectSingerGroup: (SingerGroup) -> Unit,
+    onOpenArtist: (MusicArtist, Boolean) -> Unit,
+    onConnectSpotify: () -> Unit,
     onRefreshCatalog: () -> Unit,
     onSuggestNewMusic: (String) -> Unit,
     onOpenAlbum: (MusicAlbum) -> Unit,
@@ -141,7 +146,7 @@ fun DiscoverScreen(
                         text = if (uiState.settings.offlineOnlyMode) {
                             "Download List active • Zero data streaming"
                         } else {
-                            "Bollywood, Hindi, Bhojpuri, Punjabi, Phonk & Hip-Hop"
+                            "All Singers • South, Superhit BGM, Lo-Fi & Spotify"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary
@@ -229,7 +234,7 @@ fun DiscoverScreen(
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
-                        text = "Search Bollywood, Hindi, Bhojpuri, Punjabi, Phonk…",
+                        text = "Search any singer, Spotify song, South, BGM or Lo-Fi…",
                         style = MaterialTheme.typography.bodyLarge,
                         color = colors.textMuted,
                         maxLines = 1,
@@ -239,7 +244,7 @@ fun DiscoverScreen(
             }
         }
 
-        // Category Filter Chips (Hindi, Bhojpuri, Punjabi, Phonk, Hip-Hop, Trending...)
+        // Category Filter Chips (Hindi, Bollywood, South Songs, Superhit BGM, Lo-Fi Singers, Bhojpuri, Punjabi, Phonk...)
         item(key = "categories") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(MusicCategory.entries, key = { it.name }) { category ->
@@ -257,6 +262,161 @@ fun DiscoverScreen(
                             color = if (selected) colors.accentPrimary else colors.textSecondary,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                         )
+                    }
+                }
+            }
+        }
+
+        // All Singers & Lo-Fi Artists Hub
+        if (!uiState.settings.offlineOnlyMode) {
+            item(key = "all_singers_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = AuraIcons.ArtistMic,
+                            contentDescription = null,
+                            tint = colors.accentPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = if (uiState.selectedSingerGroup == SingerGroup.LOFI) {
+                                "Lo-Fi • All Singers"
+                            } else {
+                                "Top Singers & Artists"
+                            },
+                            style = MaterialTheme.typography.titleLarge,
+                            color = colors.textPrimary
+                        )
+                    }
+                    Text(
+                        text = "${uiState.featuredSingersForGroup.size} singers",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.accentPrimary
+                    )
+                }
+            }
+
+            item(key = "singer_group_filters") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    items(SingerGroup.entries, key = { it.name }) { group ->
+                        val selected = uiState.selectedSingerGroup == group
+                        GlassPanel(
+                            shape = RoundedCornerShape(15.dp),
+                            tintColor = if (selected) colors.accentEmerald.copy(alpha = 0.20f) else colors.glassSubtle,
+                            accentBorder = if (selected) colors.accentEmerald else null,
+                            onClick = { onSelectSingerGroup(group) },
+                            modifier = Modifier.testTag("singer_group_${group.name.lowercase()}")
+                        ) {
+                            Text(
+                                text = group.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) colors.accentEmerald else colors.textSecondary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "all_singers_carousel") {
+                val openInLofiMode = uiState.selectedSingerGroup == SingerGroup.LOFI
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(uiState.featuredSingersForGroup, key = { it.id }) { artist ->
+                        ArtistAvatarCard(
+                            artist = artist,
+                            onClick = { onOpenArtist(artist, openInLofiMode) }
+                        )
+                    }
+                }
+            }
+
+            // Spotify Catalog & Synced Library Banner
+            item(key = "spotify_catalog_strip") {
+                val spotify = uiState.spotifySession
+                GlassPanel(
+                    shape = RoundedCornerShape(22.dp),
+                    tintColor = colors.glassMedium,
+                    accentBorder = colors.accentEmerald.copy(alpha = 0.6f),
+                    onClick = {
+                        if (spotify.isConnected && uiState.spotifySavedTracks.isNotEmpty()) {
+                            onPlayTracks(uiState.spotifySavedTracks, 0, false, "Spotify Liked Songs")
+                        } else {
+                            onConnectSpotify()
+                        }
+                    },
+                    modifier = Modifier.testTag("home_spotify_banner")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(colors.accentEmerald.copy(alpha = 0.20f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = AuraIcons.SpotifyWaves,
+                                contentDescription = "Spotify Catalog",
+                                tint = colors.accentEmerald,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (spotify.isConnected) {
+                                    "Spotify Connected • ${spotify.displayName.ifBlank { "Your Library" }}"
+                                } else {
+                                    "Spotify Full Catalog Sync"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (spotify.isConnected) {
+                                    "${uiState.spotifySavedTracks.size} Liked Songs • ${uiState.spotifyPlaylists.size} Playlists ready"
+                                } else {
+                                    "Connect Spotify to search all Spotify songs, Liked Songs & Playlists"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            text = if (spotify.isConnected) "Play" else "Connect",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.accentEmerald
+                        )
+                    }
+                }
+            }
+
+            if (uiState.spotifyPlaylists.isNotEmpty()) {
+                item(key = "spotify_playlists_carousel") {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(uiState.spotifyPlaylists, key = { it.id }) { spPlaylist ->
+                            GlassAlbumCard(
+                                album = spPlaylist,
+                                onOpenAlbum = { onOpenAlbum(spPlaylist) },
+                                onPlayAlbum = { onPlayAlbum(spPlaylist) }
+                            )
+                        }
                     }
                 }
             }
