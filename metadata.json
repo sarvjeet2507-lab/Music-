@@ -1,0 +1,6 @@
+{
+  "name": "AuraPlay",
+  "description": "A lightweight glassmorphic music streaming and offline player with smooth animations, dynamic blur effects, playlists, and battery-optimized background playback.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

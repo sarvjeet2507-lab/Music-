@@ -1,0 +1,573 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.local.AppThemeMode
+import com.example.player.RepeatModeState
+import com.example.ui.components.GlassPanel
+import com.example.ui.components.formatAlbumDuration
+import com.example.ui.components.formatBytesMb
+import com.example.ui.components.formatTimeMs
+import com.example.ui.theme.AuraGlassTheme
+import com.example.ui.theme.AuraIcons
+import com.example.ui.viewmodel.MusicUiState
+import kotlin.math.abs
+
+@Composable
+fun SettingsScreen(
+    uiState: MusicUiState,
+    bottomInsetPadding: Dp,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
+    onToggleDynamicBlur: (Boolean) -> Unit,
+    onToggleAutoNext: (Boolean) -> Unit,
+    onToggleShuffle: (Boolean) -> Unit,
+    onSelectRepeatMode: (RepeatModeState) -> Unit,
+    onSelectPlaybackSpeed: (Float) -> Unit,
+    onSelectSleepTimer: (Int) -> Unit,
+    onToggleEcoBattery: (Boolean) -> Unit,
+    onToggleOfflineOnly: (Boolean) -> Unit,
+    onImportLocalAudio: () -> Unit,
+    onOpenAddAudioDialog: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = AuraGlassTheme.colors
+    val settings = uiState.settings
+    val playback = uiState.playback
+    val totalOfflineMs = uiState.offlineTracks.sumOf { it.durationMs }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 12.dp,
+            bottom = bottomInsetPadding
+        ),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Settings Header
+        item(key = "settings_header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_screen_title),
+                        style = MaterialTheme.typography.displaySmall,
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = "Theme, playback controls, battery engine & offline storage",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Filled.Settings,
+                    contentDescription = null,
+                    tint = colors.accentPrimary,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+        }
+
+        // 1. Appearance & Water Liquid Glass Theme Card
+        item(key = "settings_appearance_card") {
+            GlassPanel(
+                shape = RoundedCornerShape(26.dp),
+                tintColor = colors.glassMedium,
+                accentBorder = colors.accentPrimary.copy(alpha = 0.55f)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = AuraIcons.Sparkles,
+                            contentDescription = null,
+                            tint = colors.accentPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "Appearance & Theme",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                text = "Water Liquid Glass in Light, Dark, or System mode",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.textSecondary
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AppThemeMode.entries.forEach { mode ->
+                            val selected = settings.themeMode == mode
+                            GlassPanel(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_theme_${mode.name.lowercase()}"),
+                                shape = RoundedCornerShape(16.dp),
+                                tintColor = if (selected) {
+                                    colors.accentPrimary.copy(alpha = 0.22f)
+                                } else colors.glassSubtle,
+                                accentBorder = if (selected) colors.accentPrimary else null,
+                                onClick = { onSelectThemeMode(mode) }
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (selected) colors.accentPrimary else colors.textSecondary,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .padding(vertical = 12.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    SettingsSwitchRow(
+                        title = "Water Liquid Glass & Caustics",
+                        subtitle = "Hardware blur & fluid reflections (auto-pauses when idle or Power Saver is on)",
+                        checked = settings.dynamicBlurEnabled,
+                        onCheckedChange = onToggleDynamicBlur,
+                        accentColor = colors.accentPrimary,
+                        testTag = "settings_dynamic_blur_switch"
+                    )
+                }
+            }
+        }
+
+        // 2. Playback Controls Card (Auto-Next, Speed, Shuffle, Repeat, Sleep Timer)
+        item(key = "settings_playback_card") {
+            GlassPanel(
+                shape = RoundedCornerShape(26.dp),
+                tintColor = colors.glassMedium,
+                accentBorder = colors.accentEmerald.copy(alpha = 0.5f)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = AuraIcons.MusicNote,
+                            contentDescription = null,
+                            tint = colors.accentEmerald,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "Playback Controls",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = colors.textPrimary
+                        )
+                    }
+
+                    SettingsSwitchRow(
+                        title = "Auto-Next Play",
+                        subtitle = "Automatically play the next song in the album or queue",
+                        checked = settings.autoNextEnabled,
+                        onCheckedChange = onToggleAutoNext,
+                        accentColor = colors.accentPrimary,
+                        testTag = "settings_auto_next_switch"
+                    )
+
+                    SettingsSwitchRow(
+                        title = "Shuffle Playback",
+                        subtitle = "Randomize song order across albums and playlists",
+                        checked = playback.shuffleEnabled,
+                        onCheckedChange = onToggleShuffle,
+                        accentColor = colors.accentEmerald,
+                        testTag = "settings_shuffle_switch"
+                    )
+
+                    // Playback Speed Selector
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Playback Speed",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.textPrimary
+                        )
+                        val speeds = listOf(0.75f to "0.75x", 1.0f to "1.0x", 1.25f to "1.25x", 1.5f to "1.5x")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            speeds.forEach { (speedVal, label) ->
+                                val isActive = abs(playback.playbackSpeed - speedVal) < 0.05f
+                                GlassPanel(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("settings_speed_${label.replace(".", "_")}"),
+                                    shape = RoundedCornerShape(14.dp),
+                                    tintColor = if (isActive) colors.accentPrimary.copy(alpha = 0.22f) else colors.glassSubtle,
+                                    accentBorder = if (isActive) colors.accentPrimary else null,
+                                    onClick = { onSelectPlaybackSpeed(speedVal) }
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (isActive) colors.accentPrimary else colors.textSecondary,
+                                        modifier = Modifier
+                                            .align(Alignment.Center)
+                                            .padding(vertical = 10.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Repeat Mode Selector
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Repeat Mode",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.textPrimary
+                        )
+                        val repeatOptions = listOf(
+                            RepeatModeState.OFF to "Off",
+                            RepeatModeState.ALL to "Repeat All",
+                            RepeatModeState.ONE to "Repeat One"
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            repeatOptions.forEach { (mode, label) ->
+                                val isActive = playback.repeatMode == mode
+                                GlassPanel(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("settings_repeat_${mode.name.lowercase()}"),
+                                    shape = RoundedCornerShape(14.dp),
+                                    tintColor = if (isActive) colors.accentEmerald.copy(alpha = 0.22f) else colors.glassSubtle,
+                                    accentBorder = if (isActive) colors.accentEmerald else null,
+                                    onClick = { onSelectRepeatMode(mode) }
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (isActive) colors.accentEmerald else colors.textSecondary,
+                                        modifier = Modifier
+                                            .align(Alignment.Center)
+                                            .padding(vertical = 10.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Sleep Timer Selector
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = AuraIcons.Timer,
+                                    contentDescription = null,
+                                    tint = colors.accentCoral,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.sleep_timer_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colors.textPrimary
+                                )
+                            }
+                            if (playback.sleepTimerRemainingMs > 0L) {
+                                Text(
+                                    text = "Stops in ${formatTimeMs(playback.sleepTimerRemainingMs)}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.accentCoral
+                                )
+                            }
+                        }
+
+                        val timerOptions = listOf(0 to "Off", 15 to "15m", 30 to "30m", 45 to "45m", 60 to "60m")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            timerOptions.forEach { (mins, label) ->
+                                val isActive = (mins == 0 && playback.sleepTimerRemainingMs == 0L) ||
+                                    (mins > 0 && playback.sleepTimerRemainingMs > 0L &&
+                                        ((playback.sleepTimerRemainingMs + 59_000L) / 60_000L).toInt() in (mins - 14)..mins)
+                                GlassPanel(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("settings_sleep_timer_$mins"),
+                                    shape = RoundedCornerShape(14.dp),
+                                    tintColor = if (isActive) colors.accentCoral.copy(alpha = 0.22f) else colors.glassSubtle,
+                                    accentBorder = if (isActive) colors.accentCoral else null,
+                                    onClick = { onSelectSleepTimer(mins) }
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (isActive) colors.accentCoral else colors.textSecondary,
+                                        modifier = Modifier
+                                            .align(Alignment.Center)
+                                            .padding(vertical = 10.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Battery & Data Engine Card
+        item(key = "settings_battery_card") {
+            GlassPanel(
+                shape = RoundedCornerShape(26.dp),
+                tintColor = colors.glassSubtle,
+                accentBorder = colors.accentPrimary.copy(alpha = 0.5f)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = AuraIcons.BatteryEco,
+                            contentDescription = null,
+                            tint = colors.accentPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.battery_engine_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = colors.textPrimary
+                        )
+                    }
+
+                    SettingsSwitchRow(
+                        title = "Eco Battery Mode (DSP Offload)",
+                        subtitle = "Offloads background audio decoding to low-power DSP & reduces radio wakeups",
+                        checked = settings.ecoBatteryMode,
+                        onCheckedChange = onToggleEcoBattery,
+                        accentColor = colors.accentEmerald,
+                        testTag = "settings_eco_battery_switch"
+                    )
+
+                    SettingsSwitchRow(
+                        title = "Offline-Only Mode",
+                        subtitle = "Play exclusively from Download List with zero mobile data",
+                        checked = settings.offlineOnlyMode,
+                        onCheckedChange = onToggleOfflineOnly,
+                        accentColor = colors.accentAmber,
+                        testTag = "settings_offline_only_switch"
+                    )
+                }
+            }
+        }
+
+        // 4. Storage & Audio Sources Card
+        item(key = "settings_storage_card") {
+            GlassPanel(
+                shape = RoundedCornerShape(26.dp),
+                tintColor = colors.glassSubtle,
+                accentBorder = colors.accentEmerald.copy(alpha = 0.45f)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Library & Offline Storage",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                text = "${uiState.offlineTracks.size} saved songs • ${formatAlbumDuration(totalOfflineMs)} • ${formatBytesMb(uiState.offlineStorageBytes)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.textSecondary
+                            )
+                        }
+                        Icon(
+                            imageVector = AuraIcons.OfflinePin,
+                            contentDescription = null,
+                            tint = colors.accentEmerald,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        GlassPanel(
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_import_audio_button"),
+                            shape = RoundedCornerShape(16.dp),
+                            tintColor = colors.accentEmerald.copy(alpha = 0.16f),
+                            accentBorder = colors.accentEmerald.copy(alpha = 0.65f),
+                            onClick = onImportLocalAudio
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 11.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = AuraIcons.FolderAudio,
+                                    contentDescription = null,
+                                    tint = colors.accentEmerald,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Import Audio",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.accentEmerald
+                                )
+                            }
+                        }
+
+                        GlassPanel(
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_add_url_button"),
+                            shape = RoundedCornerShape(16.dp),
+                            tintColor = colors.glassStrong,
+                            onClick = onOpenAddAudioDialog
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 11.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = AuraIcons.LinkStream,
+                                    contentDescription = null,
+                                    tint = colors.textPrimary,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Add Stream",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.textPrimary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    accentColor: Color,
+    testTag: String
+) {
+    val colors = AuraGlassTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.textPrimary
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textSecondary
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = colors.onAccent,
+                checkedTrackColor = accentColor,
+                uncheckedThumbColor = colors.textSecondary,
+                uncheckedTrackColor = colors.trackInactive
+            ),
+            modifier = Modifier.testTag(testTag)
+        )
+    }
+}

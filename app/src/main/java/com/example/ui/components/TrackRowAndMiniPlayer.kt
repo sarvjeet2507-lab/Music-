@@ -1,0 +1,374 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.local.TrackEntity
+import com.example.player.PlaybackState
+import com.example.ui.theme.AuraGlassTheme
+import com.example.ui.theme.AuraIcons
+import com.example.ui.theme.ObsidianDeep
+
+@Composable
+fun GlassTrackRow(
+    track: TrackEntity,
+    isActive: Boolean,
+    isPlaying: Boolean,
+    ecoMode: Boolean,
+    downloadProgress: Float?,
+    onPlayClick: () -> Unit,
+    onDownloadClick: () -> Unit,
+    onAddToPlaylistClick: () -> Unit,
+    onToggleFavoriteClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onRemoveClick: (() -> Unit)? = null
+) {
+    val colors = AuraGlassTheme.colors
+
+    GlassPanel(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("track_row_${track.id}"),
+        shape = RoundedCornerShape(22.dp),
+        tintColor = if (isActive) colors.glassMedium else colors.glassSubtle,
+        accentBorder = if (isActive) colors.accentPrimary else null,
+        onClick = onPlayClick
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(RoundedCornerShape(15.dp))
+            ) {
+                TrackArtwork(
+                    artworkUrl = track.artworkUrl,
+                    localKey = track.localArtworkKey,
+                    contentDescription = "${track.title} cover art",
+                    modifier = Modifier.matchParentSize()
+                )
+                if (isActive) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(ObsidianDeep.copy(alpha = 0.56f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AnimatedWaveformBars(
+                            isPlaying = isPlaying,
+                            ecoMode = ecoMode,
+                            barColor = Color.White
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (isActive) colors.accentPrimary else colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (track.isOfflineAvailable) {
+                        Icon(
+                            imageVector = AuraIcons.OfflinePin,
+                            contentDescription = "Saved offline",
+                            tint = colors.accentEmerald,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                    Text(
+                        text = "${track.artist} • ${formatTimeMs(track.durationMs)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // Direct Play / Pause Liquid Button on Every Track Row
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isActive && isPlaying) {
+                            Brush.linearGradient(listOf(colors.accentPrimary, colors.accentEmerald))
+                        } else {
+                            Brush.linearGradient(listOf(colors.glassMedium, colors.glassSubtle))
+                        }
+                    )
+                    .clickable(onClick = onPlayClick)
+                    .testTag("row_play_pause_${track.id}"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isActive && isPlaying) AuraIcons.Pause else AuraIcons.Play,
+                    contentDescription = if (isActive && isPlaying) "Pause ${track.title}" else "Play ${track.title}",
+                    tint = if (isActive && isPlaying) colors.onAccent else colors.textPrimary,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+
+            if (downloadProgress != null) {
+                Box(
+                    modifier = Modifier.size(40.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        progress = { downloadProgress },
+                        modifier = Modifier.size(20.dp),
+                        color = colors.accentPrimary,
+                        trackColor = colors.trackInactive,
+                        strokeWidth = 2.5.dp
+                    )
+                }
+            } else if (!track.isOfflineAvailable && track.streamUrl.startsWith("https://")) {
+                IconButton(
+                    onClick = onDownloadClick,
+                    modifier = Modifier.size(40.dp).testTag("download_btn_${track.id}")
+                ) {
+                    Icon(
+                        imageVector = AuraIcons.Download,
+                        contentDescription = "Save offline",
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onToggleFavoriteClick,
+                modifier = Modifier.size(40.dp).testTag("fav_btn_${track.id}")
+            ) {
+                Icon(
+                    imageVector = if (track.isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                    contentDescription = if (track.isFavorite) "Remove favorite" else "Favorite track",
+                    tint = if (track.isFavorite) colors.accentCoral else colors.textMuted,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+
+            if (onRemoveClick != null) {
+                IconButton(
+                    onClick = onRemoveClick,
+                    modifier = Modifier.size(40.dp).testTag("remove_btn_${track.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Remove track",
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            } else {
+                IconButton(
+                    onClick = onAddToPlaylistClick,
+                    modifier = Modifier.size(40.dp).testTag("playlist_add_btn_${track.id}")
+                ) {
+                    Icon(
+                        imageVector = AuraIcons.PlaylistAdd,
+                        contentDescription = "Add to playlist",
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FloatingGlassMiniPlayer(
+    playback: PlaybackState,
+    ecoMode: Boolean,
+    onOpenFullPlayer: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onSkipNext: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val track = playback.currentTrack ?: return
+    val colors = AuraGlassTheme.colors
+
+    GlassPanel(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("mini_player_bar"),
+        shape = RoundedCornerShape(26.dp),
+        tintColor = colors.glassStrong,
+        accentBorder = colors.accentPrimary.copy(alpha = 0.72f),
+        onClick = onOpenFullPlayer
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.5.dp)
+                    .background(colors.trackInactive)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(playback.progressFraction)
+                        .height(2.5.dp)
+                        .background(
+                            Brush.horizontalGradient(listOf(colors.accentPrimary, colors.accentCoral))
+                        )
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TrackArtwork(
+                    artworkUrl = track.artworkUrl,
+                    localKey = track.localArtworkKey,
+                    contentDescription = "${track.title} artwork",
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                )
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (playback.isOfflineSource) {
+                            Icon(
+                                imageVector = AuraIcons.OfflinePin,
+                                contentDescription = "Playing offline",
+                                tint = colors.accentEmerald,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "${track.artist} • ${formatTimeMs(playback.positionMs)} / ${formatTimeMs(playback.durationMs)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (playback.isPlaying) {
+                            AnimatedWaveformBars(
+                                isPlaying = true,
+                                ecoMode = ecoMode,
+                                barColor = colors.accentPrimary
+                            )
+                        }
+                    }
+                }
+
+                IconButton(
+                    onClick = onSkipPrevious,
+                    modifier = Modifier.size(38.dp).testTag("mini_skip_prev_button")
+                ) {
+                    Icon(
+                        imageVector = AuraIcons.SkipPrevious,
+                        contentDescription = "Previous track",
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(colors.accentPrimary, colors.accentEmerald)))
+                        .clickable(onClick = onTogglePlayPause)
+                        .testTag("mini_play_pause_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (playback.isBuffering) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(36.dp),
+                            color = colors.onAccent.copy(alpha = 0.45f),
+                            strokeWidth = 2.dp
+                        )
+                    }
+                    Icon(
+                        imageVector = if (playback.showPauseButton) AuraIcons.Pause else AuraIcons.Play,
+                        contentDescription = if (playback.showPauseButton) "Pause" else "Play",
+                        tint = colors.onAccent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = onSkipNext,
+                    modifier = Modifier.size(38.dp).testTag("mini_skip_next_button")
+                ) {
+                    Icon(
+                        imageVector = AuraIcons.SkipNext,
+                        contentDescription = "Next track",
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+    }
+}

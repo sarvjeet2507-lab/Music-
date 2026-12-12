@@ -1,0 +1,843 @@
+package com.example
+
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.local.AppThemeMode
+import com.example.data.local.TrackEntity
+import com.example.ui.components.DynamicAuraBackground
+import com.example.ui.components.FloatingGlassMiniPlayer
+import com.example.ui.components.GlassPanel
+import com.example.ui.screens.AddAudioSourceDialog
+import com.example.ui.screens.AddToPlaylistDialog
+import com.example.ui.screens.AlbumDetailOverlay
+import com.example.ui.screens.CreatePlaylistDialog
+import com.example.ui.screens.DiscoverScreen
+import com.example.ui.screens.FullPlayerOverlay
+import com.example.ui.screens.OfflineVaultScreen
+import com.example.ui.screens.PlaylistsScreen
+import com.example.ui.screens.SearchScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.theme.AuraGlassTheme
+import com.example.ui.theme.AuraIcons
+import com.example.ui.theme.AuraPlayTheme
+import com.example.ui.theme.resolveDarkTheme
+import com.example.ui.viewmodel.MainTab
+import com.example.ui.viewmodel.MusicViewModel
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        )
+        setContent {
+            AuraPlayRootHost()
+        }
+    }
+}
+
+@Composable
+private fun AuraPlayRootHost(
+    viewModel: MusicViewModel = viewModel()
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val themeMode = uiState.settings.themeMode
+    val isDark = resolveDarkTheme(themeMode)
+    val view = LocalView.current
+
+    SideEffect {
+        val window = (view.context as? Activity)?.window ?: return@SideEffect
+        val insetsController = WindowCompat.getInsetsController(window, view)
+        insetsController.isAppearanceLightStatusBars = !isDark
+        insetsController.isAppearanceLightNavigationBars = !isDark
+    }
+
+    AuraPlayTheme(themeMode = themeMode) {
+        AuraPlayRootApp(viewModel = viewModel)
+    }
+}
+
+@Composable
+private fun AuraPlayRootApp(
+    viewModel: MusicViewModel
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val colors = AuraGlassTheme.colors
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    var showAddAudioDialog by remember { mutableStateOf(false) }
+    var trackPendingPlaylist by remember { mutableStateOf<TrackEntity?>(null) }
+    var notificationRequested by remember { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> viewModel.onForegroundChanged(true)
+                Lifecycle.Event.ON_STOP -> viewModel.onForegroundChanged(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val localAudioPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let { viewModel.importLocalAudio(it) }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    fun ensureNotificationPermissionForPlayback() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationRequested) {
+            notificationRequested = true
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.snackbarMessages.collect { message ->
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    val activeArtworkKey = uiState.playback.currentTrack?.localArtworkKey ?: "aurora"
+    val activeArtworkUrl = uiState.playback.currentTrack?.artworkUrl.orEmpty()
+    val downloadCount = uiState.offlineTracks.size
+    val isDownloadingAny = uiState.downloadProgress.isNotEmpty()
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        DynamicAuraBackground(
+            artworkKey = activeArtworkKey,
+            artworkUrl = activeArtworkUrl,
+            dynamicBlurEnabled = uiState.settings.dynamicBlurEnabled,
+            ecoMode = uiState.settings.ecoBatteryMode,
+            isPlaying = uiState.playback.isPlaying
+        )
+
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isExpandedScreen = maxWidth >= 700.dp
+            val hasMiniPlayer = uiState.playback.currentTrack != null
+            val bottomContentPadding = when {
+                isExpandedScreen && hasMiniPlayer -> 114.dp
+                isExpandedScreen -> 28.dp
+                hasMiniPlayer -> 190.dp
+                else -> 112.dp
+            }
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                if (isExpandedScreen) {
+                    GlassSideNavigationRail(
+                        selectedTab = uiState.selectedTab,
+                        downloadCount = downloadCount,
+                        isDownloading = isDownloadingAny,
+                        onSelectTab = viewModel::selectTab
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .statusBarsPadding()
+                ) {
+                    AnimatedContent(
+                        targetState = uiState.selectedTab,
+                        transitionSpec = {
+                            fadeIn(tween(200)) togetherWith fadeOut(tween(150))
+                        },
+                        label = "tabTransition"
+                    ) { tab ->
+                        when (tab) {
+                            MainTab.HOME -> DiscoverScreen(
+                                uiState = uiState,
+                                bottomInsetPadding = bottomContentPadding,
+                                onOpenSearchTab = { viewModel.selectTab(MainTab.SEARCH) },
+                                onSelectCategory = viewModel::selectCategory,
+                                onRefreshCatalog = viewModel::refreshCurrentCategory,
+                                onSuggestNewMusic = { vibe -> viewModel.suggestNewMusic(vibe, showToast = true) },
+                                onOpenAlbum = viewModel::openAlbum,
+                                onPlayAlbum = { album ->
+                                    ensureNotificationPermissionForPlayback()
+                                    viewModel.playAlbum(album)
+                                },
+                                onPlayTracks = { list, index, shuffle, albumTitle ->
+                                    ensureNotificationPermissionForPlayback()
+                                    viewModel.playTracks(list, index, shuffle, albumTitle)
+                                },
+                                onDownloadTrack = viewModel::downloadTrackForOffline,
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onAddToPlaylistClick = { trackPendingPlaylist = it },
+                                onOpenAddAudioDialog = { showAddAudioDialog = true },
+                                onToggleEcoMode = {
+                                    viewModel.setEcoBatteryMode(!uiState.settings.ecoBatteryMode)
+                                },
+                                onCycleThemeMode = {
+                                    val modes = AppThemeMode.entries
+                                    val next = modes[(modes.indexOf(uiState.settings.themeMode) + 1) % modes.size]
+                                    viewModel.setThemeMode(next)
+                                },
+                                onClearPlayHistory = viewModel::clearPlayHistory
+                            )
+
+                            MainTab.SEARCH -> SearchScreen(
+                                uiState = uiState,
+                                bottomInsetPadding = bottomContentPadding,
+                                onSearchQueryChange = viewModel::updateSearchQuery,
+                                onSubmitSearch = viewModel::submitSearchQuery,
+                                onDeleteSearchHistory = viewModel::deleteSearchHistoryItem,
+                                onClearSearchHistory = viewModel::clearSearchHistory,
+                                onClearPlayHistory = viewModel::clearPlayHistory,
+                                onOpenAlbum = { album ->
+                                    viewModel.submitSearchQuery()
+                                    viewModel.openAlbum(album)
+                                },
+                                onPlayAlbum = { album ->
+                                    viewModel.submitSearchQuery()
+                                    ensureNotificationPermissionForPlayback()
+                                    viewModel.playAlbum(album)
+                                },
+                                onPlayTracks = { list, index, shuffle, albumTitle ->
+                                    viewModel.submitSearchQuery()
+                                    ensureNotificationPermissionForPlayback()
+                                    viewModel.playTracks(list, index, shuffle, albumTitle)
+                                },
+                                onDownloadTrack = viewModel::downloadTrackForOffline,
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onAddToPlaylistClick = { trackPendingPlaylist = it }
+                            )
+
+                            MainTab.DOWNLOADS -> OfflineVaultScreen(
+                                uiState = uiState,
+                                bottomInsetPadding = bottomContentPadding,
+                                onImportLocalAudio = { localAudioPicker.launch(arrayOf("audio/*")) },
+                                onOpenAddAudioDialog = { showAddAudioDialog = true },
+                                onPlayTracks = { list, index, shuffle, albumTitle ->
+                                    ensureNotificationPermissionForPlayback()
+                                    viewModel.playTracks(list, index, shuffle, albumTitle)
+                                },
+                                onRemoveOfflineTrack = viewModel::removeOfflineTrack,
+                                onToggleFavorite = viewModel::toggleFavorite
+                            )
+
+                            MainTab.PLAYLISTS -> PlaylistsScreen(
+                                uiState = uiState,
+                                bottomInsetPadding = bottomContentPadding,
+                                onCreatePlaylistClick = { showCreatePlaylistDialog = true },
+                                onOpenPlaylist = viewModel::openPlaylist,
+                                onClosePlaylist = viewModel::closePlaylistDetail,
+                                onDeletePlaylist = viewModel::deletePlaylist,
+                                onPlayTracks = { list, index, shuffle ->
+                                    ensureNotificationPermissionForPlayback()
+                                    val title = uiState.selectedPlaylist?.playlist?.name ?: "Playlist"
+                                    viewModel.playTracks(list, index, shuffle, title)
+                                },
+                                onDownloadPlaylistOffline = viewModel::downloadPlaylistForOffline,
+                                onDownloadTrack = viewModel::downloadTrackForOffline,
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onRemoveTrackFromPlaylist = viewModel::removeTrackFromPlaylist
+                            )
+
+                            MainTab.SETTINGS -> SettingsScreen(
+                                uiState = uiState,
+                                bottomInsetPadding = bottomContentPadding,
+                                onSelectThemeMode = viewModel::setThemeMode,
+                                onToggleDynamicBlur = viewModel::setDynamicBlurEnabled,
+                                onToggleAutoNext = viewModel::setAutoNextEnabled,
+                                onToggleShuffle = viewModel::setShuffleEnabled,
+                                onSelectRepeatMode = viewModel::setRepeatMode,
+                                onSelectPlaybackSpeed = viewModel::setPlaybackSpeed,
+                                onSelectSleepTimer = viewModel::setSleepTimer,
+                                onToggleEcoBattery = viewModel::setEcoBatteryMode,
+                                onToggleOfflineOnly = viewModel::setOfflineOnlyMode,
+                                onImportLocalAudio = { localAudioPicker.launch(arrayOf("audio/*")) },
+                                onOpenAddAudioDialog = { showAddAudioDialog = true }
+                            )
+                        }
+                    }
+
+                    // Album Detail Overlay (appears cleanly above tab content while keeping Mini-Player accessible)
+                    val activeAlbum = uiState.displayedSelectedAlbum
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = activeAlbum != null,
+                        enter = slideInVertically(initialOffsetY = { it / 3 }) + fadeIn(tween(220)),
+                        exit = slideOutVertically(targetOffsetY = { it / 3 }) + fadeOut(tween(180))
+                    ) {
+                        activeAlbum?.let { album ->
+                            AlbumDetailOverlay(
+                                album = album,
+                                uiState = uiState,
+                                bottomInsetPadding = bottomContentPadding,
+                                onDismiss = viewModel::closeAlbum,
+                                onPlayAlbum = { targetAlbum, index, shuffle ->
+                                    ensureNotificationPermissionForPlayback()
+                                    viewModel.playAlbum(targetAlbum, index, shuffle)
+                                },
+                                onDownloadAlbum = viewModel::downloadAlbumForOffline,
+                                onDownloadTrack = viewModel::downloadTrackForOffline,
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onAddToPlaylistClick = { trackPendingPlaylist = it }
+                            )
+                        }
+                    }
+
+                    // Floating Mini-Player + Ultra-Smooth Butter Water Liquid Glass Dock
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        AnimatedVisibility(
+                            visible = hasMiniPlayer,
+                            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+                        ) {
+                            FloatingGlassMiniPlayer(
+                                playback = uiState.playback,
+                                ecoMode = uiState.settings.ecoBatteryMode,
+                                onOpenFullPlayer = viewModel::openFullPlayer,
+                                onSkipPrevious = viewModel::skipPrevious,
+                                onTogglePlayPause = viewModel::togglePlayPause,
+                                onSkipNext = viewModel::skipNext
+                            )
+                        }
+
+                        if (!isExpandedScreen) {
+                            LiquidGlassFloatingDock(
+                                selectedTab = uiState.selectedTab,
+                                downloadCount = downloadCount,
+                                isDownloading = isDownloadingAny,
+                                onSelectTab = { tab ->
+                                    if (uiState.selectedAlbum != null) viewModel.closeAlbum()
+                                    viewModel.selectTab(tab)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = uiState.isFullPlayerOpen && uiState.playback.currentTrack != null,
+            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(220)),
+            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(180))
+        ) {
+            FullPlayerOverlay(
+                uiState = uiState,
+                onDismiss = viewModel::closeFullPlayer,
+                onTogglePlayPause = viewModel::togglePlayPause,
+                onSkipNext = viewModel::skipNext,
+                onSkipPrevious = viewModel::skipPrevious,
+                onSeekToFraction = viewModel::seekToFraction,
+                onToggleShuffle = viewModel::toggleShuffle,
+                onCycleRepeat = viewModel::cycleRepeatMode,
+                onToggleAutoNext = {
+                    viewModel.setAutoNextEnabled(!uiState.settings.autoNextEnabled)
+                },
+                onCycleSpeed = {
+                    val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f)
+                    val curIdx = speeds.indexOfFirst { abs(it - uiState.playback.playbackSpeed) < 0.05f }
+                    val nextSpeed = speeds[(curIdx + 1) % speeds.size]
+                    viewModel.setPlaybackSpeed(nextSpeed)
+                },
+                onCycleSleepTimer = {
+                    val nextMins = when {
+                        uiState.playback.sleepTimerRemainingMs <= 0L -> 15
+                        uiState.playback.sleepTimerRemainingMs <= 16 * 60_000L -> 30
+                        uiState.playback.sleepTimerRemainingMs <= 31 * 60_000L -> 60
+                        else -> 0
+                    }
+                    viewModel.setSleepTimer(nextMins)
+                },
+                onToggleFavorite = viewModel::toggleFavorite,
+                onDownloadTrack = viewModel::downloadTrackForOffline,
+                onAddToPlaylistClick = { trackPendingPlaylist = it },
+                onJumpToQueueIndex = viewModel::seekToQueueIndex
+            )
+        }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 64.dp, start = 16.dp, end = 16.dp)
+        ) { data ->
+            Snackbar(
+                snackbarData = data,
+                shape = RoundedCornerShape(18.dp),
+                containerColor = colors.elevated.copy(alpha = 0.96f),
+                contentColor = colors.textPrimary,
+                actionColor = colors.accentPrimary
+            )
+        }
+    }
+
+    if (showCreatePlaylistDialog) {
+        CreatePlaylistDialog(
+            onDismiss = { showCreatePlaylistDialog = false },
+            onCreate = viewModel::createPlaylist
+        )
+    }
+
+    if (showAddAudioDialog) {
+        AddAudioSourceDialog(
+            onDismiss = { showAddAudioDialog = false },
+            onImportLocalAudio = { localAudioPicker.launch(arrayOf("audio/*")) },
+            onAddStreamUrl = { title, artist, url ->
+                ensureNotificationPermissionForPlayback()
+                viewModel.addCustomStream(title, artist, url)
+            }
+        )
+    }
+
+    trackPendingPlaylist?.let { targetTrack ->
+        AddToPlaylistDialog(
+            track = targetTrack,
+            playlists = uiState.playlists,
+            onDismiss = { trackPendingPlaylist = null },
+            onSelectPlaylist = { id, name ->
+                viewModel.addTrackToPlaylist(id, name, targetTrack)
+            },
+            onCreateNewPlaylistClick = { showCreatePlaylistDialog = true }
+        )
+    }
+}
+
+private data class NavItemSpec(
+    val tab: MainTab,
+    val labelRes: Int,
+    val icon: ImageVector
+)
+
+/**
+ * Ultra-smooth, GPU-composited Water Liquid Glass Floating Dock.
+ * Supports both tap transitions and live thumb-drag scrubbing across Home, Search,
+ * Downloads, and Playlists with velocity-coupled liquid droplet stretch physics.
+ */
+@Composable
+private fun LiquidGlassFloatingDock(
+    selectedTab: MainTab,
+    downloadCount: Int,
+    isDownloading: Boolean,
+    onSelectTab: (MainTab) -> Unit
+) {
+    val colors = AuraGlassTheme.colors
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val items = remember {
+        listOf(
+            NavItemSpec(MainTab.HOME, R.string.nav_home, AuraIcons.Home),
+            NavItemSpec(MainTab.SEARCH, R.string.nav_search, Icons.Filled.Search),
+            NavItemSpec(MainTab.DOWNLOADS, R.string.nav_downloads, AuraIcons.Download),
+            NavItemSpec(MainTab.PLAYLISTS, R.string.nav_playlists, AuraIcons.QueueMusic),
+            NavItemSpec(MainTab.SETTINGS, R.string.nav_settings, Icons.Filled.Settings)
+        )
+    }
+    val selectedIndex = items.indexOfFirst { it.tab == selectedTab }.coerceAtLeast(0)
+    val dropletIndex = remember { Animatable(selectedIndex.toFloat()) }
+    var isDragging by remember { mutableStateOf(false) }
+    var dragVelocityBoost by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(selectedIndex, isDragging) {
+        if (!isDragging) {
+            dropletIndex.animateTo(
+                targetValue = selectedIndex.toFloat(),
+                animationSpec = spring(
+                    dampingRatio = 0.76f,
+                    stiffness = 290f
+                )
+            )
+        }
+    }
+
+    GlassPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(68.dp)
+            .shadow(
+                elevation = if (colors.isDark) 22.dp else 14.dp,
+                shape = RoundedCornerShape(34.dp),
+                ambientColor = colors.accentPrimary.copy(alpha = if (colors.isDark) 0.30f else 0.16f),
+                spotColor = colors.accentPrimary.copy(alpha = if (colors.isDark) 0.25f else 0.14f)
+            )
+            .testTag("liquid_glass_dock"),
+        shape = RoundedCornerShape(34.dp),
+        tintColor = colors.glassStrong,
+        borderWidth = 1.25.dp,
+        accentBorder = colors.glassBorderTop
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 6.dp, vertical = 6.dp)
+                .pointerInput(items.size) {
+                    val slotPx = (size.width.toFloat() / items.size).coerceAtLeast(1f)
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            isDragging = true
+                            val target = ((offset.x / slotPx) - 0.5f).coerceIn(0f, (items.size - 1).toFloat())
+                            scope.launch { dropletIndex.snapTo(target) }
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            dragVelocityBoost = (abs(dragAmount) / 28f).coerceIn(0f, 1f)
+                            val nextPos = (dropletIndex.value + dragAmount / slotPx)
+                                .coerceIn(0f, (items.size - 1).toFloat())
+                            scope.launch { dropletIndex.snapTo(nextPos) }
+                        },
+                        onDragEnd = {
+                            isDragging = false
+                            dragVelocityBoost = 0f
+                            val snappedIndex = dropletIndex.value.roundToInt().coerceIn(0, items.lastIndex)
+                            onSelectTab(items[snappedIndex].tab)
+                            scope.launch {
+                                dropletIndex.animateTo(
+                                    targetValue = snappedIndex.toFloat(),
+                                    animationSpec = spring(
+                                        dampingRatio = 0.74f,
+                                        stiffness = 300f
+                                    )
+                                )
+                            }
+                        },
+                        onDragCancel = {
+                            isDragging = false
+                            dragVelocityBoost = 0f
+                            scope.launch {
+                                dropletIndex.animateTo(
+                                    targetValue = selectedIndex.toFloat(),
+                                    animationSpec = spring(dampingRatio = 0.76f, stiffness = 290f)
+                                )
+                            }
+                        }
+                    )
+                }
+        ) {
+            val slotWidthDp = maxWidth / items.size
+            val slotWidthPx = with(density) { slotWidthDp.toPx() }
+            val motionDelta = abs(dropletIndex.value - selectedIndex.toFloat()).coerceIn(0f, 1f)
+            val liquidStretch = (motionDelta * 0.85f + dragVelocityBoost * 0.65f).coerceIn(0f, 1f)
+
+            // GPU-composited Liquid Water Droplet Capsule (zero-relayout butter motion)
+            Box(
+                modifier = Modifier
+                    .width(slotWidthDp)
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        translationX = dropletIndex.value * slotWidthPx
+                        scaleX = 1f + liquidStretch * 0.14f
+                        scaleY = 1f - liquidStretch * 0.055f
+                    }
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = if (colors.isDark) {
+                                listOf(
+                                    colors.accentPrimary.copy(alpha = 0.30f),
+                                    colors.accentEmerald.copy(alpha = 0.16f)
+                                )
+                            } else {
+                                listOf(
+                                    colors.accentPrimary.copy(alpha = 0.22f),
+                                    colors.accentEmerald.copy(alpha = 0.12f)
+                                )
+                            }
+                        )
+                    )
+                    .drawWithContent {
+                        drawContent()
+                        // Curved liquid meniscus top highlight inside the moving water droplet
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = if (colors.isDark) 0.34f else 0.78f),
+                                    Color.White.copy(alpha = 0.04f),
+                                    Color.Transparent
+                                ),
+                                startY = 0f,
+                                endY = size.height * 0.45f
+                            ),
+                            topLeft = Offset(size.width * 0.08f, 2f),
+                            size = Size(size.width * 0.84f, size.height * 0.42f),
+                            cornerRadius = CornerRadius(size.height * 0.45f, size.height * 0.45f)
+                        )
+                    }
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                colors.accentPrimary.copy(alpha = 0.72f),
+                                colors.glassBorderBottom
+                            )
+                        ),
+                        shape = RoundedCornerShape(28.dp)
+                    )
+            )
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEachIndexed { idx, item ->
+                    val proximity = (1f - abs(dropletIndex.value - idx.toFloat())).coerceIn(0f, 1f)
+                    val selected = selectedTab == item.tab
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected || proximity > 0.6f) 1.12f else 0.96f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "dockIconScale_$idx"
+                    )
+                    val interactionSource = remember { MutableInteractionSource() }
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(28.dp))
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = ripple(color = colors.accentPrimary.copy(alpha = 0.22f)),
+                                onClick = { onSelectTab(item.tab) }
+                            )
+                            .testTag("nav_tab_${item.tab.route}"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Box(
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = iconScale
+                                scaleY = iconScale
+                                translationY = -proximity * 1.5f
+                            },
+                            contentAlignment = Alignment.TopEnd
+                        ) {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = stringResource(item.labelRes),
+                                tint = if (proximity > 0.45f) colors.accentPrimary else colors.textMuted,
+                                modifier = Modifier.size(21.dp)
+                            )
+                            if (item.tab == MainTab.DOWNLOADS && (downloadCount > 0 || isDownloading)) {
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = 8.dp, y = (-4).dp)
+                                        .clip(CircleShape)
+                                        .background(if (isDownloading) colors.accentPrimary else colors.accentEmerald)
+                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (isDownloading) "•" else downloadCount.coerceAtMost(99).toString(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onAccent
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = stringResource(item.labelRes),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (proximity > 0.45f) colors.accentPrimary else colors.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassSideNavigationRail(
+    selectedTab: MainTab,
+    downloadCount: Int,
+    isDownloading: Boolean,
+    onSelectTab: (MainTab) -> Unit
+) {
+    val colors = AuraGlassTheme.colors
+    val items = remember {
+        listOf(
+            NavItemSpec(MainTab.HOME, R.string.nav_home, AuraIcons.Home),
+            NavItemSpec(MainTab.SEARCH, R.string.nav_search, Icons.Filled.Search),
+            NavItemSpec(MainTab.DOWNLOADS, R.string.nav_downloads, AuraIcons.Download),
+            NavItemSpec(MainTab.PLAYLISTS, R.string.nav_playlists, AuraIcons.QueueMusic),
+            NavItemSpec(MainTab.SETTINGS, R.string.nav_settings, Icons.Filled.Settings)
+        )
+    }
+
+    GlassPanel(
+        modifier = Modifier
+            .fillMaxHeight()
+            .width(96.dp)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(vertical = 12.dp, horizontal = 10.dp),
+        shape = RoundedCornerShape(28.dp),
+        tintColor = colors.glassStrong
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            items.forEach { item ->
+                val selected = selectedTab == item.tab
+                Column(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(if (selected) colors.accentPrimary.copy(alpha = 0.18f) else Color.Transparent)
+                        .clickable { onSelectTab(item.tab) }
+                        .padding(horizontal = 10.dp, vertical = 10.dp)
+                        .testTag("rail_tab_${item.tab.route}"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(contentAlignment = Alignment.TopEnd) {
+                        Icon(
+                            imageVector = item.icon,
+                            contentDescription = stringResource(item.labelRes),
+                            tint = if (selected) colors.accentPrimary else colors.textMuted,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        if (item.tab == MainTab.DOWNLOADS && (downloadCount > 0 || isDownloading)) {
+                            Box(
+                                modifier = Modifier
+                                    .offset(x = 6.dp, y = (-4).dp)
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isDownloading) colors.accentPrimary else colors.accentEmerald)
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(item.labelRes),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (selected) colors.accentPrimary else colors.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}

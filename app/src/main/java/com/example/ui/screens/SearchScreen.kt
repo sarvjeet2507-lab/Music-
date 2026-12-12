@@ -1,0 +1,580 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.local.TrackEntity
+import com.example.data.remote.MusicAlbum
+import com.example.ui.components.GlassPanel
+import com.example.ui.components.GlassTrackRow
+import com.example.ui.components.TrackArtwork
+import com.example.ui.components.formatAlbumDuration
+import com.example.ui.components.formatTimeMs
+import com.example.ui.theme.AuraGlassTheme
+import com.example.ui.theme.AuraIcons
+import com.example.ui.viewmodel.MusicUiState
+
+private val QUICK_SEARCH_TAGS = listOf(
+    "Bollywood Hits",
+    "Hindi Song",
+    "Bhojpuri Song",
+    "Punjabi Song",
+    "Phonk Drift",
+    "Desi Hip Hop",
+    "Bollywood Romantic",
+    "Punjabi Bass"
+)
+
+@Composable
+fun SearchScreen(
+    uiState: MusicUiState,
+    bottomInsetPadding: Dp,
+    onSearchQueryChange: (String) -> Unit,
+    onSubmitSearch: (String) -> Unit,
+    onDeleteSearchHistory: (String) -> Unit,
+    onClearSearchHistory: () -> Unit,
+    onClearPlayHistory: () -> Unit,
+    onOpenAlbum: (MusicAlbum) -> Unit,
+    onPlayAlbum: (MusicAlbum) -> Unit,
+    onPlayTracks: (List<TrackEntity>, Int, Boolean?, String?) -> Unit,
+    onDownloadTrack: (TrackEntity) -> Unit,
+    onToggleFavorite: (TrackEntity) -> Unit,
+    onAddToPlaylistClick: (TrackEntity) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = AuraGlassTheme.colors
+    val tracks = uiState.displayedSearchTracks
+    val albums = uiState.searchAlbums
+    val searchHistory = uiState.searchHistory
+    val recentlyPlayed = uiState.recentlyPlayedTracks
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 12.dp,
+            bottom = bottomInsetPadding
+        ),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item(key = "search_header") {
+            Column {
+                Text(
+                    text = stringResource(R.string.search_screen_title),
+                    style = MaterialTheme.typography.displaySmall,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = "Find full-length Bollywood, Hindi, Hip-Hop, Bhojpuri songs & music albums",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary
+                )
+            }
+        }
+
+        // Water Liquid Glass Search Input
+        item(key = "search_input_bar") {
+            GlassPanel(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
+                shape = RoundedCornerShape(28.dp),
+                tintColor = colors.glassStrong,
+                accentBorder = if (uiState.searchQuery.isNotBlank()) colors.accentPrimary else colors.glassBorderTop
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Search,
+                        contentDescription = null,
+                        tint = colors.accentPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (uiState.searchQuery.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.search_tracks_hint),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = colors.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = uiState.searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = { onSubmitSearch(uiState.searchQuery) }
+                            ),
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
+                            cursorBrush = SolidColor(colors.accentPrimary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("search_screen_input")
+                        )
+                    }
+                    if (uiState.isSearchingOnline) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = colors.accentPrimary,
+                            strokeWidth = 2.dp
+                        )
+                    } else if (uiState.searchQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = { onSearchQueryChange("") },
+                            modifier = Modifier.size(38.dp).testTag("search_clear_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Clear search",
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Quick Search Suggestion Pills
+        item(key = "quick_search_pills") {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(QUICK_SEARCH_TAGS, key = { it }) { tag ->
+                    val selected = uiState.searchQuery.equals(tag, ignoreCase = true)
+                    GlassPanel(
+                        shape = RoundedCornerShape(18.dp),
+                        tintColor = if (selected) colors.accentPrimary.copy(alpha = 0.22f) else colors.glassSubtle,
+                        accentBorder = if (selected) colors.accentPrimary else null,
+                        onClick = { onSearchQueryChange(tag) },
+                        modifier = Modifier.testTag("quick_search_${tag.lowercase().replace(" ", "_")}")
+                    ) {
+                        Text(
+                            text = tag,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) colors.accentPrimary else colors.textSecondary,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (uiState.searchQuery.isBlank()) {
+            // Search History Section
+            if (searchHistory.isNotEmpty()) {
+                item(key = "search_history_header") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = AuraIcons.History,
+                                contentDescription = null,
+                                tint = colors.accentPrimary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Text(
+                                text = "Search History",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = colors.textPrimary
+                            )
+                        }
+                        Text(
+                            text = "Clear",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textSecondary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onClearSearchHistory)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .testTag("clear_search_history_button")
+                        )
+                    }
+                }
+                item(key = "search_history_chips") {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(searchHistory, key = { "hist_${it.query}" }) { entry ->
+                            GlassPanel(
+                                shape = RoundedCornerShape(18.dp),
+                                tintColor = colors.glassMedium,
+                                accentBorder = colors.accentPrimary.copy(alpha = 0.4f),
+                                onClick = { onSubmitSearch(entry.query) },
+                                modifier = Modifier.testTag("search_history_chip_${entry.query}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = AuraIcons.History,
+                                        contentDescription = null,
+                                        tint = colors.accentPrimary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = entry.query,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = colors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = "Remove ${entry.query} from search history",
+                                        tint = colors.textMuted,
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .clip(CircleShape)
+                                            .clickable { onDeleteSearchHistory(entry.query) }
+                                            .padding(3.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Recently Played History Section
+            item(key = "recent_play_history_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = AuraIcons.History,
+                            contentDescription = null,
+                            tint = colors.accentEmerald,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Text(
+                            text = if (recentlyPlayed.isNotEmpty()) {
+                                "Recently Played (${recentlyPlayed.size})"
+                            } else {
+                                "Recently Played"
+                            },
+                            style = MaterialTheme.typography.titleLarge,
+                            color = colors.textPrimary
+                        )
+                    }
+                    if (recentlyPlayed.isNotEmpty()) {
+                        Text(
+                            text = "Clear",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textSecondary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onClearPlayHistory)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .testTag("search_clear_recent_play_button")
+                        )
+                    }
+                }
+            }
+
+            if (recentlyPlayed.isEmpty()) {
+                item(key = "recent_play_empty") {
+                    GlassPanel(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp),
+                        tintColor = colors.glassSubtle
+                    ) {
+                        Text(
+                            text = "Songs you play will appear here for instant replay.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textSecondary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+                        )
+                    }
+                }
+            } else {
+                val recentList = recentlyPlayed.take(15)
+                itemsIndexed(recentList, key = { _, t -> "recent_played_${t.id}" }) { index, track ->
+                    val isActive = uiState.playback.currentTrack?.id == track.id
+                    GlassTrackRow(
+                        track = track,
+                        isActive = isActive,
+                        isPlaying = isActive && uiState.playback.showPauseButton,
+                        ecoMode = uiState.settings.ecoBatteryMode,
+                        downloadProgress = uiState.downloadProgress[track.id],
+                        onPlayClick = { onPlayTracks(recentList, index, null, "Recently Played") },
+                        onDownloadClick = { onDownloadTrack(track) },
+                        onAddToPlaylistClick = { onAddToPlaylistClick(track) },
+                        onToggleFavoriteClick = { onToggleFavorite(track) }
+                    )
+                }
+            }
+
+            val browseAlbums = uiState.displayedCatalogAlbums
+            if (browseAlbums.isNotEmpty()) {
+                item(key = "browse_albums_header") {
+                    Text(
+                        text = "Popular Music Albums",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.textPrimary
+                    )
+                }
+                item(key = "browse_albums_row") {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(browseAlbums, key = { it.id }) { album ->
+                            GlassAlbumCard(
+                                album = album,
+                                onOpenAlbum = { onOpenAlbum(album) },
+                                onPlayAlbum = { onPlayAlbum(album) }
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            // Matching Albums Section
+            if (albums.isNotEmpty()) {
+                item(key = "search_albums_header") {
+                    Text(
+                        text = "Matching Albums (${albums.size})",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.textPrimary
+                    )
+                }
+                item(key = "search_albums_row") {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(albums, key = { it.id }) { album ->
+                            GlassAlbumCard(
+                                album = album,
+                                onOpenAlbum = { onOpenAlbum(album) },
+                                onPlayAlbum = { onPlayAlbum(album) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Matching Tracks Section
+            item(key = "search_tracks_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Full Songs (${tracks.size})",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.textPrimary
+                    )
+                    if (tracks.isNotEmpty()) {
+                        val totalMs = tracks.sumOf { it.durationMs }
+                        Text(
+                            text = "Total ${formatAlbumDuration(totalMs)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.accentPrimary
+                        )
+                    }
+                }
+            }
+
+            if (tracks.isEmpty() && !uiState.isSearchingOnline) {
+                item(key = "search_empty") {
+                    GlassPanel(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(24.dp),
+                        tintColor = colors.glassSubtle
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Search,
+                                contentDescription = null,
+                                tint = colors.accentPrimary,
+                                modifier = Modifier.size(34.dp)
+                            )
+                            Text(
+                                text = "No matching tracks for \"${uiState.searchQuery}\"",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                text = "Try searching an artist name, Hindi, Hip-Hop, or Bhojpuri hit.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.textSecondary
+                            )
+                        }
+                    }
+                }
+            } else {
+                itemsIndexed(tracks, key = { _, t -> "srch_${t.id}" }) { index, track ->
+                    val isActive = uiState.playback.currentTrack?.id == track.id
+                    GlassTrackRow(
+                        track = track,
+                        isActive = isActive,
+                        isPlaying = isActive && uiState.playback.showPauseButton,
+                        ecoMode = uiState.settings.ecoBatteryMode,
+                        downloadProgress = uiState.downloadProgress[track.id],
+                        onPlayClick = { onPlayTracks(tracks, index, null, "Search: ${uiState.searchQuery}") },
+                        onDownloadClick = { onDownloadTrack(track) },
+                        onAddToPlaylistClick = { onAddToPlaylistClick(track) },
+                        onToggleFavoriteClick = { onToggleFavorite(track) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun GlassAlbumCard(
+    album: MusicAlbum,
+    onOpenAlbum: () -> Unit,
+    onPlayAlbum: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = AuraGlassTheme.colors
+    GlassPanel(
+        modifier = modifier
+            .width(172.dp)
+            .testTag("album_card_${album.id}"),
+        shape = RoundedCornerShape(24.dp),
+        tintColor = colors.glassMedium,
+        accentBorder = colors.accentPrimary.copy(alpha = 0.45f),
+        onClick = onOpenAlbum
+    ) {
+        Column(modifier = Modifier.padding(10.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(148.dp)
+                    .clip(RoundedCornerShape(18.dp))
+            ) {
+                TrackArtwork(
+                    artworkUrl = album.artworkUrl,
+                    localKey = album.localArtworkKey,
+                    contentDescription = "${album.title} album art",
+                    modifier = Modifier.matchParentSize()
+                )
+                // Actual Album Duration Badge
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.elevated.copy(alpha = 0.86f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = formatTimeMs(album.resolvedTotalDurationMs),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.accentPrimary
+                    )
+                }
+                // Direct Play Album Floating Droplet Button
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(colors.accentPrimary, colors.accentEmerald)))
+                        .clickable(onClick = onPlayAlbum)
+                        .testTag("album_play_btn_${album.id}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = AuraIcons.Play,
+                        contentDescription = "Play ${album.title}",
+                        tint = colors.onAccent,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = album.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = album.artist,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "${album.resolvedTrackCount} songs • ${formatAlbumDuration(album.resolvedTotalDurationMs)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.accentPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}

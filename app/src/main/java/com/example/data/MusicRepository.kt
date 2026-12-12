@@ -1,0 +1,313 @@
+package com.example.data
+
+import android.content.Context
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import com.example.data.local.AuraDatabase
+import com.example.data.local.MusicDao
+import com.example.data.local.PlaylistEntity
+import com.example.data.local.PlaylistTrackCrossRef
+import com.example.data.local.PlaylistWithTracks
+import com.example.data.local.PreferencesRepository
+import com.example.data.local.SearchHistoryEntity
+import com.example.data.local.StarterCatalog
+import com.example.data.local.TrackEntity
+import com.example.data.local.TrackSourceType
+import com.example.data.local.UserSettings
+import com.example.data.remote.LatestMusicApi
+import com.example.data.remote.MusicCategory
+import com.example.data.remote.OfflineDownloadManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+
+class MusicRepository(private val context: Context) {
+    private val dao: MusicDao = AuraDatabase.getInstance(context).musicDao()
+    private val api = LatestMusicApi()
+    val downloadManager = OfflineDownloadManager(context)
+    val preferences = PreferencesRepository(context)
+
+    val allTracks: Flow<List<TrackEntity>> = dao.observeAllTracks()
+    val offlineTracks: Flow<List<TrackEntity>> = dao.observeOfflineTracks()
+    val favoriteTracks: Flow<List<TrackEntity>> = dao.observeFavoriteTracks()
+    val recentlyPlayedTracks: Flow<List<TrackEntity>> = dao.observeRecentlyPlayedTracks()
+    val searchHistory: Flow<List<SearchHistoryEntity>> = dao.observeSearchHistory()
+    val playlistsWithTracks: Flow<List<PlaylistWithTracks>> = dao.observePlaylistsWithTracks()
+    val userSettings: Flow<UserSettings> = preferences.settingsFlow
+    val downloadProgress: StateFlow<Map<String, Float>> = downloadManager.downloadProgress
+
+    suspend fun ensureStarterData() = withContext(Dispatchers.IO) {
+        dao.clearLegacyPreviewTracks()
+        if (dao.getTrackCount() == 0) {
+            val mixes = StarterCatalog.fullLengthMixes()
+            dao.insertTracksIgnore(mixes)
+
+            if (dao.getPlaylistCount() == 0) {
+                val p1 = dao.insertPlaylist(
+                    PlaylistEntity(
+                        name = "Midnight Glass",
+                        description = "Atmospheric ambient & luminous late-night streams",
+                        accentKey = "aurora"
+                    )
+                )
+                val p2 = dao.insertPlaylist(
+                    PlaylistEntity(
+                        name = "Solstice Focus",
+                        description = "Warm rhythmic sessions ready to cache offline",
+                        accentKey = "solstice"
+                    )
+                )
+                mixes.take(3).forEach { track ->
+                    dao.addTrackToPlaylist(PlaylistTrackCrossRef(p1, track.id))
+                }
+                mixes.drop(2).take(3).forEach { track ->
+                    dao.addTrackToPlaylist(PlaylistTrackCrossRef(p2, track.id))
+                }
+            }
+        }
+    }
+
+    suspend fun updateTrackDuration(trackId: String, durationMs: Long) {
+        if (durationMs > 1_000L) {
+            dao.updateTrackDuration(trackId, durationMs)
+        }
+    }
+
+    suspend fun fetchLatestCategory(
+        category: MusicCategory,
+        refreshSeed: Int = 0,
+        excludeIds: Set<String> = emptySet()
+    ): Result<List<TrackEntity>> {
+        if (category == MusicCategory.FULL_MIXES) {
+            val mixes = StarterCatalog.fullLengthMixes()
+            return Result.success(if (refreshSeed > 0) mixes.shuffled() else mixes)
+        }
+        val result = api.fetchCategoryTracks(
+            category = category,
+            refreshSeed = refreshSeed,
+            excludeIds = excludeIds
+        )
+        result.getOrNull()?.let { fetched ->
+            if (fetched.isNotEmpty()) {
+                dao.insertTracksIgnore(fetched)
+            }
+        }
+        return result
+    }
+
+    suspend fun fetchLatestAlbums(
+        category: MusicCategory,
+        seedTracks: List<TrackEntity>,
+        refreshSeed: Int = 0
+    ): Result<List<com.example.data.remote.MusicAlbum>> {
+        val result = api.fetchCategoryAlbums(category, seedTracks, refreshSeed = refreshSeed)
+        result.getOrNull()?.forEach { album ->
+            if (album.tracks.isNotEmpty()) {
+                dao.insertTracksIgnore(album.tracks)
+            }
+        }
+        return result
+    }
+
+    suspend fun searchLiveAlbums(query: String): Result<List<com.example.data.remote.MusicAlbum>> {
+        val result = api.searchAlbums(query = query)
+        result.getOrNull()?.forEach { album ->
+            if (album.tracks.isNotEmpty()) {
+                dao.insertTracksIgnore(album.tracks)
+            }
+        }
+        return result
+    }
+
+    suspend fun fetchAlbumTracks(album: com.example.data.remote.MusicAlbum): Result<List<TrackEntity>> {
+        val result = api.fetchAlbumTracks(album)
+        result.getOrNull()?.let { tracks ->
+            if (tracks.isNotEmpty()) {
+                dao.insertTracksIgnore(tracks)
+            }
+        }
+        return result
+    }
+
+    suspend fun searchLiveMusic(query: String): Result<List<TrackEntity>> {
+        val result = api.searchTracks(query = query, limit = 25)
+        result.getOrNull()?.let { fetched ->
+            if (fetched.isNotEmpty()) {
+                dao.insertTracksIgnore(fetched)
+            }
+        }
+        return result
+    }
+
+    suspend fun fetchSuggestedNewMusic(
+        seed: Int,
+        vibeFilter: String? = null,
+        excludeIds: Set<String> = emptySet()
+    ): Result<List<TrackEntity>> {
+        val result = api.fetchSuggestedNewMusic(seed, vibeFilter, excludeIds)
+        result.getOrNull()?.let { fetched ->
+            if (fetched.isNotEmpty()) {
+                dao.insertTracksIgnore(fetched)
+            }
+        }
+        return result
+    }
+
+    suspend fun saveTrackToLibrary(track: TrackEntity) {
+        dao.insertTracksIgnore(listOf(track))
+    }
+
+    suspend fun recordTrackPlayed(track: TrackEntity) {
+        val now = System.currentTimeMillis()
+        dao.insertTracksIgnore(listOf(track.copy(lastPlayedAt = now)))
+        dao.markTrackPlayed(track.id, now)
+    }
+
+    suspend fun clearPlayHistory() {
+        dao.clearPlayHistory()
+    }
+
+    suspend fun recordSearchQuery(rawQuery: String) {
+        val clean = rawQuery.trim()
+        if (clean.length < 2) return
+        dao.upsertSearchHistory(
+            SearchHistoryEntity(
+                query = clean,
+                searchedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun deleteSearchHistoryItem(query: String) {
+        dao.deleteSearchHistoryItem(query)
+    }
+
+    suspend fun clearSearchHistory() {
+        dao.clearSearchHistory()
+    }
+
+    suspend fun toggleFavorite(track: TrackEntity) {
+        dao.insertTracksIgnore(listOf(track))
+        dao.updateFavorite(track.id, !track.isFavorite)
+    }
+
+    suspend fun downloadTrackForOffline(track: TrackEntity): Result<TrackEntity> {
+        dao.insertTracksIgnore(listOf(track))
+        val downloadResult = downloadManager.downloadTrack(track)
+        return downloadResult.map { offline ->
+            dao.updateOfflineFile(track.id, offline.localPath, offline.sizeBytes)
+            track.copy(localFilePath = offline.localPath, fileSizeBytes = offline.sizeBytes)
+        }
+    }
+
+    suspend fun removeOfflineCopy(track: TrackEntity) = withContext(Dispatchers.IO) {
+        downloadManager.deleteOfflineFile(track.localFilePath)
+        if (track.sourceType == TrackSourceType.LOCAL_FILE) {
+            dao.deleteTrackById(track.id)
+        } else {
+            dao.updateOfflineFile(track.id, null, 0L)
+        }
+    }
+
+    suspend fun importLocalAudio(uri: Uri): Result<TrackEntity> = withContext(Dispatchers.IO) {
+        val id = "local_${UUID.randomUUID().toString().take(8)}"
+        val copyResult = downloadManager.copyDocumentUriToOffline(uri, id)
+        copyResult.map { (offlineResult, fallbackTitle) ->
+            var title = fallbackTitle
+            var artist = "Local Device"
+            var album = "Offline Import"
+            var durationMs = 180_000L
+
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(offlineResult.localPath)
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+                    ?.takeIf { it.isNotBlank() }?.let { title = it }
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                    ?.takeIf { it.isNotBlank() }?.let { artist = it }
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+                    ?.takeIf { it.isNotBlank() }?.let { album = it }
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toLongOrNull()?.takeIf { it > 0L }?.let { durationMs = it }
+            } catch (_: Exception) {
+                // Keep safe fallback metadata
+            } finally {
+                runCatching { retriever.release() }
+            }
+
+            val artKeys = listOf("aurora", "solstice", "velvet", "horizon")
+            val track = TrackEntity(
+                id = id,
+                title = title,
+                artist = artist,
+                album = album,
+                genre = "Offline",
+                durationMs = durationMs,
+                streamUrl = "",
+                localArtworkKey = artKeys[Math.abs(id.hashCode()) % artKeys.size],
+                localFilePath = offlineResult.localPath,
+                fileSizeBytes = offlineResult.sizeBytes,
+                sourceType = TrackSourceType.LOCAL_FILE
+            )
+            dao.upsertTrack(track)
+            track
+        }
+    }
+
+    suspend fun addCustomStream(title: String, artist: String, streamUrl: String): Result<TrackEntity> {
+        val cleanUrl = streamUrl.trim()
+        if (!cleanUrl.startsWith("https://")) {
+            return Result.failure(IllegalArgumentException("Stream URL must start with https://"))
+        }
+        val cleanTitle = title.trim().ifBlank { "Custom Audio Stream" }
+        val cleanArtist = artist.trim().ifBlank { "Live Stream" }
+        val id = "custom_${UUID.randomUUID().toString().take(8)}"
+        val artKeys = listOf("aurora", "solstice", "velvet", "horizon")
+        val track = TrackEntity(
+            id = id,
+            title = cleanTitle,
+            artist = cleanArtist,
+            album = "Custom Streams",
+            genre = "Custom",
+            durationMs = 240_000L,
+            streamUrl = cleanUrl,
+            localArtworkKey = artKeys[Math.abs(id.hashCode()) % artKeys.size],
+            sourceType = TrackSourceType.CUSTOM_URL
+        )
+        dao.upsertTrack(track)
+        return Result.success(track)
+    }
+
+    suspend fun createPlaylist(name: String, description: String, accentKey: String): Long {
+        return dao.insertPlaylist(
+            PlaylistEntity(
+                name = name.trim(),
+                description = description.trim(),
+                accentKey = accentKey
+            )
+        )
+    }
+
+    suspend fun deletePlaylist(playlistId: Long) {
+        dao.deletePlaylistById(playlistId)
+    }
+
+    suspend fun addTrackToPlaylist(playlistId: Long, track: TrackEntity) {
+        dao.insertTracksIgnore(listOf(track))
+        dao.addTrackToPlaylist(PlaylistTrackCrossRef(playlistId = playlistId, trackId = track.id))
+    }
+
+    suspend fun removeTrackFromPlaylist(playlistId: Long, trackId: String) {
+        dao.removeTrackFromPlaylist(playlistId, trackId)
+    }
+
+    fun getOfflineStorageBytes(): Long = downloadManager.calculateTotalOfflineBytes()
+
+    fun isLocalFileValid(track: TrackEntity): Boolean {
+        val path = track.localFilePath ?: return false
+        return File(path).let { it.exists() && it.length() > 0L }
+    }
+}

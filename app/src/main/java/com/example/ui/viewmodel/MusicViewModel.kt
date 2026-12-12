@@ -1,0 +1,930 @@
+package com.example.ui.viewmodel
+
+import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.Uri
+import android.os.PowerManager
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.MusicRepository
+import com.example.data.local.AppThemeMode
+import com.example.data.local.PlaylistWithTracks
+import com.example.data.local.SearchHistoryEntity
+import com.example.data.local.TrackEntity
+import com.example.data.local.UserSettings
+import com.example.data.remote.MusicAlbum
+import com.example.data.remote.MusicCategory
+import com.example.player.AuraPlayerController
+import com.example.player.PlaybackState
+import com.example.player.RepeatModeState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+enum class MainTab(val route: String) {
+    HOME("home"),
+    SEARCH("search"),
+    DOWNLOADS("downloads"),
+    PLAYLISTS("playlists"),
+    SETTINGS("settings")
+}
+
+data class MusicUiState(
+    val selectedTab: MainTab = MainTab.HOME,
+    val selectedCategory: MusicCategory = MusicCategory.HINDI,
+    val searchQuery: String = "",
+    val isLoadingCatalog: Boolean = false,
+    val isSearchingOnline: Boolean = false,
+    val isLoadingAlbumTracks: Boolean = false,
+    val isLoadingSuggestions: Boolean = false,
+    val selectedSuggestionVibe: String = "All Mix",
+    val isOnline: Boolean = true,
+    val catalogTracks: List<TrackEntity> = emptyList(),
+    val catalogAlbums: List<MusicAlbum> = emptyList(),
+    val suggestedTracks: List<TrackEntity> = emptyList(),
+    val searchResults: List<TrackEntity> = emptyList(),
+    val searchAlbums: List<MusicAlbum> = emptyList(),
+    val selectedAlbum: MusicAlbum? = null,
+    val allLibraryTracks: List<TrackEntity> = emptyList(),
+    val offlineTracks: List<TrackEntity> = emptyList(),
+    val recentlyPlayedTracks: List<TrackEntity> = emptyList(),
+    val searchHistory: List<SearchHistoryEntity> = emptyList(),
+    val playlists: List<PlaylistWithTracks> = emptyList(),
+    val selectedPlaylistId: Long? = null,
+    val settings: UserSettings = UserSettings(),
+    val downloadProgress: Map<String, Float> = emptyMap(),
+    val offlineStorageBytes: Long = 0L,
+    val playback: PlaybackState = PlaybackState(),
+    val isFullPlayerOpen: Boolean = false
+) {
+    val displayedHomeTracks: List<TrackEntity>
+        get() {
+            val libraryById = allLibraryTracks.associateBy { it.id }
+            val source = when {
+                settings.offlineOnlyMode -> offlineTracks
+                selectedCategory == MusicCategory.FULL_MIXES ->
+                    allLibraryTracks.filter { it.genre == "Full Mixes" || it.sourceType == "CATALOG" }
+                        .ifEmpty { catalogTracks }
+                catalogTracks.isNotEmpty() -> catalogTracks
+                else -> allLibraryTracks
+            }
+            return source.map { libraryById[it.id] ?: it }
+        }
+
+    val displayedSearchTracks: List<TrackEntity>
+        get() {
+            val libraryById = allLibraryTracks.associateBy { it.id }
+            val q = searchQuery.trim().lowercase()
+            if (q.isEmpty()) return emptyList()
+            val localMatches = allLibraryTracks.filter {
+                it.title.lowercase().contains(q) ||
+                    it.artist.lowercase().contains(q) ||
+                    it.album.lowercase().contains(q) ||
+                    it.genre.lowercase().contains(q)
+            }
+            val merged = if (settings.offlineOnlyMode) {
+                localMatches.filter { it.isOfflineAvailable }
+            } else {
+                (searchResults + localMatches).distinctBy { it.id }
+            }
+            return merged.map { libraryById[it.id] ?: it }
+        }
+
+    val displayedSuggestedTracks: List<TrackEntity>
+        get() {
+            val libraryById = allLibraryTracks.associateBy { it.id }
+            return suggestedTracks.map { libraryById[it.id] ?: it }
+        }
+
+    val displayedCatalogAlbums: List<MusicAlbum>
+        get() {
+            if (catalogAlbums.isEmpty()) return emptyList()
+            val libraryById = allLibraryTracks.associateBy { it.id }
+            return catalogAlbums.map { album ->
+                if (album.tracks.isEmpty()) {
+                    album
+                } else {
+                    val synced = album.tracks.map { libraryById[it.id] ?: it }
+                    album.copy(
+                        tracks = synced,
+                        expectedTrackCount = synced.size,
+                        totalDurationMs = synced.sumOf { it.durationMs }
+                    )
+                }
+            }
+        }
+
+    val displayedSelectedAlbum: MusicAlbum?
+        get() {
+            val album = selectedAlbum ?: return null
+            if (album.tracks.isEmpty()) return album
+            val libraryById = allLibraryTracks.associateBy { it.id }
+            val syncedTracks = album.tracks.map { libraryById[it.id] ?: it }
+            return album.copy(tracks = syncedTracks, totalDurationMs = syncedTracks.sumOf { it.durationMs })
+        }
+
+    val activeDownloadingTracks: List<Pair<TrackEntity, Float>>
+        get() {
+            if (downloadProgress.isEmpty()) return emptyList()
+            val byId = (allLibraryTracks + catalogTracks + suggestedTracks + searchResults + (selectedAlbum?.tracks.orEmpty()))
+                .associateBy { it.id }
+            return downloadProgress.entries.mapNotNull { (id, prog) ->
+                byId[id]?.let { it to prog }
+            }
+        }
+
+    val selectedPlaylist: PlaylistWithTracks?
+        get() = selectedPlaylistId?.let { id -> playlists.firstOrNull { it.playlist.id == id } }
+}
+
+class MusicViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val repository = MusicRepository(application)
+    private val playerController = AuraPlayerController(
+        context = application,
+        onActualDurationResolved = { trackId, actualMs ->
+            viewModelScope.launch {
+                repository.updateTrackDuration(trackId, actualMs)
+            }
+        },
+        onTrackStarted = { track ->
+            viewModelScope.launch {
+                repository.recordTrackPlayed(track)
+            }
+        }
+    )
+
+    private val _selectedTab = MutableStateFlow(MainTab.HOME)
+    private val _selectedCategory = MutableStateFlow(MusicCategory.HINDI)
+    private val _searchQuery = MutableStateFlow("")
+    private val _isLoadingCatalog = MutableStateFlow(false)
+    private val _isSearchingOnline = MutableStateFlow(false)
+    private val _isLoadingAlbumTracks = MutableStateFlow(false)
+    private val _isLoadingSuggestions = MutableStateFlow(false)
+    private val _selectedSuggestionVibe = MutableStateFlow("All Mix")
+    private val _isOnline = MutableStateFlow(checkCurrentConnectivity(application))
+    private val _catalogTracks = MutableStateFlow<List<TrackEntity>>(emptyList())
+    private val _catalogAlbums = MutableStateFlow<List<MusicAlbum>>(emptyList())
+    private val _suggestedTracks = MutableStateFlow<List<TrackEntity>>(emptyList())
+    private val _searchResults = MutableStateFlow<List<TrackEntity>>(emptyList())
+    private val _searchAlbums = MutableStateFlow<List<MusicAlbum>>(emptyList())
+    private val _selectedAlbum = MutableStateFlow<MusicAlbum?>(null)
+    private val _selectedPlaylistId = MutableStateFlow<Long?>(null)
+    private val _offlineStorageBytes = MutableStateFlow(0L)
+    private val _isFullPlayerOpen = MutableStateFlow(false)
+
+    private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+
+    private var suggestionSeed = 0
+    private val categoryRefreshSeeds = mutableMapOf<MusicCategory, Int>()
+    private var searchJob: Job? = null
+    private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
+
+    private data class NavigationFilterBundle(
+        val tab: MainTab,
+        val category: MusicCategory,
+        val query: String,
+        val selectedPlaylistId: Long?,
+        val isFullPlayerOpen: Boolean
+    )
+
+    private data class RemoteStateBundle(
+        val isLoadingCatalog: Boolean,
+        val isSearchingOnline: Boolean,
+        val isOnline: Boolean,
+        val catalogTracks: List<TrackEntity>,
+        val searchResults: List<TrackEntity>
+    )
+
+    private data class AlbumStateBundle(
+        val catalogAlbums: List<MusicAlbum>,
+        val searchAlbums: List<MusicAlbum>,
+        val selectedAlbum: MusicAlbum?,
+        val isLoadingAlbumTracks: Boolean,
+        val offlineStorageBytes: Long
+    )
+
+    private data class DiscoveryExtrasBundle(
+        val suggestedTracks: List<TrackEntity>,
+        val isLoadingSuggestions: Boolean,
+        val selectedSuggestionVibe: String
+    )
+
+    private data class HistoryBundle(
+        val recentlyPlayedTracks: List<TrackEntity>,
+        val searchHistory: List<SearchHistoryEntity>
+    )
+
+    private data class LibraryBundle(
+        val allTracks: List<TrackEntity>,
+        val offlineTracks: List<TrackEntity>,
+        val playlists: List<PlaylistWithTracks>,
+        val settings: UserSettings,
+        val downloads: Map<String, Float>
+    )
+
+    private val navFlow = combine(
+        _selectedTab,
+        _selectedCategory,
+        _searchQuery,
+        _selectedPlaylistId,
+        _isFullPlayerOpen
+    ) { tab, category, query, playlistId, fullOpen ->
+        NavigationFilterBundle(tab, category, query, playlistId, fullOpen)
+    }
+
+    private val remoteFlow = combine(
+        _isLoadingCatalog,
+        _isSearchingOnline,
+        _isOnline,
+        _catalogTracks,
+        _searchResults
+    ) { loading, searching, online, catalog, search ->
+        RemoteStateBundle(loading, searching, online, catalog, search)
+    }
+
+    private val albumFlow = combine(
+        _catalogAlbums,
+        _searchAlbums,
+        _selectedAlbum,
+        _isLoadingAlbumTracks,
+        _offlineStorageBytes
+    ) { catAlbums, srchAlbums, selected, loadingTracks, storageBytes ->
+        AlbumStateBundle(catAlbums, srchAlbums, selected, loadingTracks, storageBytes)
+    }
+
+    private val extrasFlow = combine(
+        _suggestedTracks,
+        _isLoadingSuggestions,
+        _selectedSuggestionVibe
+    ) { suggested, loadingSugg, vibe ->
+        DiscoveryExtrasBundle(suggested, loadingSugg, vibe)
+    }
+
+    private val libraryFlow = combine(
+        repository.allTracks,
+        repository.offlineTracks,
+        repository.playlistsWithTracks,
+        repository.userSettings,
+        repository.downloadProgress
+    ) { all, offline, playlists, settings, downloads ->
+        LibraryBundle(all, offline, playlists, settings, downloads)
+    }
+
+    private val historyFlow = combine(
+        repository.recentlyPlayedTracks,
+        repository.searchHistory
+    ) { recent, history ->
+        HistoryBundle(recent, history)
+    }
+
+    private val combinedMain = combine(
+        navFlow,
+        remoteFlow,
+        albumFlow,
+        extrasFlow
+    ) { nav, remote, albums, extras ->
+        Pair(Pair(nav, remote), Pair(albums, extras))
+    }
+
+    val uiState: StateFlow<MusicUiState> = combine(
+        combinedMain,
+        libraryFlow,
+        historyFlow,
+        playerController.playbackState
+    ) { main, lib, history, playback ->
+        val (nav, remote) = main.first
+        val (albums, extras) = main.second
+        MusicUiState(
+            selectedTab = nav.tab,
+            selectedCategory = nav.category,
+            searchQuery = nav.query,
+            isLoadingCatalog = remote.isLoadingCatalog,
+            isSearchingOnline = remote.isSearchingOnline,
+            isLoadingAlbumTracks = albums.isLoadingAlbumTracks,
+            isLoadingSuggestions = extras.isLoadingSuggestions,
+            selectedSuggestionVibe = extras.selectedSuggestionVibe,
+            isOnline = remote.isOnline,
+            catalogTracks = remote.catalogTracks,
+            catalogAlbums = albums.catalogAlbums,
+            suggestedTracks = extras.suggestedTracks,
+            searchResults = remote.searchResults,
+            searchAlbums = albums.searchAlbums,
+            selectedAlbum = albums.selectedAlbum,
+            allLibraryTracks = lib.allTracks,
+            offlineTracks = lib.offlineTracks,
+            recentlyPlayedTracks = history.recentlyPlayedTracks,
+            searchHistory = history.searchHistory,
+            playlists = lib.playlists,
+            selectedPlaylistId = nav.selectedPlaylistId,
+            settings = lib.settings,
+            downloadProgress = lib.downloads,
+            offlineStorageBytes = albums.offlineStorageBytes,
+            playback = playback,
+            isFullPlayerOpen = nav.isFullPlayerOpen
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = MusicUiState()
+    )
+
+    init {
+        playerController.connect()
+        registerNetworkCallback(application)
+
+        viewModelScope.launch {
+            repository.ensureStarterData()
+            refreshStorageUsage()
+            loadCategory(MusicCategory.HINDI)
+            suggestNewMusic(vibe = "All Mix", showToast = false)
+        }
+
+        viewModelScope.launch {
+            repository.userSettings.collect { settings ->
+                val powerSaverOn = isSystemPowerSaveMode(application)
+                playerController.applyEcoBatteryMode(settings.ecoBatteryMode || powerSaverOn)
+                playerController.applyAutoNextEnabled(settings.autoNextEnabled)
+            }
+        }
+
+        viewModelScope.launch {
+            playerController.playbackState.collect { playback ->
+                playback.errorMessage?.let { msg ->
+                    _snackbarMessages.tryEmit(msg)
+                    playerController.clearError()
+                }
+            }
+        }
+    }
+
+    fun onForegroundChanged(isForeground: Boolean) {
+        playerController.setForegroundUiActive(isForeground)
+        if (isForeground) {
+            val powerSaverOn = isSystemPowerSaveMode(getApplication())
+            playerController.applyEcoBatteryMode(uiState.value.settings.ecoBatteryMode || powerSaverOn)
+        }
+    }
+
+    private fun isSystemPowerSaveMode(context: Context): Boolean {
+        return try {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+            pm.isPowerSaveMode
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun selectTab(tab: MainTab) {
+        _selectedTab.value = tab
+        if (tab != MainTab.PLAYLISTS) {
+            _selectedPlaylistId.value = null
+        }
+    }
+
+    fun openFullPlayer() {
+        if (uiState.value.playback.currentTrack != null) {
+            _isFullPlayerOpen.value = true
+        }
+    }
+
+    fun closeFullPlayer() {
+        _isFullPlayerOpen.value = false
+    }
+
+    fun openPlaylist(playlistId: Long) {
+        _selectedPlaylistId.value = playlistId
+    }
+
+    fun closePlaylistDetail() {
+        _selectedPlaylistId.value = null
+    }
+
+    fun openAlbum(album: MusicAlbum) {
+        _selectedAlbum.value = album
+        if (album.tracks.isEmpty()) {
+            viewModelScope.launch {
+                _isLoadingAlbumTracks.value = true
+                repository.fetchAlbumTracks(album)
+                    .onSuccess { fetchedTracks ->
+                        val enriched = album.copy(
+                            tracks = fetchedTracks,
+                            expectedTrackCount = fetchedTracks.size,
+                            totalDurationMs = fetchedTracks.sumOf { it.durationMs }
+                        )
+                        _selectedAlbum.value = enriched
+                        _catalogAlbums.value = _catalogAlbums.value.map { if (it.id == enriched.id) enriched else it }
+                        _searchAlbums.value = _searchAlbums.value.map { if (it.id == enriched.id) enriched else it }
+                    }
+                    .onFailure { err ->
+                        _snackbarMessages.tryEmit(err.message ?: "Could not load album tracks")
+                    }
+                _isLoadingAlbumTracks.value = false
+            }
+        }
+    }
+
+    fun closeAlbum() {
+        _selectedAlbum.value = null
+        _isLoadingAlbumTracks.value = false
+    }
+
+    fun playAlbum(album: MusicAlbum, startIndex: Int = 0, shuffle: Boolean? = null) {
+        if (album.tracks.isNotEmpty()) {
+            playTracks(album.tracks, startIndex, shuffle, albumTitle = album.title)
+            return
+        }
+        viewModelScope.launch {
+            _isLoadingAlbumTracks.value = true
+            repository.fetchAlbumTracks(album)
+                .onSuccess { fetchedTracks ->
+                    val enriched = album.copy(
+                        tracks = fetchedTracks,
+                        expectedTrackCount = fetchedTracks.size,
+                        totalDurationMs = fetchedTracks.sumOf { it.durationMs }
+                    )
+                    if (_selectedAlbum.value?.id == enriched.id) {
+                        _selectedAlbum.value = enriched
+                    }
+                    _catalogAlbums.value = _catalogAlbums.value.map { if (it.id == enriched.id) enriched else it }
+                    _searchAlbums.value = _searchAlbums.value.map { if (it.id == enriched.id) enriched else it }
+                    playTracks(fetchedTracks, startIndex, shuffle, albumTitle = enriched.title)
+                }
+                .onFailure {
+                    _snackbarMessages.tryEmit("Unable to load tracks for \"${album.title}\"")
+                }
+            _isLoadingAlbumTracks.value = false
+        }
+    }
+
+    fun downloadAlbumForOffline(album: MusicAlbum) {
+        viewModelScope.launch {
+            val tracks = if (album.tracks.isNotEmpty()) {
+                album.tracks
+            } else {
+                repository.fetchAlbumTracks(album).getOrDefault(emptyList())
+            }
+            val toDownload = tracks.filter { !it.isOfflineAvailable && it.streamUrl.startsWith("https://") }
+            if (toDownload.isEmpty()) {
+                _snackbarMessages.tryEmit("All tracks in \"${album.title}\" are already saved offline")
+                return@launch
+            }
+            _snackbarMessages.tryEmit("Downloading ${toDownload.size} album tracks to Download List…")
+            var success = 0
+            for (track in toDownload) {
+                repository.downloadTrackForOffline(track).onSuccess { updated ->
+                    playerController.updateTrackMetadataInQueue(updated)
+                    success++
+                }
+            }
+            refreshStorageUsage()
+            _snackbarMessages.tryEmit("Saved $success of ${toDownload.size} album tracks offline")
+        }
+    }
+
+    fun suggestNewMusic(
+        vibe: String = _selectedSuggestionVibe.value,
+        showToast: Boolean = true
+    ) {
+        _selectedSuggestionVibe.value = vibe
+        if (uiState.value.settings.offlineOnlyMode || !_isOnline.value) {
+            val shuffledOffline = uiState.value.offlineTracks.shuffled()
+            _suggestedTracks.value = shuffledOffline
+            if (showToast) {
+                _snackbarMessages.tryEmit("Shuffled fresh picks from your Download List")
+            }
+            return
+        }
+        viewModelScope.launch {
+            _isLoadingSuggestions.value = true
+            val exclude = _suggestedTracks.value.map { it.id }.toSet()
+            suggestionSeed++
+            repository.fetchSuggestedNewMusic(
+                seed = suggestionSeed,
+                vibeFilter = vibe,
+                excludeIds = exclude
+            ).onSuccess { tracks ->
+                _suggestedTracks.value = tracks
+                if (showToast && tracks.isNotEmpty()) {
+                    _snackbarMessages.tryEmit("Fresh $vibe picks ready (${tracks.size} songs)")
+                }
+            }.onFailure {
+                if (showToast) {
+                    _snackbarMessages.tryEmit("Could not load new suggestions right now")
+                }
+            }
+            _isLoadingSuggestions.value = false
+        }
+    }
+
+    fun selectCategory(category: MusicCategory) {
+        _selectedCategory.value = category
+        loadCategory(category, isManualRefresh = false)
+    }
+
+    fun refreshCurrentCategory() {
+        val category = _selectedCategory.value
+        val nextSeed = (categoryRefreshSeeds[category] ?: 0) + 1
+        categoryRefreshSeeds[category] = nextSeed
+        loadCategory(category, isManualRefresh = true, refreshSeed = nextSeed)
+        suggestNewMusic(vibe = _selectedSuggestionVibe.value, showToast = false)
+    }
+
+    private fun loadCategory(
+        category: MusicCategory,
+        isManualRefresh: Boolean = false,
+        refreshSeed: Int = categoryRefreshSeeds[category] ?: 0
+    ) {
+        viewModelScope.launch {
+            _isLoadingCatalog.value = true
+            val excludeIds = if (isManualRefresh) {
+                _catalogTracks.value.map { it.id }.toSet()
+            } else {
+                emptySet()
+            }
+            val tracksDeferred = async {
+                repository.fetchLatestCategory(
+                    category = category,
+                    refreshSeed = refreshSeed,
+                    excludeIds = excludeIds
+                )
+            }
+            val earlyAlbumsDeferred = async {
+                repository.fetchLatestAlbums(category, emptyList(), refreshSeed = refreshSeed)
+            }
+
+            var loadedTracks = emptyList<TrackEntity>()
+            tracksDeferred.await().onSuccess { tracks ->
+                loadedTracks = tracks
+                _catalogTracks.value = tracks
+                if (isManualRefresh) {
+                    _snackbarMessages.tryEmit("Fresh ${category.label} music loaded (${tracks.size} songs)")
+                }
+            }.onFailure {
+                if (!_isOnline.value) {
+                    _snackbarMessages.tryEmit("Offline mode: showing cached & downloaded tracks.")
+                } else if (isManualRefresh) {
+                    _snackbarMessages.tryEmit("Could not refresh right now — check connection.")
+                }
+            }
+            _isLoadingCatalog.value = false
+
+            val earlyAlbums = earlyAlbumsDeferred.await().getOrDefault(emptyList())
+            if (earlyAlbums.isNotEmpty()) {
+                _catalogAlbums.value = earlyAlbums
+            } else if (loadedTracks.isNotEmpty()) {
+                repository.fetchLatestAlbums(category, loadedTracks, refreshSeed = refreshSeed)
+                    .onSuccess { albums ->
+                        _catalogAlbums.value = albums
+                    }
+            }
+        }
+    }
+
+    fun updateSearchQuery(query: String) {
+        _searchQuery.value = query
+        searchJob?.cancel()
+        if (query.trim().length < 2) {
+            _searchResults.value = emptyList()
+            _searchAlbums.value = emptyList()
+            _isSearchingOnline.value = false
+            return
+        }
+        if (uiState.value.settings.offlineOnlyMode || !_isOnline.value) {
+            _isSearchingOnline.value = false
+            return
+        }
+        searchJob = viewModelScope.launch {
+            delay(360L)
+            val trimmed = query.trim()
+            _isSearchingOnline.value = true
+            val tracksDeferred = async { repository.searchLiveMusic(trimmed) }
+            val albumsDeferred = async { repository.searchLiveAlbums(trimmed) }
+            tracksDeferred.await().onSuccess { tracks ->
+                _searchResults.value = tracks
+            }
+            albumsDeferred.await().onSuccess { albums ->
+                _searchAlbums.value = albums
+            }
+            repository.recordSearchQuery(trimmed)
+            _isSearchingOnline.value = false
+        }
+    }
+
+    fun submitSearchQuery(query: String = _searchQuery.value) {
+        val trimmed = query.trim()
+        if (trimmed.length >= 2) {
+            viewModelScope.launch {
+                repository.recordSearchQuery(trimmed)
+            }
+        }
+        if (trimmed != _searchQuery.value) {
+            updateSearchQuery(trimmed)
+        }
+    }
+
+    fun deleteSearchHistoryItem(query: String) {
+        viewModelScope.launch {
+            repository.deleteSearchHistoryItem(query)
+        }
+    }
+
+    fun clearSearchHistory() {
+        viewModelScope.launch {
+            repository.clearSearchHistory()
+            _snackbarMessages.tryEmit("Search history cleared")
+        }
+    }
+
+    fun clearPlayHistory() {
+        viewModelScope.launch {
+            repository.clearPlayHistory()
+            _snackbarMessages.tryEmit("Recent play history cleared")
+        }
+    }
+
+    fun playTracks(
+        tracks: List<TrackEntity>,
+        startIndex: Int = 0,
+        shuffle: Boolean? = null,
+        albumTitle: String? = null
+    ) {
+        if (tracks.isEmpty()) return
+        val offlineOnly = uiState.value.settings.offlineOnlyMode
+        val started = playerController.playQueue(
+            tracks = tracks,
+            startIndex = startIndex,
+            shuffle = shuffle,
+            offlineOnly = offlineOnly,
+            albumTitle = albumTitle
+        )
+        if (started) {
+            viewModelScope.launch {
+                tracks.getOrNull(startIndex)?.let { repository.saveTrackToLibrary(it) }
+            }
+        }
+    }
+
+    fun togglePlayPause() = playerController.togglePlayPause()
+    fun skipNext() = playerController.skipToNext()
+    fun skipPrevious() = playerController.skipToPrevious()
+    fun seekToFraction(fraction: Float) {
+        val duration = uiState.value.playback.durationMs
+        if (duration > 0L) {
+            playerController.seekTo((duration * fraction.coerceIn(0f, 1f)).toLong())
+        }
+    }
+
+    fun seekToQueueIndex(index: Int) = playerController.seekToQueueIndex(index)
+
+    fun toggleShuffle() {
+        val enabled = playerController.toggleShuffle()
+        viewModelScope.launch { repository.preferences.setShuffleEnabled(enabled) }
+    }
+
+    fun setShuffleEnabled(enabled: Boolean) {
+        playerController.setShuffleEnabled(enabled)
+        viewModelScope.launch { repository.preferences.setShuffleEnabled(enabled) }
+    }
+
+    fun cycleRepeatMode() {
+        val mode = playerController.cycleRepeatMode()
+        viewModelScope.launch { repository.preferences.setRepeatMode(mode.ordinal) }
+    }
+
+    fun setRepeatMode(mode: RepeatModeState) {
+        playerController.setRepeatMode(mode)
+        viewModelScope.launch { repository.preferences.setRepeatMode(mode.ordinal) }
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        playerController.setPlaybackSpeed(speed)
+        viewModelScope.launch { repository.preferences.setPlaybackSpeed(speed) }
+    }
+
+    fun setSleepTimer(minutes: Int) {
+        playerController.setSleepTimer(minutes)
+        if (minutes > 0) {
+            _snackbarMessages.tryEmit("Sleep timer set for $minutes min (gentle fade-out)")
+        } else {
+            _snackbarMessages.tryEmit("Sleep timer turned off")
+        }
+    }
+
+    fun toggleFavorite(track: TrackEntity) {
+        viewModelScope.launch {
+            repository.toggleFavorite(track)
+            playerController.updateTrackMetadataInQueue(track.copy(isFavorite = !track.isFavorite))
+        }
+    }
+
+    fun downloadTrackForOffline(track: TrackEntity) {
+        if (track.isOfflineAvailable) {
+            _snackbarMessages.tryEmit("\"${track.title}\" is already in your Download List.")
+            return
+        }
+        viewModelScope.launch {
+            repository.downloadTrackForOffline(track)
+                .onSuccess { updated ->
+                    playerController.updateTrackMetadataInQueue(updated)
+                    refreshStorageUsage()
+                    _snackbarMessages.tryEmit("Saved \"${track.title}\" to Download List")
+                }
+                .onFailure { err ->
+                    _snackbarMessages.tryEmit(err.message ?: "Offline download failed")
+                }
+        }
+    }
+
+    fun downloadPlaylistForOffline(playlist: PlaylistWithTracks) {
+        val toDownload = playlist.tracks.filter { !it.isOfflineAvailable && it.streamUrl.startsWith("https://") }
+        if (toDownload.isEmpty()) {
+            _snackbarMessages.tryEmit("All tracks in \"${playlist.playlist.name}\" are already downloaded!")
+            return
+        }
+        _snackbarMessages.tryEmit("Downloading ${toDownload.size} track(s) to Download List…")
+        viewModelScope.launch {
+            var successCount = 0
+            for (track in toDownload) {
+                repository.downloadTrackForOffline(track).onSuccess { updated ->
+                    playerController.updateTrackMetadataInQueue(updated)
+                    successCount++
+                }
+            }
+            refreshStorageUsage()
+            _snackbarMessages.tryEmit("Saved $successCount of ${toDownload.size} tracks offline")
+        }
+    }
+
+    fun removeOfflineTrack(track: TrackEntity) {
+        viewModelScope.launch {
+            repository.removeOfflineCopy(track)
+            playerController.updateTrackMetadataInQueue(track.copy(localFilePath = null, fileSizeBytes = 0L))
+            refreshStorageUsage()
+            _snackbarMessages.tryEmit("Removed \"${track.title}\" from Download List")
+        }
+    }
+
+    fun importLocalAudio(uri: Uri) {
+        viewModelScope.launch {
+            repository.importLocalAudio(uri)
+                .onSuccess { imported ->
+                    refreshStorageUsage()
+                    _snackbarMessages.tryEmit("Imported \"${imported.title}\" to Download List")
+                    val queue = (listOf(imported) + uiState.value.offlineTracks).distinctBy { it.id }
+                    playTracks(queue, 0, albumTitle = "Download List")
+                }
+                .onFailure { err ->
+                    _snackbarMessages.tryEmit(err.message ?: "Could not import audio file")
+                }
+        }
+    }
+
+    fun addCustomStream(title: String, artist: String, streamUrl: String) {
+        viewModelScope.launch {
+            repository.addCustomStream(title, artist, streamUrl)
+                .onSuccess { track ->
+                    _snackbarMessages.tryEmit("Added stream \"${track.title}\"")
+                    val queue = (listOf(track) + uiState.value.displayedHomeTracks).distinctBy { it.id }
+                    playTracks(queue, 0, albumTitle = "Custom Streams")
+                }
+                .onFailure { err ->
+                    _snackbarMessages.tryEmit(err.message ?: "Invalid HTTPS stream URL")
+                }
+        }
+    }
+
+    fun createPlaylist(name: String, description: String, accentKey: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            repository.createPlaylist(name, description, accentKey)
+            _snackbarMessages.tryEmit("Created playlist \"$name\"")
+        }
+    }
+
+    fun deletePlaylist(playlistId: Long) {
+        viewModelScope.launch {
+            if (_selectedPlaylistId.value == playlistId) {
+                _selectedPlaylistId.value = null
+            }
+            repository.deletePlaylist(playlistId)
+            _snackbarMessages.tryEmit("Playlist deleted")
+        }
+    }
+
+    fun addTrackToPlaylist(playlistId: Long, playlistName: String, track: TrackEntity) {
+        viewModelScope.launch {
+            repository.addTrackToPlaylist(playlistId, track)
+            _snackbarMessages.tryEmit("Added to \"$playlistName\"")
+        }
+    }
+
+    fun removeTrackFromPlaylist(playlistId: Long, trackId: String) {
+        viewModelScope.launch {
+            repository.removeTrackFromPlaylist(playlistId, trackId)
+        }
+    }
+
+    fun setEcoBatteryMode(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.preferences.setEcoBatteryMode(enabled)
+            _snackbarMessages.tryEmit(
+                if (enabled) "Eco Battery Mode active (DSP audio offload enabled)"
+                else "Standard High-Motion Mode active"
+            )
+        }
+    }
+
+    fun setDynamicBlurEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.preferences.setDynamicBlurEnabled(enabled)
+        }
+    }
+
+    fun setOfflineOnlyMode(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.preferences.setOfflineOnlyMode(enabled)
+            _snackbarMessages.tryEmit(
+                if (enabled) "Offline-Only Mode: playing exclusively from Download List"
+                else "Online + Offline Hybrid Mode enabled"
+            )
+        }
+    }
+
+    fun setAutoNextEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.preferences.setAutoNextEnabled(enabled)
+            _snackbarMessages.tryEmit(
+                if (enabled) "Auto-Next Play enabled"
+                else "Auto-Next Play turned off"
+            )
+        }
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch {
+            repository.preferences.setThemeMode(mode)
+        }
+    }
+
+    private fun refreshStorageUsage() {
+        _offlineStorageBytes.value = repository.getOfflineStorageBytes()
+    }
+
+    private fun checkCurrentConnectivity(context: Context): Boolean {
+        return try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val active = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(active) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    private fun registerNetworkCallback(context: Context) {
+        runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    _isOnline.value = true
+                }
+
+                override fun onLost(network: Network) {
+                    _isOnline.value = checkCurrentConnectivity(context)
+                }
+            }
+            connectivityCallback = callback
+            cm.registerNetworkCallback(request, callback)
+        }
+    }
+
+    override fun onCleared() {
+        connectivityCallback?.let { cb ->
+            runCatching {
+                val cm = getApplication<Application>()
+                    .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                cm.unregisterNetworkCallback(cb)
+            }
+        }
+        playerController.release()
+        super.onCleared()
+    }
+}

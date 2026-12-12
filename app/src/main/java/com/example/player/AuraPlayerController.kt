@@ -1,0 +1,578 @@
+package com.example.player
+
+import android.content.ComponentName
+import android.content.Context
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.example.data.local.TrackEntity
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.File
+
+@OptIn(UnstableApi::class)
+class AuraPlayerController(
+    private val context: Context,
+    private val onActualDurationResolved: (trackId: String, actualDurationMs: Long) -> Unit = { _, _ -> },
+    private val onTrackStarted: (TrackEntity) -> Unit = {}
+) {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var mediaController: MediaController? = null
+
+    private var trackMap: MutableMap<String, TrackEntity> = mutableMapOf()
+    private var currentQueue: List<TrackEntity> = emptyList()
+    private var activeAlbumTitle: String? = null
+    private var positionPollJob: Job? = null
+    private var sleepTimerJob: Job? = null
+    private var isForegroundUiActive: Boolean = true
+    private var ecoBatteryMode: Boolean = true
+    private var autoNextEnabled: Boolean = true
+    private var consecutiveErrorSkips: Int = 0
+    private var lastRecordedPlayedId: String? = null
+
+    private val _playbackState = MutableStateFlow(PlaybackState())
+    val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
+
+    private val playerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) consecutiveErrorSkips = 0
+            syncFromPlayer()
+            updatePollingState()
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            syncFromPlayer()
+            updatePollingState()
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) {
+                consecutiveErrorSkips = 0
+            } else if (playbackState == Player.STATE_ENDED && autoNextEnabled) {
+                val c = mediaController
+                if (c != null && c.mediaItemCount > 0) {
+                    if (c.hasNextMediaItem()) {
+                        c.seekToNextMediaItem()
+                    } else {
+                        c.seekTo(0, 0L)
+                    }
+                    c.prepare()
+                    c.play()
+                }
+            }
+            syncFromPlayer()
+            updatePollingState()
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !autoNextEnabled) {
+                mediaController?.pause()
+            } else {
+                val id = mediaItem?.mediaId
+                val track = id?.let { trackMap[it] } ?: currentQueue.getOrNull(mediaController?.currentMediaItemIndex ?: -1)
+                if (track != null && track.id != lastRecordedPlayedId) {
+                    lastRecordedPlayedId = track.id
+                    onTrackStarted(track)
+                }
+            }
+            syncFromPlayer()
+        }
+
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            // Immediately capture exact stream/file container duration as soon as ExoPlayer parses headers
+            syncFromPlayer()
+        }
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            syncFromPlayer()
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            syncFromPlayer()
+        }
+
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            syncFromPlayer()
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            val c = mediaController
+            // Recover cleanly if ExoPlayer's Sonic time-stretcher hits an internal buffer edge case
+            val isSonicRuntimeError = error.cause is ArrayIndexOutOfBoundsException ||
+                error.errorCode == PlaybackException.ERROR_CODE_UNSPECIFIED
+            if (isSonicRuntimeError && c != null && c.playbackParameters != PlaybackParameters.DEFAULT) {
+                val resumePos = c.currentPosition.coerceAtLeast(0L)
+                c.playbackParameters = PlaybackParameters.DEFAULT
+                c.seekTo(resumePos)
+                c.prepare()
+                c.play()
+                syncFromPlayer()
+                return
+            }
+
+            val canAutoSkip = autoNextEnabled && c != null && c.mediaItemCount > 1 && consecutiveErrorSkips < 3
+            if (canAutoSkip) {
+                consecutiveErrorSkips++
+                _playbackState.update {
+                    it.copy(errorMessage = "Track stream unavailable — auto-playing next song")
+                }
+                if (c.hasNextMediaItem()) {
+                    c.seekToNextMediaItem()
+                } else {
+                    c.seekTo(0, 0L)
+                }
+                c.prepare()
+                c.play()
+                return
+            }
+
+            consecutiveErrorSkips = 0
+            val friendly = when (error.errorCode) {
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
+                    "No internet connection. Download tracks or switch to Offline Vault."
+                else -> "Unable to play this track right now. Try another track or offline copy."
+            }
+            _playbackState.update {
+                it.copy(
+                    isPlaying = false,
+                    isPlayRequested = false,
+                    isBuffering = false,
+                    errorMessage = friendly
+                )
+            }
+        }
+    }
+
+    fun connect() {
+        if (controllerFuture != null) return
+        val token = SessionToken(
+            context.applicationContext,
+            ComponentName(context.applicationContext, AuraPlaybackService::class.java)
+        )
+        val future = MediaController.Builder(context.applicationContext, token).buildAsync()
+        controllerFuture = future
+        future.addListener(
+            {
+                runCatching {
+                    val controller = future.get()
+                    mediaController = controller
+                    controller.addListener(playerListener)
+                    applyAudioOffload(ecoBatteryMode)
+                    syncFromPlayer()
+                    updatePollingState()
+                }
+            },
+            ContextCompat.getMainExecutor(context.applicationContext)
+        )
+    }
+
+    fun setForegroundUiActive(active: Boolean) {
+        isForegroundUiActive = active
+        updatePollingState()
+    }
+
+    fun applyEcoBatteryMode(enabled: Boolean) {
+        ecoBatteryMode = enabled
+        applyAudioOffload(enabled)
+        _playbackState.update { it.copy(ecoAudioOffloadActive = enabled) }
+        updatePollingState()
+    }
+
+    fun applyAutoNextEnabled(enabled: Boolean) {
+        autoNextEnabled = enabled
+        _playbackState.update { it.copy(autoNextEnabled = enabled) }
+    }
+
+    private fun applyAudioOffload(enabled: Boolean) {
+        val controller = mediaController ?: return
+        val mode = if (enabled && controller.playbackParameters.speed == 1.0f) {
+            TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+        } else {
+            TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+        }
+        val prefs = TrackSelectionParameters.AudioOffloadPreferences.Builder()
+            .setAudioOffloadMode(mode)
+            .build()
+        controller.trackSelectionParameters = controller.trackSelectionParameters
+            .buildUpon()
+            .setAudioOffloadPreferences(prefs)
+            .build()
+    }
+
+    fun playQueue(
+        tracks: List<TrackEntity>,
+        startIndex: Int = 0,
+        shuffle: Boolean? = null,
+        offlineOnly: Boolean = false,
+        albumTitle: String? = null
+    ): Boolean {
+        val playableTracks = if (offlineOnly) {
+            tracks.filter { hasValidLocalFile(it) }
+        } else {
+            tracks.filter { hasValidLocalFile(it) || it.streamUrl.startsWith("https://") }
+        }
+
+        if (playableTracks.isEmpty()) {
+            _playbackState.update {
+                it.copy(
+                    errorMessage = if (offlineOnly) {
+                        "Offline-Only Mode is active. Download tracks or disable Offline-Only Mode to stream."
+                    } else {
+                        "No playable audio sources found."
+                    }
+                )
+            }
+            return false
+        }
+
+        val targetTrack = tracks.getOrNull(startIndex)
+        val existingController = mediaController
+        // If user tapped the currently active track (and isn't triggering Shuffle), toggle Play/Pause instead of restarting
+        if (shuffle == null && targetTrack != null && existingController != null &&
+            existingController.currentMediaItem?.mediaId == targetTrack.id
+        ) {
+            togglePlayPause()
+            return true
+        }
+
+        val resolvedIndex = targetTrack?.let { target ->
+            playableTracks.indexOfFirst { it.id == target.id }.takeIf { it >= 0 }
+        } ?: 0
+
+        consecutiveErrorSkips = 0
+        currentQueue = playableTracks
+        activeAlbumTitle = albumTitle ?: targetTrack?.album?.takeIf { it.isNotBlank() }
+        playableTracks.forEach { trackMap[it.id] = it }
+        playableTracks.getOrNull(resolvedIndex)?.let { firstTrack ->
+            lastRecordedPlayedId = firstTrack.id
+            onTrackStarted(firstTrack)
+        }
+
+        val mediaItems = playableTracks.map { buildMediaItem(it) }
+        if (existingController == null) {
+            connect()
+            scope.launch {
+                repeat(20) {
+                    if (mediaController != null) return@repeat
+                    delay(100)
+                }
+                mediaController?.let { ready ->
+                    ready.volume = 1.0f
+                    ready.setMediaItems(mediaItems, resolvedIndex, 0L)
+                    shuffle?.let { ready.shuffleModeEnabled = it }
+                    ready.prepare()
+                    ready.play()
+                    syncFromPlayer()
+                }
+            }
+            return true
+        }
+
+        existingController.volume = 1.0f
+        existingController.setMediaItems(mediaItems, resolvedIndex, 0L)
+        shuffle?.let { existingController.shuffleModeEnabled = it }
+        existingController.prepare()
+        existingController.play()
+        _playbackState.update { it.copy(errorMessage = null) }
+        syncFromPlayer()
+        return true
+    }
+
+    fun updateTrackMetadataInQueue(updated: TrackEntity) {
+        trackMap[updated.id] = updated
+        currentQueue = currentQueue.map { if (it.id == updated.id) updated else it }
+        _playbackState.update { state ->
+            state.copy(
+                currentTrack = if (state.currentTrack?.id == updated.id) updated else state.currentTrack,
+                queue = currentQueue
+            )
+        }
+    }
+
+    fun togglePlayPause() {
+        val controller = mediaController ?: return
+        val currentlyPlayingOrStarting =
+            controller.isPlaying || (controller.playWhenReady && controller.playbackState == Player.STATE_BUFFERING)
+        if (currentlyPlayingOrStarting) {
+            controller.pause()
+        } else {
+            controller.volume = 1.0f
+            if (controller.playbackState == Player.STATE_ENDED) {
+                controller.seekTo(0L)
+            } else if (controller.playbackState == Player.STATE_IDLE && currentQueue.isNotEmpty()) {
+                controller.prepare()
+            }
+            controller.play()
+        }
+        syncFromPlayer()
+    }
+
+    fun skipToNext() {
+        val controller = mediaController ?: return
+        consecutiveErrorSkips = 0
+        if (controller.hasNextMediaItem()) {
+            controller.seekToNextMediaItem()
+        } else if (controller.mediaItemCount > 0) {
+            controller.seekTo(0, 0L)
+        }
+        controller.prepare()
+        controller.play()
+        syncFromPlayer()
+    }
+
+    fun skipToPrevious() {
+        val controller = mediaController ?: return
+        if (controller.currentPosition > 4_000L) {
+            controller.seekTo(0L)
+        } else if (controller.hasPreviousMediaItem()) {
+            controller.seekToPreviousMediaItem()
+        } else {
+            controller.seekTo(0L)
+        }
+        controller.play()
+    }
+
+    fun seekToQueueIndex(index: Int) {
+        val controller = mediaController ?: return
+        if (index in 0 until controller.mediaItemCount) {
+            controller.seekTo(index, 0L)
+            controller.play()
+        }
+    }
+
+    fun seekTo(positionMs: Long) {
+        val controller = mediaController ?: return
+        val safePos = positionMs.coerceAtLeast(0L)
+        controller.seekTo(safePos)
+        _playbackState.update { it.copy(positionMs = safePos) }
+    }
+
+    fun toggleShuffle(): Boolean {
+        val controller = mediaController ?: return false
+        val next = !controller.shuffleModeEnabled
+        controller.shuffleModeEnabled = next
+        syncFromPlayer()
+        return next
+    }
+
+    fun setShuffleEnabled(enabled: Boolean) {
+        mediaController?.let { controller ->
+            controller.shuffleModeEnabled = enabled
+            syncFromPlayer()
+        } ?: _playbackState.update { it.copy(shuffleEnabled = enabled) }
+    }
+
+    fun cycleRepeatMode(): RepeatModeState {
+        val controller = mediaController ?: return RepeatModeState.OFF
+        val nextPlayerMode = when (controller.repeatMode) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
+        }
+        controller.repeatMode = nextPlayerMode
+        syncFromPlayer()
+        return mapRepeatMode(nextPlayerMode)
+    }
+
+    fun setRepeatMode(mode: RepeatModeState) {
+        val playerMode = when (mode) {
+            RepeatModeState.ALL -> Player.REPEAT_MODE_ALL
+            RepeatModeState.ONE -> Player.REPEAT_MODE_ONE
+            RepeatModeState.OFF -> Player.REPEAT_MODE_OFF
+        }
+        mediaController?.let { controller ->
+            controller.repeatMode = playerMode
+            syncFromPlayer()
+        } ?: _playbackState.update { it.copy(repeatMode = mode) }
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        val controller = mediaController ?: return
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        controller.playbackParameters = buildSafePlaybackParameters(clamped, 1.0f)
+        applyAudioOffload(ecoBatteryMode)
+        syncFromPlayer()
+    }
+
+    /**
+     * Prevents Media3 1.5.x Sonic.insertPitchPeriod ArrayIndexOutOfBoundsException
+     * when (speed / pitch) falls into the narrow (0.85, 1.0) underflow window.
+     */
+    private fun buildSafePlaybackParameters(speed: Float, pitch: Float): PlaybackParameters {
+        val s = speed.coerceIn(0.5f, 2.0f)
+        val p = pitch.coerceIn(0.5f, 2.0f)
+        val ratio = s / p
+        return if (ratio in 0.85f..0.9999f) {
+            // Use clean varispeed (ratio == 1.0f) so Sonic bypasses insertPitchPeriod completely
+            PlaybackParameters(s, s)
+        } else {
+            PlaybackParameters(s, p)
+        }
+    }
+
+    fun setSleepTimer(minutes: Int) {
+        sleepTimerJob?.cancel()
+        if (minutes <= 0) {
+            mediaController?.volume = 1.0f
+            _playbackState.update { it.copy(sleepTimerRemainingMs = 0L) }
+            return
+        }
+
+        val endTimeMs = System.currentTimeMillis() + minutes * 60_000L
+        _playbackState.update { it.copy(sleepTimerRemainingMs = minutes * 60_000L) }
+
+        sleepTimerJob = scope.launch {
+            while (isActive) {
+                val remaining = (endTimeMs - System.currentTimeMillis()).coerceAtLeast(0L)
+                _playbackState.update { it.copy(sleepTimerRemainingMs = remaining) }
+                if (remaining in 1L..5_000L) {
+                    // Gentle fade-out in final 5 seconds before pausing to preserve battery
+                    mediaController?.volume = (remaining / 5_000f).coerceIn(0.05f, 1.0f)
+                }
+                if (remaining == 0L) {
+                    mediaController?.pause()
+                    mediaController?.volume = 1.0f
+                    break
+                }
+                delay(1_000L)
+            }
+        }
+    }
+
+    fun clearError() {
+        _playbackState.update { it.copy(errorMessage = null) }
+    }
+
+    fun release() {
+        positionPollJob?.cancel()
+        sleepTimerJob?.cancel()
+        mediaController?.removeListener(playerListener)
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
+        mediaController = null
+        scope.cancel()
+    }
+
+    private fun buildMediaItem(track: TrackEntity): MediaItem {
+        val isLocal = hasValidLocalFile(track)
+        val uri = if (isLocal) {
+            Uri.fromFile(File(track.localFilePath!!))
+        } else {
+            Uri.parse(track.streamUrl)
+        }
+        val metadataBuilder = MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setArtist(track.artist)
+            .setAlbumTitle(track.album)
+            .setGenre(track.genre)
+        if (track.artworkUrl.startsWith("https://")) {
+            metadataBuilder.setArtworkUri(Uri.parse(track.artworkUrl))
+        }
+        return MediaItem.Builder()
+            .setMediaId(track.id)
+            .setUri(uri)
+            .setMediaMetadata(metadataBuilder.build())
+            .build()
+    }
+
+    private fun hasValidLocalFile(track: TrackEntity): Boolean {
+        val path = track.localFilePath ?: return false
+        return File(path).let { it.exists() && it.length() > 0L }
+    }
+
+    private fun syncFromPlayer() {
+        val controller = mediaController ?: return
+        val mediaId = controller.currentMediaItem?.mediaId
+        val activeTrack = mediaId?.let { trackMap[it] } ?: currentQueue.getOrNull(controller.currentMediaItemIndex)
+        val rawPlayerDuration = controller.duration
+        val playerDuration = if (rawPlayerDuration > 1_000L) rawPlayerDuration else activeTrack?.durationMs ?: 0L
+
+        // Sync exact container audio duration whenever ExoPlayer resolves the actual track length
+        if (activeTrack != null && rawPlayerDuration > 1_000L && kotlin.math.abs(rawPlayerDuration - activeTrack.durationMs) > 1_500L) {
+            val updated = activeTrack.copy(durationMs = rawPlayerDuration)
+            trackMap[updated.id] = updated
+            currentQueue = currentQueue.map { if (it.id == updated.id) updated else it }
+            onActualDurationResolved(updated.id, rawPlayerDuration)
+        }
+
+        val resolvedTrack = activeTrack?.let { trackMap[it.id] ?: it }
+        val isOffline = resolvedTrack?.let { hasValidLocalFile(it) } ?: false
+
+        _playbackState.update { current ->
+            current.copy(
+                currentTrack = resolvedTrack,
+                activeAlbumTitle = activeAlbumTitle ?: resolvedTrack?.album,
+                queue = currentQueue,
+                currentIndex = controller.currentMediaItemIndex,
+                isPlaying = controller.isPlaying,
+                isPlayRequested = controller.playWhenReady,
+                isBuffering = controller.playbackState == Player.STATE_BUFFERING,
+                positionMs = controller.currentPosition.coerceAtLeast(0L),
+                durationMs = playerDuration,
+                shuffleEnabled = controller.shuffleModeEnabled,
+                autoNextEnabled = autoNextEnabled,
+                repeatMode = mapRepeatMode(controller.repeatMode),
+                playbackSpeed = controller.playbackParameters.speed,
+                isOfflineSource = isOffline,
+                ecoAudioOffloadActive = ecoBatteryMode && controller.playbackParameters.speed == 1.0f
+            )
+        }
+    }
+
+    private fun updatePollingState() {
+        val controller = mediaController
+        val shouldPoll = isForegroundUiActive && controller != null && controller.isPlaying
+        if (shouldPoll && positionPollJob?.isActive != true) {
+            positionPollJob = scope.launch {
+                while (isActive) {
+                    val c = mediaController ?: break
+                    if (!c.isPlaying || !isForegroundUiActive) break
+                    val dur = c.duration.takeIf { it > 1_000L }
+                        ?: _playbackState.value.currentTrack?.durationMs
+                        ?: 0L
+                    _playbackState.update {
+                        it.copy(
+                            positionMs = c.currentPosition.coerceAtLeast(0L),
+                            durationMs = dur
+                        )
+                    }
+                    // Battery-aware polling: 900ms in Eco mode, 400ms in Smooth mode
+                    delay(if (ecoBatteryMode) 900L else 400L)
+                }
+            }
+        } else if (!shouldPoll) {
+            positionPollJob?.cancel()
+            positionPollJob = null
+        }
+    }
+
+    private fun mapRepeatMode(playerMode: Int): RepeatModeState = when (playerMode) {
+        Player.REPEAT_MODE_ALL -> RepeatModeState.ALL
+        Player.REPEAT_MODE_ONE -> RepeatModeState.ONE
+        else -> RepeatModeState.OFF
+    }
+}
