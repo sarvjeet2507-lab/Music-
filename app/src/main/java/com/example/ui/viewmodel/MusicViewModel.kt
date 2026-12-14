@@ -471,7 +471,22 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.ensureStarterData()
             refreshStorageUsage()
-            loadCategory(MusicCategory.ALL_SONGS)
+            if (hasAutoRefreshedHomeInProcess.compareAndSet(false, true)) {
+                val launchSeed = ((System.currentTimeMillis() / 1000L) % 97L).toInt() + 1
+                categoryRefreshSeeds[MusicCategory.LATEST_HITS] = launchSeed
+                _selectedCategory.value = MusicCategory.ALL_SONGS
+                _isShowingTrendingRefresh.value = true
+                loadCategory(
+                    category = MusicCategory.LATEST_HITS,
+                    isManualRefresh = true,
+                    refreshSeed = launchSeed,
+                    era = SongEra.NEW,
+                    excludePreviousTracks = false,
+                    refreshToastLabel = "New & Trending"
+                )
+            } else {
+                loadCategory(_selectedCategory.value)
+            }
         }
 
         viewModelScope.launch {
@@ -1426,5 +1441,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
         playerController.release()
         super.onCleared()
+    }
+
+    companion object {
+        private val hasAutoRefreshedHomeInProcess = java.util.concurrent.atomic.AtomicBoolean(false)
     }
 }

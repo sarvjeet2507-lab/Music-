@@ -19,13 +19,8 @@ import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -33,6 +28,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -78,6 +74,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
@@ -87,14 +84,18 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -102,7 +103,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.local.TrackEntity
 import com.example.data.remote.SpotifyApi
@@ -650,23 +650,6 @@ private fun LiquidGlassFloatingDock(
     }
 
     val liquidGlass = AuraGlassTheme.liquidGlassEnabled
-    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
-    val dockWaterTransition = rememberInfiniteTransition(label = "dockLiquidWaterFlow")
-    val dockWavePhase by if (liquidGlass && isResumed) {
-        dockWaterTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2f * Math.PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 8400, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "dockWavePhase"
-        )
-    } else {
-        remember { mutableFloatStateOf(0.85f) }
-    }
-
     GlassPanel(
         modifier = Modifier
             .fillMaxWidth()
@@ -683,12 +666,46 @@ private fun LiquidGlassFloatingDock(
             )
             .testTag("liquid_glass_dock"),
         shape = RoundedCornerShape(36.dp),
-        tintColor = if (colors.isDark) Color(0xFF06080B) else Color(0xC2FFFFFF),
-        borderWidth = 1.4.dp,
-        accentBorder = if (colors.isDark) Color(0xFFCDEEFF).copy(alpha = 0.62f) else Color.White,
-        waterTextureIntensity = if (colors.isDark) 3.0f else 1.75f,
-        ripplePhase = dockWavePhase + dropletIndex.value * 0.65f
+        tintColor = if (colors.isDark) Color(0xFF040608) else Color(0xCCFFFFFF),
+        borderWidth = 1.35.dp,
+        accentBorder = if (colors.isDark) Color(0xFFEAF7FF).copy(alpha = 0.56f) else Color.White,
+        waterTextureIntensity = if (colors.isDark) 0.40f else 0.38f
     ) {
+        // Ultra HD Photorealistic Clean Water Liquid Glass Texture inside the Dock
+        if (liquidGlass) {
+            Image(
+                painter = painterResource(id = R.drawable.img_dock_water_glass_1797272288577),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(36.dp))
+                    .alpha(if (colors.isDark) 0.34f else 0.56f)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(36.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = if (colors.isDark) {
+                                listOf(
+                                    Color.Black.copy(alpha = 0.38f),
+                                    Color.Black.copy(alpha = 0.22f),
+                                    Color.Black.copy(alpha = 0.46f)
+                                )
+                            } else {
+                                listOf(
+                                    Color.White.copy(alpha = 0.26f),
+                                    Color.White.copy(alpha = 0.08f),
+                                    Color.White.copy(alpha = 0.28f)
+                                )
+                            }
+                        )
+                    )
+            )
+        }
+
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -741,7 +758,7 @@ private fun LiquidGlassFloatingDock(
             val motionDelta = abs(dropletIndex.value - selectedIndex.toFloat()).coerceIn(0f, 1f)
             val liquidStretch = (motionDelta * 0.85f + dragVelocityBoost * 0.65f).coerceIn(0f, 1f)
 
-            // GPU-composited 100% Pure Crystal-Clear Water Droplet Lens with living water ripple texture
+            // GPU-composited 400% Pure Crystal-Clear Water Droplet Lens gliding over the Ultra HD water Dock
             PureWaterLiquidDroplet(
                 modifier = Modifier
                     .width(slotWidthDp)
@@ -754,7 +771,7 @@ private fun LiquidGlassFloatingDock(
                 shape = RoundedCornerShape(30.dp),
                 motionPhase = dropletIndex.value + liquidStretch * 1.2f,
                 animateAmbientRipple = true,
-                textureIntensity = if (colors.isDark) 3.0f else 2.65f
+                textureIntensity = 4.0f
             )
 
             Row(
@@ -764,8 +781,9 @@ private fun LiquidGlassFloatingDock(
                 items.forEachIndexed { idx, item ->
                     val proximity = (1f - abs(dropletIndex.value - idx.toFloat())).coerceIn(0f, 1f)
                     val selected = selectedTab == item.tab
+                    val isHighlighted = proximity > 0.45f
                     val iconScale by animateFloatAsState(
-                        targetValue = if (selected || proximity > 0.6f) 1.12f else 0.96f,
+                        targetValue = if (selected || proximity > 0.6f) 1.14f else 0.98f,
                         animationSpec = spring(
                             dampingRatio = Spring.DampingRatioMediumBouncy,
                             stiffness = Spring.StiffnessMedium
@@ -773,6 +791,11 @@ private fun LiquidGlassFloatingDock(
                         label = "dockIconScale_$idx"
                     )
                     val interactionSource = remember { MutableInteractionSource() }
+                    val labelColor = when {
+                        isHighlighted -> colors.accentPrimary
+                        colors.isDark -> colors.textSecondary
+                        else -> Color(0xFF1B2B3A)
+                    }
 
                     Column(
                         modifier = Modifier
@@ -793,15 +816,17 @@ private fun LiquidGlassFloatingDock(
                             modifier = Modifier.graphicsLayer {
                                 scaleX = iconScale
                                 scaleY = iconScale
-                                translationY = -proximity * 1.5f
+                                translationY = -proximity * 1.8f
+                                rotationX = -14f * proximity
+                                cameraDistance = 12f * density.density
                             },
                             contentAlignment = Alignment.TopEnd
                         ) {
-                            Icon(
-                                imageVector = item.icon,
+                            Dock3DIcon(
+                                icon = item.icon,
                                 contentDescription = stringResource(item.labelRes),
-                                tint = if (proximity > 0.45f) colors.accentPrimary else colors.textMuted,
-                                modifier = Modifier.size(21.dp)
+                                isActive = isHighlighted,
+                                size = 22.dp
                             )
                             if (item.tab == MainTab.DOWNLOADS && (downloadCount > 0 || isDownloading)) {
                                 Box(
@@ -823,7 +848,7 @@ private fun LiquidGlassFloatingDock(
                         Text(
                             text = stringResource(item.labelRes),
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (proximity > 0.45f) colors.accentPrimary else colors.textMuted,
+                            color = labelColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -831,6 +856,97 @@ private fun LiquidGlassFloatingDock(
                 }
             }
         }
+    }
+}
+
+/**
+ * Tactile multi-layered 3D embossed icon for the Dock:
+ * cast drop shadow + solid 3D extruded bevel rim + glossy 3D glass sphere pedestal + crisp top-left specular highlight.
+ */
+@Composable
+private fun Dock3DIcon(
+    icon: ImageVector,
+    contentDescription: String,
+    isActive: Boolean,
+    size: Dp = 22.dp
+) {
+    val colors = AuraGlassTheme.colors
+    val primaryColor = when {
+        isActive -> colors.accentPrimary
+        colors.isDark -> Color(0xFFE4ECF5)
+        else -> Color(0xFF1E3245)
+    }
+    val extrudeColor = lerp(primaryColor, Color.Black, if (colors.isDark) 0.52f else 0.44f)
+    val shadowColor = Color.Black.copy(alpha = if (colors.isDark) 0.78f else 0.30f)
+
+    Box(
+        modifier = Modifier
+            .size(size + 9.dp)
+            .clip(CircleShape)
+            .background(
+                Brush.radialGradient(
+                    colors = if (isActive) {
+                        listOf(
+                            Color.White.copy(alpha = if (colors.isDark) 0.30f else 0.72f),
+                            colors.accentPrimary.copy(alpha = if (colors.isDark) 0.24f else 0.16f),
+                            Color.Transparent
+                        )
+                    } else {
+                        listOf(
+                            Color.White.copy(alpha = if (colors.isDark) 0.12f else 0.42f),
+                            Color.Transparent
+                        )
+                    },
+                    center = Offset(10f, 8f)
+                )
+            )
+            .border(
+                width = if (isActive) 0.9.dp else 0.6.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (isActive) 0.78f else 0.36f),
+                        Color.Transparent,
+                        Color.Black.copy(alpha = if (colors.isDark) 0.35f else 0.16f)
+                    )
+                ),
+                shape = CircleShape
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        // Layer 1: Cast 3D floating shadow
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = shadowColor,
+            modifier = Modifier
+                .size(size)
+                .offset(x = 0.7.dp, y = 2.4.dp)
+        )
+        // Layer 2: Solid 3D extruded bevel rim (gives physical thickness)
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = extrudeColor,
+            modifier = Modifier
+                .size(size)
+                .offset(x = 0.2.dp, y = 1.25.dp)
+        )
+        // Layer 3: Sculpted front 3D icon face
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = primaryColor,
+            modifier = Modifier.size(size)
+        )
+        // Layer 4: Top-left 3D specular gloss edge highlight
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = if (isActive) 0.44f else 0.24f),
+            modifier = Modifier
+                .size(size)
+                .offset(x = (-0.5).dp, y = (-0.65).dp)
+        )
     }
 }
 
@@ -842,6 +958,7 @@ private fun GlassSideNavigationRail(
     onSelectTab: (MainTab) -> Unit
 ) {
     val colors = AuraGlassTheme.colors
+    val liquidGlass = AuraGlassTheme.liquidGlassEnabled
     val items = remember {
         listOf(
             NavItemSpec(MainTab.HOME, R.string.nav_home, AuraIcons.Home),
@@ -860,8 +977,20 @@ private fun GlassSideNavigationRail(
             .navigationBarsPadding()
             .padding(vertical = 12.dp, horizontal = 10.dp),
         shape = RoundedCornerShape(28.dp),
-        tintColor = colors.glassStrong
+        tintColor = if (colors.isDark) Color(0xFF040608) else colors.glassStrong,
+        waterTextureIntensity = if (colors.isDark) 0.40f else 0.38f
     ) {
+        if (liquidGlass) {
+            Image(
+                painter = painterResource(id = R.drawable.img_dock_water_glass_1797272288577),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(28.dp))
+                    .alpha(if (colors.isDark) 0.30f else 0.50f)
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -871,6 +1000,11 @@ private fun GlassSideNavigationRail(
         ) {
             items.forEach { item ->
                 val selected = selectedTab == item.tab
+                val labelColor = when {
+                    selected -> colors.accentPrimary
+                    colors.isDark -> colors.textSecondary
+                    else -> Color(0xFF1B2B3A)
+                }
                 Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
@@ -883,7 +1017,8 @@ private fun GlassSideNavigationRail(
                         PureWaterLiquidDroplet(
                             modifier = Modifier.matchParentSize(),
                             shape = RoundedCornerShape(18.dp),
-                            animateAmbientRipple = true
+                            animateAmbientRipple = true,
+                            textureIntensity = 4.0f
                         )
                     }
                     Column(
@@ -892,11 +1027,11 @@ private fun GlassSideNavigationRail(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Box(contentAlignment = Alignment.TopEnd) {
-                            Icon(
-                                imageVector = item.icon,
+                            Dock3DIcon(
+                                icon = item.icon,
                                 contentDescription = stringResource(item.labelRes),
-                                tint = if (selected) colors.accentPrimary else colors.textMuted,
-                                modifier = Modifier.size(22.dp)
+                                isActive = selected,
+                                size = 22.dp
                             )
                             if (item.tab == MainTab.DOWNLOADS && (downloadCount > 0 || isDownloading)) {
                                 Box(
@@ -911,7 +1046,7 @@ private fun GlassSideNavigationRail(
                         Text(
                             text = stringResource(item.labelRes),
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (selected) colors.accentPrimary else colors.textMuted,
+                            color = labelColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
