@@ -313,11 +313,6 @@ private fun AuraPlayRootApp(
                                 onOpenSearchTab = { viewModel.selectTab(MainTab.SEARCH) },
                                 onSelectCategory = viewModel::selectCategory,
                                 onSelectEra = viewModel::selectEra,
-                                onOpenAlbum = viewModel::openAlbum,
-                                onPlayAlbum = { album ->
-                                    ensureNotificationPermissionForPlayback()
-                                    viewModel.playAlbum(album)
-                                },
                                 onPlayTracks = { list, index, shuffle, albumTitle ->
                                     ensureNotificationPermissionForPlayback()
                                     viewModel.playTracks(list, index, shuffle, albumTitle)
@@ -385,7 +380,7 @@ private fun AuraPlayRootApp(
                                 onPlayTracks = { list, index, shuffle ->
                                     ensureNotificationPermissionForPlayback()
                                     val title = uiState.selectedPlaylist?.playlist?.name ?: "Playlist"
-                                    viewModel.playTracks(list, index, shuffle, title)
+                                    viewModel.playTracks(list, index, shuffle, title, matchTrackCategory = false)
                                 },
                                 onDownloadPlaylistOffline = viewModel::downloadPlaylistForOffline,
                                 onDownloadTrack = viewModel::downloadTrackForOffline,

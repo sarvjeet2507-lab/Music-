@@ -40,7 +40,6 @@ enum class MusicCategory(
     ROMANTIC("Romantic", "hindi romantic love song 2026", "evergreen romantic bollywood hits", null, "solstice", supportsEraFilter = true),
     SAD_HEARTBREAK("Sad & Soul", "hindi sad heartbreak song 2026", "emotional soulful bollywood hits", null, "horizon", supportsEraFilter = true),
     PARTY_DJ("Party & DJ", "party dj dance bollywood punjabi 2026", "club wedding dj remix hits", null, "velvet", supportsEraFilter = true),
-    BHAKTI_SUFI("Bhakti & Sufi", "bhakti bhajan shiv krishna hanuman song", "sufi qawwali nusrat kailash kher", null, "aurora", supportsEraFilter = true),
     GHAZAL_RETRO("Ghazal & Retro", "jagjit singh pankaj udhas ghazal", "mehdi hassan old retro classic", null, "horizon"),
     SUPERHIT_BGM("Superhit BGM", "kgf vikram leo mass bgm theme 2026", "south movie mass bgm", null, "velvet"),
     LOFI_ALL("Lo-Fi Singers", "arijit singh lofi slowed reverb", "hindi lofi slowed reverb", null, "horizon"),
@@ -158,7 +157,6 @@ class LatestMusicApi(
             MusicCategory.ROMANTIC,
             MusicCategory.SAD_HEARTBREAK,
             MusicCategory.PARTY_DJ,
-            MusicCategory.BHAKTI_SUFI,
             MusicCategory.GHAZAL_RETRO,
             MusicCategory.ENGLISH_GLOBAL,
             MusicCategory.REGIONAL_MIX,
@@ -245,9 +243,10 @@ class LatestMusicApi(
             }
         }
 
-        // Strict canonical deduplication — never repeats the same song!
+        // Strict canonical deduplication & non-Bhakti filtering
+        val cleanBatch = TrackCategoryMatcher.filterNonBhakti(rawBatch)
         val strictlyUniqueNew = TrackDeduplicator.deduplicate(
-            tracks = rawBatch,
+            tracks = cleanBatch,
             excludeIds = excludeIds,
             excludeTitleKeys = excludeTitleKeys
         )
@@ -260,7 +259,7 @@ class LatestMusicApi(
             }
             else -> {
                 // Only if every single track in a manual refresh overlapped, still return deduplicated fresh order
-                TrackDeduplicator.deduplicate(rawBatch).shuffled().take(limit)
+                TrackDeduplicator.deduplicate(cleanBatch).shuffled().take(limit)
             }
         }
 
@@ -311,14 +310,14 @@ class LatestMusicApi(
                     "kk mohit chauhan atif aslam 2000s" to "2000s bhojpuri classic hits",
                     "2000s south tamil telugu hits" to "2000s english pop classics",
                     "pritam a r rahman 2000s hits" to "2010s bollywood romantic party hits",
-                    "2000s sufi bhakti soulful hits" to "honey singh badshah 2010s hits"
+                    "2000s bollywood romantic hits" to "honey singh badshah 2010s hits"
                 )
                 SongEra.OLD -> listOf(
                     "1950s 1960s 70s old hindi classic" to "kishore kumar lata mangeshkar rafi",
                     "90s bollywood romantic hits" to "kumar sanu udit narayan alka yagnik",
                     "old punjabi folk classic gurdas maan" to "old bhojpuri classic manoj tiwari",
                     "jagjit singh pankaj udhas ghazal" to "old tamil telugu ilaiyaraaja spb",
-                    "nusrat fateh ali khan sufi classic" to "80s 90s retro global pop classic"
+                    "80s 90s retro bollywood evergreen" to "80s 90s retro global pop classic"
                 )
                 SongEra.ALL -> listOf(
                     "hindi bollywood superhit song 2026" to "punjabi hit song diljit sidhu karan aujla",
@@ -327,7 +326,7 @@ class LatestMusicApi(
                     "bollywood romantic love hits" to "party dj dance bollywood punjabi hits",
                     "arijit singh shreya ghoshal best songs" to "2000s kk atif aslam bollywood hits",
                     "superhit movie mass bgm kgf leo" to "english global pop hits weeknd ed sheeran",
-                    "bhakti shiv krishna sufi qawwali" to "hindi sad heartbreak emotional hits",
+                    "jagjit singh ghazal evergreen" to "hindi sad heartbreak emotional hits",
                     "hindi lofi slowed reverb chill" to "desi hip hop rap divine raftaar badshah"
                 )
             }
@@ -568,27 +567,6 @@ class LatestMusicApi(
                     "party dj dance hits 2026" to "honey singh badshah club anthems",
                     "bollywood wedding dj remix" to "punjabi bhangra bass party",
                     "80s 90s disco dance classic" to "haryanvi bhojpuri dj hits"
-                )
-            }
-
-            MusicCategory.BHAKTI_SUFI -> when (era) {
-                SongEra.NEW -> listOf(
-                    "new bhakti shiv bhajan 2026" to "hansraj raghuwanshi shiv song 2026",
-                    "jubin nautiyal bhakti ram krishna" to "new sufi qawwali 2025 2026",
-                    "sachet parampara bhakti song" to "hanuman chalisa ram siya ram 2026"
-                )
-                SongEra.RETRO_2000S -> listOf(
-                    "kailash kher sufi hits" to "rahat fateh ali khan sufi hits",
-                    "a r rahman sufi kun faya kun" to "sonu nigam shankar mahadevan bhajan"
-                )
-                SongEra.OLD -> listOf(
-                    "nusrat fateh ali khan qawwali" to "anup jalota hari om sharan bhajan",
-                    "gulshan kumar anuradha paudwal bhajan" to "lata mangeshkar rafi bhakti classic"
-                )
-                SongEra.ALL -> listOf(
-                    "shiv krishna ram hanuman bhajan" to "nusrat fateh ali khan sufi",
-                    "hansraj raghuwanshi jubin bhakti" to "kailash kher rahat fateh sufi",
-                    "morning aarti mantra bhakti" to "a r rahman sufi devotional hits"
                 )
             }
 
@@ -954,7 +932,7 @@ class LatestMusicApi(
             rawBatch.addAll(spotifyDef.await())
         }
 
-        var unique = TrackDeduplicator.deduplicate(rawBatch)
+        var unique = TrackDeduplicator.deduplicate(TrackCategoryMatcher.filterNonBhakti(rawBatch))
         if (unique.size < 14) {
             coroutineScope {
                 val dzDef = async {
@@ -976,7 +954,7 @@ class LatestMusicApi(
                 rawBatch.addAll(dzDef.await())
                 rawBatch.addAll(itDef.await())
             }
-            unique = TrackDeduplicator.deduplicate(rawBatch)
+            unique = TrackDeduplicator.deduplicate(TrackCategoryMatcher.filterNonBhakti(rawBatch))
         }
 
         if (unique.size < 10) {
@@ -1207,11 +1185,6 @@ class LatestMusicApi(
                     Triple("bollywood punjabi party dj 2026", "Party DJ", "velvet"),
                     Triple("wedding dance club remix 2026", "Party DJ", "velvet"),
                     Triple("haryanvi bhojpuri dj hits", "Party DJ", "aurora")
-                )
-                "Bhakti & Sufi" -> listOf(
-                    Triple("shiv krishna hanuman bhakti bhajan", "Bhakti", "aurora"),
-                    Triple("nusrat fateh ali khan sufi qawwali", "Sufi", "horizon"),
-                    Triple("kailash kher hansraj raghuwanshi", "Bhakti & Sufi", "aurora")
                 )
                 "English Global" -> listOf(
                     Triple("english pop hits 2026", "Global", "aurora"),

@@ -201,24 +201,33 @@ object SaavnCatalogApi {
             )
             val language = obj.optString("language", "").trim()
                 .replaceFirstChar { it.uppercase() }
-            val resolvedGenre = genreLabel.ifBlank { language.ifBlank { "Music" } }
+            val genericFeedLabels = setOf(
+                "", "all songs", "2026 all songs", "2000s all songs", "50s–90s all songs",
+                "new & trending", "trending", "music", "search", "singer hits", "full song", "album"
+            )
+            val resolvedGenre = if (genreLabel.trim().lowercase() in genericFeedLabels && language.isNotBlank()) {
+                language
+            } else {
+                genreLabel.ifBlank { language.ifBlank { "Music" } }
+            }
             val artUrl = upgradeArtworkUrl(obj.optString("image", ""))
 
-            tracks.add(
-                TrackEntity(
-                    id = "saavn_$id",
-                    title = title,
-                    artist = artist,
-                    album = album,
-                    genre = resolvedGenre,
-                    durationMs = durationSec.coerceAtLeast(45L) * 1000L,
-                    streamUrl = streamUrl,
-                    artworkUrl = artUrl,
-                    localArtworkKey = artKeys[(baseIdx + i) % artKeys.size],
-                    sourceType = TrackSourceType.CATALOG_STREAM,
-                    addedAt = now - i
-                )
+            val candidate = TrackEntity(
+                id = "saavn_$id",
+                title = title,
+                artist = artist,
+                album = album,
+                genre = resolvedGenre,
+                durationMs = durationSec.coerceAtLeast(45L) * 1000L,
+                streamUrl = streamUrl,
+                artworkUrl = artUrl,
+                localArtworkKey = artKeys[(baseIdx + i) % artKeys.size],
+                sourceType = TrackSourceType.CATALOG_STREAM,
+                addedAt = now - i
             )
+            if (!TrackCategoryMatcher.isBhaktiTrack(candidate)) {
+                tracks.add(candidate)
+            }
         }
         return tracks
     }

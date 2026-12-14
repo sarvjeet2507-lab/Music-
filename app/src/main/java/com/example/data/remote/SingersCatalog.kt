@@ -16,7 +16,6 @@ enum class SingerGroup(val label: String) {
     HARYANVI("Haryanvi"),
     BHOJPURI("Bhojpuri"),
     SOUTH("South & BGM"),
-    BHAKTI_SUFI("Bhakti & Sufi"),
     REGIONAL("Regional"),
     LOFI("Lo-Fi"),
     HIP_HOP("Hip-Hop"),
@@ -128,15 +127,13 @@ object SingersCatalog {
         MusicArtist("singer_nirahua", "Dinesh Lal Yadav Nirahua", "Old & Classic Bhojpuri", SingerGroup.BHOJPURI, localArtworkKey = "aurora"),
         MusicArtist("singer_kalpana", "Kalpana Patowary", "Old Bhojpuri Classic", SingerGroup.BHOJPURI, localArtworkKey = "horizon"),
 
-        // Bhakti, Sufi & Ghazal Legends (Start Era to 2026)
-        MusicArtist("singer_nusrat", "Nusrat Fateh Ali Khan", "Sufi • Qawwali Legend", SingerGroup.BHAKTI_SUFI, localArtworkKey = "horizon"),
-        MusicArtist("singer_rahat", "Rahat Fateh Ali Khan", "Sufi • Romantic Soul", SingerGroup.BHAKTI_SUFI, localArtworkKey = "solstice"),
-        MusicArtist("singer_kailash", "Kailash Kher", "Sufi • Devotional", SingerGroup.BHAKTI_SUFI, localArtworkKey = "aurora"),
-        MusicArtist("singer_hansraj", "Hansraj Raghuwanshi", "Shiv Bhakti • 2026", SingerGroup.BHAKTI_SUFI, localArtworkKey = "aurora"),
+        // Ghazal & Classic Legends (Start Era to 2026)
+        MusicArtist("singer_nusrat", "Nusrat Fateh Ali Khan", "Qawwali Legend", SingerGroup.OLD_CLASSICS, localArtworkKey = "horizon"),
+        MusicArtist("singer_rahat", "Rahat Fateh Ali Khan", "Bollywood • Romantic Soul", SingerGroup.BOLLYWOOD, localArtworkKey = "solstice"),
+        MusicArtist("singer_kailash", "Kailash Kher", "Bollywood • Indie Rock", SingerGroup.BOLLYWOOD, localArtworkKey = "aurora"),
         MusicArtist("singer_pankaj", "Pankaj Udhas", "Ghazal • Evergreen", SingerGroup.OLD_CLASSICS, localArtworkKey = "horizon"),
         MusicArtist("singer_mehdi", "Mehdi Hassan", "Classic Ghazal Maestro", SingerGroup.OLD_CLASSICS, localArtworkKey = "horizon"),
         MusicArtist("singer_hemant", "Hemant Kumar", "50s–60s Golden Era", SingerGroup.OLD_CLASSICS, localArtworkKey = "solstice"),
-        MusicArtist("singer_anup_jalota", "Anup Jalota", "Bhakti • Bhajan Samrat", SingerGroup.BHAKTI_SUFI, localArtworkKey = "aurora"),
 
         // Regional India Stars (Marathi, Gujarati, Rajasthani, Bengali)
         MusicArtist("singer_ajay_atul", "Ajay-Atul", "Marathi • Bollywood", SingerGroup.REGIONAL, localArtworkKey = "solstice"),

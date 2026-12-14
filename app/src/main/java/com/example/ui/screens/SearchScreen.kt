@@ -67,7 +67,6 @@ private val QUICK_SEARCH_TAGS = listOf(
     "Romantic 2026",
     "Sad & Soul",
     "Party DJ 2026",
-    "Bhakti & Sufi",
     "Ghazal Classics",
     "English 2026",
     "Bhojpuri 2026",
@@ -123,7 +122,7 @@ fun SearchScreen(
                     color = colors.textPrimary
                 )
                 Text(
-                    text = "All songs 1950s to Dec 2026 — Hindi, Romantic, Sad, Party DJ, Bhakti, Ghazal, Regional, English, South & BGM",
+                    text = "All songs 1950s to Dec 2026 — Hindi, Romantic, Sad, Party DJ, Ghazal, Regional, English, South & BGM",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textSecondary
                 )

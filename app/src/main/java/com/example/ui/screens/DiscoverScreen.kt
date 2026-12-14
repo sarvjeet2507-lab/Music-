@@ -44,7 +44,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
@@ -54,7 +53,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -63,13 +61,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.TrackEntity
-import com.example.data.remote.MusicAlbum
 import com.example.data.remote.MusicCategory
 import com.example.data.remote.SongEra
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.GlassTrackRow
 import com.example.ui.components.TrackArtwork
-import com.example.ui.components.formatAlbumDuration
 import com.example.ui.components.formatTimeMs
 import com.example.ui.theme.AuraGlassTheme
 import com.example.ui.theme.AuraIcons
@@ -83,8 +79,6 @@ fun DiscoverScreen(
     onOpenSearchTab: () -> Unit,
     onSelectCategory: (MusicCategory) -> Unit,
     onSelectEra: (SongEra) -> Unit,
-    onOpenAlbum: (MusicAlbum) -> Unit,
-    onPlayAlbum: (MusicAlbum) -> Unit,
     onPlayTracks: (List<TrackEntity>, Int, Boolean?, String?) -> Unit,
     onDownloadTrack: (TrackEntity) -> Unit,
     onToggleFavorite: (TrackEntity) -> Unit,
@@ -96,7 +90,6 @@ fun DiscoverScreen(
 ) {
     val colors = AuraGlassTheme.colors
     val tracks = uiState.displayedHomeTracks
-    val albums = uiState.displayedCatalogAlbums
     val recentPlayed = uiState.recentlyPlayedTracks
 
     val listState = rememberLazyListState()
@@ -235,7 +228,7 @@ fun DiscoverScreen(
                             text = if (uiState.settings.offlineOnlyMode) {
                                 "Offline Vault • Zero data"
                             } else {
-                                "All Songs 1950s–Dec 2026 • No Repeats"
+                                "All Songs 1950s–Dec 2026"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary,
@@ -292,7 +285,7 @@ fun DiscoverScreen(
                         )
                     }
                     Text(
-                        text = "Search any song 1950s–Dec 2026, singer, Bhakti, DJ…",
+                        text = "Search any song 1950s–Dec 2026, singer, DJ…",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textMuted,
                         maxLines = 1,
@@ -367,85 +360,69 @@ fun DiscoverScreen(
             }
         }
 
-        // 5. Prime Liquid Glass Hero Stage (Featured Full-Length Mix right up front)
-        if (tracks.isNotEmpty()) {
-            item(key = "hero_banner") {
-                val heroTrack = tracks.first()
-                val totalCollectionMs = tracks.sumOf { it.durationMs }
-                val sessionTitle = if (uiState.settings.offlineOnlyMode) {
-                    "Download List"
-                } else {
-                    "${uiState.selectedCategory.label} Full Album Mix"
-                }
-
-                LiquidHeroStageCard(
-                    heroTrack = heroTrack,
-                    categoryLabel = uiState.selectedCategory.label,
-                    trackCount = tracks.size,
-                    totalCollectionMs = totalCollectionMs,
-                    onPlayAll = { onPlayTracks(tracks, 0, false, sessionTitle) },
-                    onShuffle = { onPlayTracks(tracks, 0, true, sessionTitle) }
-                )
-            }
-        }
-
-        // 6. Recently Played Carousel
+        // 5. Compact 30%-Height Recently Played Strip
         if (recentPlayed.isNotEmpty()) {
-            item(key = "home_recent_played_header") {
-                LiquidSectionHeader(
-                    icon = AuraIcons.History,
-                    title = "Recently Played",
-                    trailingText = "Clear",
-                    onTrailingClick = onClearPlayHistory,
-                    trailingTag = "home_clear_recent_play_button"
-                )
-            }
-
-            item(key = "home_recent_played_carousel") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    itemsIndexed(recentPlayed.take(12), key = { _, t -> "recent_home_${t.id}" }) { index, track ->
-                        val isActive = uiState.playback.currentTrack?.id == track.id
-                        SuggestedTrackGlassCard(
-                            track = track,
-                            isActive = isActive,
-                            isPlaying = isActive && uiState.playback.showPauseButton,
-                            activePositionMs = uiState.playback.positionMs,
-                            activeDurationMs = uiState.playback.durationMs,
-                            onClick = {
-                                onPlayTracks(recentPlayed, index, null, "Recently Played")
-                            }
+            item(key = "home_recent_played_compact") {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = AuraIcons.History,
+                                contentDescription = null,
+                                tint = colors.accentPrimary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Recently Played",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.textSecondary
+                            )
+                        }
+                        Text(
+                            text = "Clear",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textMuted,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable(onClick = onClearPlayHistory)
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                .testTag("home_clear_recent_play_button")
                         )
+                    }
+
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        itemsIndexed(recentPlayed.take(12), key = { _, t -> "recent_home_${t.id}" }) { index, track ->
+                            val isActive = uiState.playback.currentTrack?.id == track.id
+                            CompactRecentPlayCard(
+                                track = track,
+                                isActive = isActive,
+                                isPlaying = isActive && uiState.playback.showPauseButton,
+                                activePositionMs = uiState.playback.positionMs,
+                                activeDurationMs = uiState.playback.durationMs,
+                                onClick = {
+                                    onPlayTracks(recentPlayed, index, null, "Recently Played")
+                                }
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // 7. Music Albums Horizontal Liquid Glass Carousel
-        if (albums.isNotEmpty() && !uiState.settings.offlineOnlyMode) {
-            item(key = "albums_section_header") {
-                LiquidSectionHeader(
-                    icon = AuraIcons.AlbumDisc,
-                    title = "${uiState.selectedCategory.label} Albums",
-                    trailingText = "${albums.size} albums"
-                )
-            }
-
-            item(key = "albums_carousel") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(albums, key = { it.id }) { album ->
-                        GlassAlbumCard(
-                            album = album,
-                            onOpenAlbum = { onOpenAlbum(album) },
-                            onPlayAlbum = { onPlayAlbum(album) }
-                        )
-                    }
-                }
-            }
-        }
-
-        // 8. Full Songs Tracklist Header
+        // 6. Songs Tracklist Header
         item(key = "section_header") {
             val eraPrefix = when {
+                uiState.isShowingTrendingRefresh -> ""
                 !uiState.selectedCategory.supportsEraFilter -> ""
                 uiState.selectedEra == SongEra.NEW -> "2026 "
                 uiState.selectedEra == SongEra.RETRO_2000S -> "2000s "
@@ -479,8 +456,9 @@ fun DiscoverScreen(
                     Text(
                         text = when {
                             uiState.settings.offlineOnlyMode -> "Offline Ready (${tracks.size})"
+                            uiState.isShowingTrendingRefresh -> "New & Trending"
                             uiState.selectedCategory == MusicCategory.ALL_SONGS -> "${eraPrefix}All Songs"
-                            else -> "$eraPrefix${uiState.selectedCategory.label} Full Songs"
+                            else -> "$eraPrefix${uiState.selectedCategory.label} Songs"
                         },
                         style = MaterialTheme.typography.titleLarge,
                         color = colors.textPrimary,
@@ -598,19 +576,19 @@ fun DiscoverScreen(
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
-                                    text = "Auto-loading more unique songs…",
+                                    text = "Loading more songs…",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = colors.accentPrimary
                                 )
                             } else if (!uiState.hasMoreCatalogSongs) {
                                 Text(
-                                    text = "All unique songs loaded • Pull down to refresh",
+                                    text = "Pull down for fresh New & Trending",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = colors.textSecondary
                                 )
                             } else {
                                 Text(
-                                    text = "Scroll up to auto-load more unique songs",
+                                    text = "Scroll up to load more songs",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = colors.textSecondary
                                 )
@@ -733,305 +711,10 @@ private fun LiquidSegmentedEraBar(
 }
 
 /**
- * Luminous Liquid Glass Hero Stage featuring ambient internal artwork reflection,
- * beveled album art, and sculpted hydro-gradient Play All & Shuffle pills.
+ * Ultra-compact (~30% height) Liquid Glass Recently Played pill card for Home screen.
  */
 @Composable
-private fun LiquidHeroStageCard(
-    heroTrack: TrackEntity,
-    categoryLabel: String,
-    trackCount: Int,
-    totalCollectionMs: Long,
-    onPlayAll: () -> Unit,
-    onShuffle: () -> Unit
-) {
-    val colors = AuraGlassTheme.colors
-    GlassPanel(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(30.dp),
-        tintColor = colors.glassStrong,
-        borderWidth = 1.25.dp,
-        accentBorder = colors.accentPrimary.copy(alpha = 0.72f),
-        elevationShadow = if (colors.isDark) 20.dp else 14.dp
-    ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            // Subtle ambient artwork reflection embedded inside the glass card
-            TrackArtwork(
-                artworkUrl = heroTrack.artworkUrl,
-                localKey = heroTrack.localArtworkKey,
-                contentDescription = null,
-                modifier = Modifier
-                    .matchParentSize()
-                    .alpha(if (colors.isDark) 0.16f else 0.08f)
-            )
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                colors.glassStrong.copy(alpha = if (colors.isDark) 0.80f else 0.88f),
-                                colors.glassMedium.copy(alpha = if (colors.isDark) 0.45f else 0.72f)
-                            )
-                        )
-                    )
-            )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Glossy beveled artwork frame
-                Box(
-                    modifier = Modifier
-                        .size(96.dp)
-                        .shadow(
-                            elevation = 12.dp,
-                            shape = RoundedCornerShape(22.dp),
-                            ambientColor = colors.accentPrimary.copy(alpha = 0.35f)
-                        )
-                        .clip(RoundedCornerShape(22.dp))
-                        .border(
-                            width = 1.25.dp,
-                            brush = Brush.verticalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = 0.75f),
-                                    colors.accentPrimary.copy(alpha = 0.35f)
-                                )
-                            ),
-                            shape = RoundedCornerShape(22.dp)
-                        )
-                ) {
-                    TrackArtwork(
-                        artworkUrl = heroTrack.artworkUrl,
-                        localKey = heroTrack.localArtworkKey,
-                        contentDescription = "Featured track art",
-                        modifier = Modifier.matchParentSize()
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(15.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(colors.accentPrimary.copy(alpha = if (colors.isDark) 0.22f else 0.13f))
-                            .border(
-                                width = 0.8.dp,
-                                color = colors.accentPrimary.copy(alpha = 0.45f),
-                                shape = CircleShape
-                            )
-                            .padding(horizontal = 9.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = "${categoryLabel.uppercase()} • ${formatAlbumDuration(totalCollectionMs)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.accentPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Text(
-                        text = heroTrack.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "${heroTrack.artist} • $trackCount full songs",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    Spacer(modifier = Modifier.height(11.dp))
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        LiquidActionPill(
-                            text = stringResource(R.string.action_play_all),
-                            icon = AuraIcons.Play,
-                            onClick = onPlayAll,
-                            modifier = Modifier.testTag("hero_play_all_button")
-                        )
-
-                        GlassPanel(
-                            shape = CircleShape,
-                            tintColor = colors.glassStrong,
-                            onClick = onShuffle,
-                            modifier = Modifier.testTag("hero_shuffle_button")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(
-                                    imageVector = AuraIcons.Shuffle,
-                                    contentDescription = null,
-                                    tint = colors.textPrimary,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    text = stringResource(R.string.action_shuffle),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = colors.textPrimary
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LiquidActionPill(
-    text: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    isLoading: Boolean = false
-) {
-    val colors = AuraGlassTheme.colors
-    Box(
-        modifier = modifier
-            .shadow(
-                elevation = if (colors.isDark) 10.dp else 6.dp,
-                shape = CircleShape,
-                ambientColor = colors.accentPrimary.copy(alpha = 0.45f)
-            )
-            .clip(CircleShape)
-            .background(
-                Brush.horizontalGradient(listOf(colors.accentPrimary, colors.accentEmerald))
-            )
-            .drawWithContent {
-                drawContent()
-                drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.40f),
-                            Color.Transparent
-                        ),
-                        startY = 0f,
-                        endY = size.height * 0.50f
-                    ),
-                    topLeft = Offset(size.width * 0.08f, 1.5f),
-                    size = Size(size.width * 0.84f, size.height * 0.45f),
-                    cornerRadius = CornerRadius(size.height * 0.5f, size.height * 0.5f)
-                )
-            }
-            .border(
-                width = 0.85.dp,
-                color = Color.White.copy(alpha = 0.55f),
-                shape = CircleShape
-            )
-            .clickable(enabled = !isLoading, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 9.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            if (isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
-                    color = colors.onAccent,
-                    strokeWidth = 2.dp
-                )
-            } else {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = colors.onAccent,
-                    modifier = Modifier.size(15.dp)
-                )
-            }
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.onAccent
-            )
-        }
-    }
-}
-
-@Composable
-private fun LiquidSectionHeader(
-    icon: ImageVector,
-    title: String,
-    trailingText: String? = null,
-    onTrailingClick: (() -> Unit)? = null,
-    trailingTag: String? = null
-) {
-    val colors = AuraGlassTheme.colors
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
-            modifier = Modifier.weight(1f)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(colors.accentPrimary.copy(alpha = if (colors.isDark) 0.18f else 0.12f))
-                    .border(
-                        width = 0.8.dp,
-                        color = colors.accentPrimary.copy(alpha = 0.35f),
-                        shape = CircleShape
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = colors.accentPrimary,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        if (!trailingText.isNullOrBlank()) {
-            val pillMod = if (trailingTag != null) Modifier.testTag(trailingTag) else Modifier
-            GlassPanel(
-                shape = CircleShape,
-                tintColor = colors.glassMedium,
-                onClick = onTrailingClick,
-                modifier = pillMod
-            ) {
-                Text(
-                    text = trailingText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (onTrailingClick != null) colors.textSecondary else colors.accentPrimary,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SuggestedTrackGlassCard(
+private fun CompactRecentPlayCard(
     track: TrackEntity,
     isActive: Boolean,
     isPlaying: Boolean,
@@ -1046,121 +729,92 @@ private fun SuggestedTrackGlassCard(
     } else 0f
 
     GlassPanel(
-        modifier = Modifier.width(154.dp),
-        shape = RoundedCornerShape(24.dp),
+        modifier = Modifier
+            .width(172.dp)
+            .height(54.dp),
+        shape = RoundedCornerShape(16.dp),
         tintColor = if (isActive) colors.accentPrimary.copy(alpha = if (colors.isDark) 0.22f else 0.14f) else colors.glassMedium,
-        borderWidth = if (isActive) 1.25.dp else 1.dp,
+        borderWidth = if (isActive) 1.15.dp else 0.9.dp,
         accentBorder = if (isActive) colors.accentPrimary else null,
-        elevationShadow = if (isActive) 12.dp else 4.dp,
+        elevationShadow = if (isActive) 6.dp else 2.dp,
         onClick = onClick
     ) {
-        Column(modifier = Modifier.padding(9.dp)) {
-            Box(
+        Box(modifier = Modifier.fillMaxSize()) {
+            Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(114.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .fillMaxSize()
+                    .padding(horizontal = 7.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                TrackArtwork(
-                    artworkUrl = track.artworkUrl,
-                    localKey = track.localArtworkKey,
-                    contentDescription = track.title,
-                    modifier = Modifier.matchParentSize()
-                )
-                // Soft bottom scrim so play droplet & live bar pop cleanly
                 Box(
                     modifier = Modifier
-                        .matchParentSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Black.copy(alpha = 0.14f),
-                                    Color.Transparent,
-                                    Color.Black.copy(alpha = 0.42f)
-                                )
-                            )
-                        )
-                )
-                // Frosted liquid timer pill
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                        .clip(CircleShape)
-                        .background(colors.elevated.copy(alpha = 0.88f))
-                        .border(
-                            width = 0.7.dp,
-                            color = Color.White.copy(alpha = 0.5f),
-                            shape = CircleShape
-                        )
-                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
                 ) {
+                    TrackArtwork(
+                        artworkUrl = track.artworkUrl,
+                        localKey = track.localArtworkKey,
+                        contentDescription = track.title,
+                        modifier = Modifier.matchParentSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.48f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isActive && isPlaying) AuraIcons.Pause else AuraIcons.Play,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(11.dp)
+                        )
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = track.title,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isActive) colors.accentPrimary else colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Text(
                         text = if (isActive) {
                             "${formatTimeMs(activePositionMs)} / ${formatTimeMs(effectiveDuration)}"
                         } else {
-                            "${track.genre} • ${formatTimeMs(effectiveDuration)}"
+                            track.artist
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = colors.accentPrimary,
+                        color = if (isActive) colors.accentPrimary else colors.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                // Floating Play/Pause water droplet
+            }
+
+            if (isActive) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(7.dp)
-                        .size(34.dp)
-                        .shadow(elevation = 6.dp, shape = CircleShape)
-                        .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(colors.accentPrimary, colors.accentEmerald)))
-                        .border(width = 0.8.dp, color = Color.White.copy(alpha = 0.6f), shape = CircleShape),
-                    contentAlignment = Alignment.Center
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(Color.White.copy(alpha = 0.22f))
                 ) {
-                    Icon(
-                        imageVector = if (isActive && isPlaying) AuraIcons.Pause else AuraIcons.Play,
-                        contentDescription = null,
-                        tint = colors.onAccent,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-
-                if (isActive) {
                     Box(
                         modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .background(Color.White.copy(alpha = 0.28f))
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(progressFrac)
-                                .height(3.dp)
-                                .background(
-                                    Brush.horizontalGradient(listOf(colors.accentPrimary, colors.accentEmerald))
-                                )
-                        )
-                    }
+                            .fillMaxWidth(progressFrac)
+                            .height(2.dp)
+                            .background(
+                                Brush.horizontalGradient(listOf(colors.accentPrimary, colors.accentEmerald))
+                            )
+                    )
                 }
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = track.title,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (isActive) colors.accentPrimary else colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = track.artist,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }

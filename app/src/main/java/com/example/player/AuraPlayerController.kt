@@ -398,6 +398,34 @@ class AuraPlayerController(
         }
     }
 
+    /**
+     * Appends extra same-category tracks seamlessly to the live ExoPlayer queue without
+     * restarting or interrupting the currently playing song.
+     */
+    fun appendTracksToQueue(
+        extraTracks: List<TrackEntity>,
+        expectedCurrentTrackId: String
+    ) {
+        if (extraTracks.isEmpty()) return
+        val controller = mediaController ?: return
+        val activeId = controller.currentMediaItem?.mediaId ?: currentQueue.firstOrNull()?.id
+        if (activeId != expectedCurrentTrackId) return
+
+        val existingIds = currentQueue.map { it.id }.toSet()
+        val playableNew = extraTracks.filter { track ->
+            track.id !in existingIds &&
+                (hasValidLocalFile(track) || track.streamUrl.startsWith("https://"))
+        }
+        if (playableNew.isEmpty()) return
+
+        playableNew.forEach { trackMap[it.id] = it }
+        currentQueue = currentQueue + playableNew
+        controller.addMediaItems(playableNew.map { buildMediaItem(it) })
+        _playbackState.update { state ->
+            state.copy(queue = currentQueue)
+        }
+    }
+
     fun togglePlayPause() {
         val controller = mediaController ?: return
         val currentlyPlayingOrStarting =

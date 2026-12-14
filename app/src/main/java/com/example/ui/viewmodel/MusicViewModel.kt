@@ -24,6 +24,7 @@ import com.example.data.remote.SingerGroup
 import com.example.data.remote.SingersCatalog
 import com.example.data.remote.SongEra
 import com.example.data.remote.SpotifySessionState
+import com.example.data.remote.TrackCategoryMatcher
 import com.example.data.remote.TrackDeduplicator
 import com.example.player.AuraPlayerController
 import com.example.player.PlaybackState
@@ -58,6 +59,7 @@ data class MusicUiState(
     val searchQuery: String = "",
     val isLoadingCatalog: Boolean = false,
     val isRefreshingHome: Boolean = false,
+    val isShowingTrendingRefresh: Boolean = false,
     val isLoadingMoreCatalog: Boolean = false,
     val hasMoreCatalogSongs: Boolean = true,
     val isSearchingOnline: Boolean = false,
@@ -207,6 +209,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _searchQuery = MutableStateFlow("")
     private val _isLoadingCatalog = MutableStateFlow(false)
     private val _isRefreshingHome = MutableStateFlow(false)
+    private val _isShowingTrendingRefresh = MutableStateFlow(false)
     private val _isLoadingMoreCatalog = MutableStateFlow(false)
     private val _hasMoreCatalogSongs = MutableStateFlow(true)
     private val _isSearchingOnline = MutableStateFlow(false)
@@ -241,6 +244,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val categoryRefreshSeeds = mutableMapOf<MusicCategory, Int>()
     private var searchJob: Job? = null
     private var artistJob: Job? = null
+    private var sameCategoryQueueJob: Job? = null
     private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
 
     private data class NavigationFilterBundle(
@@ -294,7 +298,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val recentlyPlayedTracks: List<TrackEntity>,
         val searchHistory: List<SearchHistoryEntity>,
         val isRefreshingHome: Boolean,
-        val hasMoreCatalogSongs: Boolean
+        val hasMoreCatalogSongs: Boolean,
+        val isShowingTrendingRefresh: Boolean
     )
 
     private data class LibraryBundle(
@@ -359,9 +364,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         repository.recentlyPlayedTracks,
         repository.searchHistory,
         _isRefreshingHome,
-        _hasMoreCatalogSongs
-    ) { recent, history, refreshingHome, hasMore ->
-        HistoryBundle(recent, history, refreshingHome, hasMore)
+        _hasMoreCatalogSongs,
+        _isShowingTrendingRefresh
+    ) { recent, history, refreshingHome, hasMore, trendingRefresh ->
+        HistoryBundle(recent, history, refreshingHome, hasMore, trendingRefresh)
     }
 
     private val artistFlow = combine(
@@ -417,6 +423,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             searchQuery = nav.query,
             isLoadingCatalog = remote.isLoadingCatalog,
             isRefreshingHome = history.isRefreshingHome,
+            isShowingTrendingRefresh = history.isShowingTrendingRefresh,
             isLoadingMoreCatalog = extras.isLoadingMoreCatalog,
             hasMoreCatalogSongs = history.hasMoreCatalogSongs,
             isSearchingOnline = remote.isSearchingOnline,
@@ -750,25 +757,30 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectCategory(category: MusicCategory) {
         _selectedCategory.value = category
+        _isShowingTrendingRefresh.value = false
         val eraForCategory = if (category == MusicCategory.OLD_HINDI) SongEra.OLD else _selectedEra.value
         loadCategory(category, isManualRefresh = false, era = eraForCategory)
     }
 
     fun selectEra(era: SongEra) {
-        if (_selectedEra.value == era) return
+        if (_selectedEra.value == era && !_isShowingTrendingRefresh.value) return
         _selectedEra.value = era
+        _isShowingTrendingRefresh.value = false
         val category = _selectedCategory.value
         loadCategory(category, isManualRefresh = false, era = era)
     }
 
+    /**
+     * Pull-down refresh keeps the active category chip (e.g. All Songs) unchanged
+     * while loading fresh New & Trending songs right onto the Home screen.
+     */
     fun refreshCurrentCategory() {
         if (_isRefreshingHome.value) return
         val trendingCategory = MusicCategory.LATEST_HITS
-        _selectedCategory.value = trendingCategory
-        _selectedEra.value = SongEra.NEW
         val nextSeed = (categoryRefreshSeeds[trendingCategory] ?: 0) + 1
         categoryRefreshSeeds[trendingCategory] = nextSeed
         _hasMoreCatalogSongs.value = true
+        _isShowingTrendingRefresh.value = true
         loadCategory(
             category = trendingCategory,
             isManualRefresh = true,
@@ -779,7 +791,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Automatically fetches the next page & query batch when scrolling up toward the end
-     * of the Home song list and appends ONLY brand-new, non-repeating unique songs.
+     * of the Home song list and appends ONLY brand-new, non-repeating songs.
      */
     fun loadMoreCategoryTracks(silent: Boolean = true) {
         if (_isLoadingMoreCatalog.value || _isLoadingCatalog.value || !_hasMoreCatalogSongs.value) return
@@ -789,8 +801,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
-        val category = _selectedCategory.value
-        if (category == MusicCategory.FULL_MIXES) return
+        val selectedCategorySnapshot = _selectedCategory.value
+        val trendingModeSnapshot = _isShowingTrendingRefresh.value
+        val fetchCategory = if (trendingModeSnapshot) MusicCategory.LATEST_HITS else selectedCategorySnapshot
+        if (fetchCategory == MusicCategory.FULL_MIXES) return
         val eraSnapshot = _selectedEra.value
 
         viewModelScope.launch {
@@ -799,11 +813,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val existingIds = currentList.map { it.id }.toSet()
             val existingTitles = TrackDeduplicator.titleKeysOf(currentList)
             val nextPage = currentCatalogPage + 1
-            val effectiveEra = if (category == MusicCategory.OLD_HINDI) SongEra.OLD else eraSnapshot
-            val seed = categoryRefreshSeeds[category] ?: 0
+            val effectiveEra = when {
+                trendingModeSnapshot -> SongEra.NEW
+                fetchCategory == MusicCategory.OLD_HINDI -> SongEra.OLD
+                else -> eraSnapshot
+            }
+            val seed = categoryRefreshSeeds[fetchCategory] ?: 0
 
             repository.fetchLatestCategory(
-                category = category,
+                category = fetchCategory,
                 refreshSeed = seed,
                 excludeIds = existingIds,
                 excludeTitleKeys = existingTitles,
@@ -812,14 +830,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 strictExclude = true
             ).onSuccess { fetched ->
                 // Guard against stale response if user switched category or era mid-fetch
-                if (_selectedCategory.value == category && _selectedEra.value == eraSnapshot) {
+                if (_selectedCategory.value == selectedCategorySnapshot &&
+                    _selectedEra.value == eraSnapshot &&
+                    _isShowingTrendingRefresh.value == trendingModeSnapshot
+                ) {
                     val brandNew = TrackDeduplicator.deduplicate(fetched, existingIds, existingTitles)
                     currentCatalogPage = nextPage
                     if (brandNew.isNotEmpty()) {
                         val combined = currentList + brandNew
                         _catalogTracks.value = combined
                         if (!silent) {
-                            _snackbarMessages.tryEmit("Added ${brandNew.size} more unique songs (${combined.size} total)")
+                            _snackbarMessages.tryEmit("Added ${brandNew.size} more songs (${combined.size} total)")
                         }
                     } else {
                         _hasMoreCatalogSongs.value = false
@@ -879,7 +900,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 loadedTracks = uniqueTracks
                 _catalogTracks.value = uniqueTracks
                 if (isManualRefresh) {
-                    _snackbarMessages.tryEmit("Home refreshed • ${uniqueTracks.size} fresh ${category.label} songs")
+                    _snackbarMessages.tryEmit("Refreshed • ${uniqueTracks.size} New & Trending songs")
                 }
             }.onFailure {
                 if (!_isOnline.value) {
@@ -976,49 +997,128 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         tracks: List<TrackEntity>,
         startIndex: Int = 0,
         shuffle: Boolean? = null,
-        albumTitle: String? = null
+        albumTitle: String? = null,
+        matchTrackCategory: Boolean = true
     ) {
         if (tracks.isEmpty()) return
         val offlineOnly = uiState.value.settings.offlineOnlyMode
-        val target = tracks.getOrNull(startIndex)
-        val needsFullStreamResolve = target != null && !target.isOfflineAvailable && (
+        val target = tracks.getOrNull(startIndex) ?: tracks.first()
+        val needsFullStreamResolve = !target.isOfflineAvailable && (
             !target.streamUrl.startsWith("https://") ||
                 target.id.startsWith("dz_") ||
                 target.id.startsWith("itunes_") ||
                 target.id.startsWith("spotify_")
             )
-        if (!offlineOnly && target != null && needsFullStreamResolve) {
+        if (!offlineOnly && needsFullStreamResolve) {
             viewModelScope.launch {
                 val resolved = repository.resolvePlayableTrack(target)
                 if (!resolved.streamUrl.startsWith("https://")) {
-                    _snackbarMessages.tryEmit("No open audio stream for \"${target.title}\" — tap Open in Spotify")
+                    _snackbarMessages.tryEmit("Unable to stream \"${target.title}\" right now")
                     return@launch
                 }
                 val updatedList = tracks.mapIndexed { idx, item -> if (idx == startIndex) resolved else item }
-                val started = playerController.playQueue(
-                    tracks = updatedList,
+                startPlaybackWithCategoryMatch(
+                    selectedTrack = resolved,
+                    sourceTracks = updatedList,
                     startIndex = startIndex,
                     shuffle = shuffle,
                     offlineOnly = false,
-                    albumTitle = albumTitle
+                    albumTitle = albumTitle,
+                    matchTrackCategory = matchTrackCategory
                 )
-                if (started) {
-                    repository.saveTrackToLibrary(resolved)
-                }
             }
             return
         }
 
-        val started = playerController.playQueue(
-            tracks = tracks,
+        startPlaybackWithCategoryMatch(
+            selectedTrack = target,
+            sourceTracks = tracks,
             startIndex = startIndex,
             shuffle = shuffle,
             offlineOnly = offlineOnly,
-            albumTitle = albumTitle
+            albumTitle = albumTitle,
+            matchTrackCategory = matchTrackCategory
+        )
+    }
+
+    private fun startPlaybackWithCategoryMatch(
+        selectedTrack: TrackEntity,
+        sourceTracks: List<TrackEntity>,
+        startIndex: Int,
+        shuffle: Boolean?,
+        offlineOnly: Boolean,
+        albumTitle: String?,
+        matchTrackCategory: Boolean
+    ) {
+        sameCategoryQueueJob?.cancel()
+
+        val currentContextCategory = _selectedCategory.value
+        val targetCategory = if (matchTrackCategory) {
+            TrackCategoryMatcher.detectCategory(selectedTrack, currentContextCategory)
+        } else null
+
+        val queueToPlay: List<TrackEntity>
+        val effectiveStartIndex: Int
+        val resolvedTitle: String?
+
+        if (targetCategory != null) {
+            queueToPlay = TrackCategoryMatcher.buildSameCategoryQueue(
+                selectedTrack = selectedTrack,
+                sourceList = sourceTracks,
+                targetCategory = targetCategory,
+                fallbackContext = currentContextCategory
+            )
+            effectiveStartIndex = 0
+            resolvedTitle = "${targetCategory.label} • Auto Play"
+        } else {
+            queueToPlay = sourceTracks
+            effectiveStartIndex = startIndex
+            resolvedTitle = albumTitle
+        }
+
+        val started = playerController.playQueue(
+            tracks = queueToPlay,
+            startIndex = effectiveStartIndex,
+            shuffle = shuffle,
+            offlineOnly = offlineOnly,
+            albumTitle = resolvedTitle
         )
         if (started) {
             viewModelScope.launch {
-                tracks.getOrNull(startIndex)?.let { repository.saveTrackToLibrary(it) }
+                repository.saveTrackToLibrary(selectedTrack)
+            }
+            // If same-category queue has fewer than 20 tracks (e.g. played from All Songs/Search/Recent),
+            // automatically fetch and append more songs from that exact same category!
+            if (targetCategory != null && !offlineOnly && _isOnline.value && queueToPlay.size < 20) {
+                sameCategoryQueueJob = viewModelScope.launch {
+                    val existingIds = queueToPlay.map { it.id }.toSet()
+                    val existingTitles = TrackDeduplicator.titleKeysOf(queueToPlay)
+                    val eraForQueue = if (targetCategory == MusicCategory.OLD_HINDI) SongEra.OLD else SongEra.ALL
+                    repository.fetchLatestCategory(
+                        category = targetCategory,
+                        refreshSeed = (categoryRefreshSeeds[targetCategory] ?: 0),
+                        excludeIds = existingIds,
+                        excludeTitleKeys = existingTitles,
+                        era = eraForQueue,
+                        page = 1,
+                        strictExclude = true
+                    ).onSuccess { fetched ->
+                        val strictlySameCategory = TrackDeduplicator.deduplicate(
+                            tracks = fetched.filter { candidate ->
+                                !TrackCategoryMatcher.isBhaktiTrack(candidate) &&
+                                    TrackCategoryMatcher.detectCategory(candidate, targetCategory) == targetCategory
+                            },
+                            excludeIds = existingIds,
+                            excludeTitleKeys = existingTitles
+                        )
+                        if (strictlySameCategory.isNotEmpty()) {
+                            playerController.appendTracksToQueue(
+                                extraTracks = strictlySameCategory,
+                                expectedCurrentTrackId = selectedTrack.id
+                            )
+                        }
+                    }
+                }
             }
         }
     }
