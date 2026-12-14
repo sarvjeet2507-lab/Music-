@@ -52,8 +52,22 @@ class AuraPlaybackService : MediaSessionService() {
         val mediaSourceFactory = DefaultMediaSourceFactory(this)
             .setDataSourceFactory(dataSourceFactory)
 
-        // High-precision 32-bit float PCM AudioSink for ultra-smooth, low-noise headroom
+        // Audio-only RenderersFactory: skip video MediaCodec allocation completely and enable
+        // automatic decoder fallback so MediaResourceManager codec reclamation never breaks playback.
         val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildVideoRenderers(
+                context: Context,
+                extensionRendererMode: Int,
+                mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+                enableDecoderFallback: Boolean,
+                eventHandler: android.os.Handler,
+                eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener,
+                allowedVideoJoiningTimeMs: Long,
+                out: ArrayList<androidx.media3.exoplayer.Renderer>
+            ) {
+                // Intentionally no-op: audio-only player should never claim scarce hardware video codecs
+            }
+
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
@@ -64,14 +78,16 @@ class AuraPlaybackService : MediaSessionService() {
                     .setEnableAudioTrackPlaybackParams(true)
                     .build()
             }
-        }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+        }
+            .setEnableDecoderFallback(true)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
 
-        // Battery-optimized buffer strategy: starts rapidly (1.2s) and buffers up to 120s
-        // so streams play butter-smooth with zero micro-stutters.
+        // Balanced buffer strategy: starts rapidly (1.2s) and caps memory at 45s
+        // to stay lightweight under Android MediaResourceManager constraints.
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                35_000,
-                120_000,
+                15_000,
+                45_000,
                 1_200,
                 2_500
             )
@@ -103,6 +119,11 @@ class AuraPlaybackService : MediaSessionService() {
                 if (isPlaying && player.audioSessionId > 0) {
                     ultraSmoothEngine.attachToSession(player.audioSessionId, activeSoundProfile)
                 }
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                // Release DSP effect handles cleanly if the underlying MediaCodec was reclaimed
+                ultraSmoothEngine.release()
             }
         })
 
@@ -177,6 +198,7 @@ class AuraPlaybackService : MediaSessionService() {
 
         player.trackSelectionParameters = player.trackSelectionParameters
             .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
             .setAudioOffloadPreferences(offloadPrefs)
             .build()
     }

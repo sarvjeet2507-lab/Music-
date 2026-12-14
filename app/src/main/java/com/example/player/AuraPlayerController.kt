@@ -2,9 +2,11 @@ package com.example.player
 
 import android.content.ComponentName
 import android.content.Context
+import android.media.MediaCodec
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
@@ -50,12 +52,14 @@ class AuraPlayerController(
     private var positionPollJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var volumeFadeJob: Job? = null
+    private var codecRecoveryJob: Job? = null
     private var isForegroundUiActive: Boolean = true
     private var ecoBatteryMode: Boolean = true
     private var autoNextEnabled: Boolean = true
     private var soundQualityProfile: SoundQualityProfile = SoundQualityProfile.ULTRA_SMOOTH
     private var smoothFadeEnabled: Boolean = true
     private var consecutiveErrorSkips: Int = 0
+    private var codecRecoveryAttempts: Int = 0
     private var lastRecordedPlayedId: String? = null
 
     private val _playbackState = MutableStateFlow(PlaybackState())
@@ -63,7 +67,10 @@ class AuraPlayerController(
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying) consecutiveErrorSkips = 0
+            if (isPlaying) {
+                consecutiveErrorSkips = 0
+                codecRecoveryAttempts = 0
+            }
             syncFromPlayer()
             updatePollingState()
         }
@@ -76,6 +83,7 @@ class AuraPlayerController(
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_READY) {
                 consecutiveErrorSkips = 0
+                codecRecoveryAttempts = 0
             } else if (playbackState == Player.STATE_ENDED && autoNextEnabled) {
                 val c = mediaController
                 if (c != null && c.mediaItemCount > 0) {
@@ -134,6 +142,33 @@ class AuraPlayerController(
 
         override fun onPlayerError(error: PlaybackException) {
             val c = mediaController
+            // Recover seamlessly when Android MediaResourceManager reclaims MediaCodec ("Released by resource manager")
+            if (isCodecResourceReclaimedError(error) && c != null && codecRecoveryAttempts < 2) {
+                codecRecoveryAttempts++
+                val resumeIndex = c.currentMediaItemIndex.coerceAtLeast(0)
+                val resumePos = c.currentPosition.coerceAtLeast(0L)
+                val shouldResumePlay = c.playWhenReady || _playbackState.value.isPlayRequested
+                codecRecoveryJob?.cancel()
+                codecRecoveryJob = scope.launch {
+                    delay(280L)
+                    val active = mediaController ?: return@launch
+                    runCatching {
+                        active.stop()
+                        if (resumeIndex < active.mediaItemCount) {
+                            active.seekTo(resumeIndex, resumePos)
+                        } else {
+                            active.seekTo(resumePos)
+                        }
+                        active.prepare()
+                        if (shouldResumePlay) {
+                            fadeInAndPlay(active)
+                        }
+                        syncFromPlayer()
+                    }
+                }
+                return
+            }
+
             // Recover cleanly if ExoPlayer's Sonic time-stretcher hits an internal buffer edge case
             val isSonicRuntimeError = error.cause is ArrayIndexOutOfBoundsException ||
                 error.errorCode == PlaybackException.ERROR_CODE_UNSPECIFIED
@@ -262,6 +297,7 @@ class AuraPlayerController(
             .build()
         controller.trackSelectionParameters = controller.trackSelectionParameters
             .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
             .setAudioOffloadPreferences(prefs)
             .build()
     }
@@ -351,6 +387,8 @@ class AuraPlayerController(
         } ?: 0
 
         consecutiveErrorSkips = 0
+        codecRecoveryAttempts = 0
+        codecRecoveryJob?.cancel()
         currentQueue = playableTracks
         activeAlbumTitle = albumTitle ?: targetTrack?.album?.takeIf { it.isNotBlank() }
         playableTracks.forEach { trackMap[it.id] = it }
@@ -583,11 +621,35 @@ class AuraPlayerController(
         positionPollJob?.cancel()
         sleepTimerJob?.cancel()
         volumeFadeJob?.cancel()
+        codecRecoveryJob?.cancel()
         mediaController?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         mediaController = null
         scope.cancel()
+    }
+
+    private fun isCodecResourceReclaimedError(error: PlaybackException): Boolean {
+        if (error.errorCode == PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED ||
+            error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+        ) {
+            return true
+        }
+        var cause: Throwable? = error.cause
+        var depth = 0
+        while (cause != null && depth < 6) {
+            if (cause is MediaCodec.CodecException) return true
+            val msg = cause.message.orEmpty()
+            if (msg.contains("Released by resource manager", ignoreCase = true) ||
+                msg.contains("reclaimed", ignoreCase = true)
+            ) {
+                return true
+            }
+            cause = cause.cause
+            depth++
+        }
+        return false
     }
 
     private fun buildMediaItem(track: TrackEntity): MediaItem {
