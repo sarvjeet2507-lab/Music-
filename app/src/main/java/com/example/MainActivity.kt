@@ -329,7 +329,9 @@ private fun AuraPlayRootApp(
                                 onDownloadTrack = viewModel::downloadTrackForOffline,
                                 onToggleFavorite = viewModel::toggleFavorite,
                                 onAddToPlaylistClick = { trackPendingPlaylist = it },
-                                onClearPlayHistory = viewModel::clearPlayHistory
+                                onClearPlayHistory = viewModel::clearPlayHistory,
+                                onRefreshHome = viewModel::refreshCurrentCategory,
+                                onLoadMoreSongs = { viewModel.loadMoreCategoryTracks(silent = true) }
                             )
 
                             MainTab.SEARCH -> SearchScreen(
@@ -397,7 +399,6 @@ private fun AuraPlayRootApp(
                             MainTab.SETTINGS -> SettingsScreen(
                                 uiState = uiState,
                                 bottomInsetPadding = bottomContentPadding,
-                                onRefreshCatalog = viewModel::refreshCurrentCategory,
                                 onSelectThemeMode = viewModel::setThemeMode,
                                 onToggleDynamicBlur = viewModel::setDynamicBlurEnabled,
                                 onSelectSoundQuality = viewModel::setSoundQualityProfile,

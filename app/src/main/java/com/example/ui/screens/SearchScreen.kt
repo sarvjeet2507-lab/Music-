@@ -60,18 +60,22 @@ import com.example.ui.theme.AuraIcons
 import com.example.ui.viewmodel.MusicUiState
 
 private val QUICK_SEARCH_TAGS = listOf(
-    "Old Hindi 90s",
-    "New Hindi Hits",
-    "Haryanvi Songs",
-    "Bhojpuri Hits",
-    "Old Punjabi",
-    "Masoom Sharma",
-    "Kishore Kumar",
-    "Arijit Singh Lo-Fi",
-    "Superhit BGM",
-    "South Hit Songs",
-    "Pawan Singh",
-    "Sidhu Moose Wala"
+    "2026 New Hindi",
+    "50s–90s Gold",
+    "2000s Bollywood",
+    "Romantic 2026",
+    "Sad & Soul",
+    "Party DJ 2026",
+    "Bhakti & Sufi",
+    "Ghazal Classics",
+    "English 2026",
+    "Bhojpuri 2026",
+    "Punjabi 2026",
+    "Haryanvi 2026",
+    "South & BGM",
+    "Regional India",
+    "Gym Workout",
+    "Arijit Singh Lo-Fi"
 )
 
 @Composable
@@ -117,7 +121,7 @@ fun SearchScreen(
                     color = colors.textPrimary
                 )
                 Text(
-                    text = "Search Old & New Hindi, Bhojpuri, Punjabi, Haryanvi, South, BGM & Lo-Fi",
+                    text = "All songs 1950s to Dec 2026 — Hindi, Romantic, Sad, Party DJ, Bhakti, Ghazal, Regional, English, South & BGM",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textSecondary
                 )

@@ -89,7 +89,10 @@ class MusicRepository(private val context: Context) {
         category: MusicCategory,
         refreshSeed: Int = 0,
         excludeIds: Set<String> = emptySet(),
-        era: SongEra = SongEra.ALL
+        excludeTitleKeys: Set<String> = emptySet(),
+        era: SongEra = SongEra.ALL,
+        page: Int = 1,
+        strictExclude: Boolean = false
     ): Result<List<TrackEntity>> {
         if (category == MusicCategory.FULL_MIXES) {
             val mixes = StarterCatalog.fullLengthMixes()
@@ -99,7 +102,10 @@ class MusicRepository(private val context: Context) {
             category = category,
             refreshSeed = refreshSeed,
             excludeIds = excludeIds,
-            era = era
+            excludeTitleKeys = excludeTitleKeys,
+            era = era,
+            page = page,
+            strictExclude = strictExclude
         )
         result.getOrNull()?.let { fetched ->
             if (fetched.isNotEmpty()) {
@@ -145,7 +151,7 @@ class MusicRepository(private val context: Context) {
     }
 
     suspend fun searchLiveMusic(query: String): Result<List<TrackEntity>> {
-        val result = api.searchTracks(query = query, limit = 30)
+        val result = api.searchTracks(query = query, limit = 55)
         result.getOrNull()?.let { fetched ->
             if (fetched.isNotEmpty()) {
                 dao.insertTracksIgnore(fetched)
@@ -192,9 +198,10 @@ class MusicRepository(private val context: Context) {
     suspend fun fetchSuggestedNewMusic(
         seed: Int,
         vibeFilter: String? = null,
-        excludeIds: Set<String> = emptySet()
+        excludeIds: Set<String> = emptySet(),
+        excludeTitleKeys: Set<String> = emptySet()
     ): Result<List<TrackEntity>> {
-        val result = api.fetchSuggestedNewMusic(seed, vibeFilter, excludeIds)
+        val result = api.fetchSuggestedNewMusic(seed, vibeFilter, excludeIds, excludeTitleKeys)
         result.getOrNull()?.let { fetched ->
             if (fetched.isNotEmpty()) {
                 dao.insertTracksIgnore(fetched)

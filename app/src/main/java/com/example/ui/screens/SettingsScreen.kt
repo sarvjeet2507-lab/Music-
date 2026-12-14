@@ -1,11 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,7 +16,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -31,10 +24,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -58,7 +49,6 @@ import kotlin.math.abs
 fun SettingsScreen(
     uiState: MusicUiState,
     bottomInsetPadding: Dp,
-    onRefreshCatalog: () -> Unit,
     onSelectThemeMode: (AppThemeMode) -> Unit,
     onToggleDynamicBlur: (Boolean) -> Unit,
     onSelectSoundQuality: (SoundQualityProfile) -> Unit,
@@ -81,19 +71,6 @@ fun SettingsScreen(
     val settings = uiState.settings
     val playback = uiState.playback
     val totalOfflineMs = uiState.offlineTracks.sumOf { it.durationMs }
-    val refreshRotation = if (uiState.isLoadingCatalog) {
-        val spinTransition = rememberInfiniteTransition(label = "settingsRefreshSpin")
-        val angle by spinTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 850, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "settingsRefreshDeg"
-        )
-        angle
-    } else 0f
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -119,7 +96,7 @@ fun SettingsScreen(
                         color = colors.textPrimary
                     )
                     Text(
-                        text = "Refresh, theme, battery saver, add audio & ultra-smooth DSP",
+                        text = "Theme, battery saver, add audio & ultra-smooth DSP",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary
                     )
@@ -133,7 +110,7 @@ fun SettingsScreen(
             }
         }
 
-        // Quick Controls Card (Refresh, Theme, Charging/Eco Battery, Plus/Add Audio moved from Home)
+        // Quick Controls Card (Theme, Charging/Eco Battery, Plus/Add Audio)
         item(key = "settings_quick_controls_card") {
             GlassPanel(
                 shape = RoundedCornerShape(26.dp),
@@ -155,42 +132,7 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // 1. Refresh Music
-                        GlassPanel(
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("settings_refresh_music_button"),
-                            shape = RoundedCornerShape(18.dp),
-                            tintColor = colors.accentPrimary.copy(alpha = 0.16f),
-                            accentBorder = colors.accentPrimary.copy(alpha = 0.55f),
-                            onClick = onRefreshCatalog
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 12.dp, horizontal = 6.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Refresh,
-                                    contentDescription = "Refresh fresh music",
-                                    tint = colors.accentPrimary,
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .rotate(if (uiState.isLoadingCatalog) refreshRotation else 0f)
-                                )
-                                Text(
-                                    text = if (uiState.isLoadingCatalog) "Loading" else "Refresh",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.accentPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        // 2. Theme Cycle
+                        // 1. Theme Cycle
                         GlassPanel(
                             modifier = Modifier
                                 .weight(1f)

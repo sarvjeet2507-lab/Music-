@@ -11,11 +11,13 @@ import java.net.URLEncoder
 enum class SingerGroup(val label: String) {
     ALL("All Singers"),
     BOLLYWOOD("Hindi & Bollywood"),
-    OLD_CLASSICS("Old Classics"),
+    OLD_CLASSICS("50s–90s Gold"),
     PUNJABI("Punjabi"),
     HARYANVI("Haryanvi"),
     BHOJPURI("Bhojpuri"),
     SOUTH("South & BGM"),
+    BHAKTI_SUFI("Bhakti & Sufi"),
+    REGIONAL("Regional"),
     LOFI("Lo-Fi"),
     HIP_HOP("Hip-Hop"),
     GLOBAL("Global")
@@ -126,13 +128,33 @@ object SingersCatalog {
         MusicArtist("singer_nirahua", "Dinesh Lal Yadav Nirahua", "Old & Classic Bhojpuri", SingerGroup.BHOJPURI, localArtworkKey = "aurora"),
         MusicArtist("singer_kalpana", "Kalpana Patowary", "Old Bhojpuri Classic", SingerGroup.BHOJPURI, localArtworkKey = "horizon"),
 
-        // Global & Phonk / Lo-Fi Icons
-        MusicArtist("singer_weeknd", "The Weeknd", "Global Pop • R&B", SingerGroup.GLOBAL, localArtworkKey = "velvet"),
-        MusicArtist("singer_taylor", "Taylor Swift", "Global Pop", SingerGroup.GLOBAL, localArtworkKey = "aurora"),
+        // Bhakti, Sufi & Ghazal Legends (Start Era to 2026)
+        MusicArtist("singer_nusrat", "Nusrat Fateh Ali Khan", "Sufi • Qawwali Legend", SingerGroup.BHAKTI_SUFI, localArtworkKey = "horizon"),
+        MusicArtist("singer_rahat", "Rahat Fateh Ali Khan", "Sufi • Romantic Soul", SingerGroup.BHAKTI_SUFI, localArtworkKey = "solstice"),
+        MusicArtist("singer_kailash", "Kailash Kher", "Sufi • Devotional", SingerGroup.BHAKTI_SUFI, localArtworkKey = "aurora"),
+        MusicArtist("singer_hansraj", "Hansraj Raghuwanshi", "Shiv Bhakti • 2026", SingerGroup.BHAKTI_SUFI, localArtworkKey = "aurora"),
+        MusicArtist("singer_pankaj", "Pankaj Udhas", "Ghazal • Evergreen", SingerGroup.OLD_CLASSICS, localArtworkKey = "horizon"),
+        MusicArtist("singer_mehdi", "Mehdi Hassan", "Classic Ghazal Maestro", SingerGroup.OLD_CLASSICS, localArtworkKey = "horizon"),
+        MusicArtist("singer_hemant", "Hemant Kumar", "50s–60s Golden Era", SingerGroup.OLD_CLASSICS, localArtworkKey = "solstice"),
+        MusicArtist("singer_anup_jalota", "Anup Jalota", "Bhakti • Bhajan Samrat", SingerGroup.BHAKTI_SUFI, localArtworkKey = "aurora"),
+
+        // Regional India Stars (Marathi, Gujarati, Rajasthani, Bengali)
+        MusicArtist("singer_ajay_atul", "Ajay-Atul", "Marathi • Bollywood", SingerGroup.REGIONAL, localArtworkKey = "solstice"),
+        MusicArtist("singer_aditya_gadhvi", "Aditya Gadhvi", "Gujarati • Khalasi 2026", SingerGroup.REGIONAL, localArtworkKey = "aurora"),
+        MusicArtist("singer_falguni", "Falguni Pathak", "Gujarati • Garba Queen", SingerGroup.REGIONAL, localArtworkKey = "solstice"),
+        MusicArtist("singer_mame_khan", "Mame Khan", "Rajasthani Folk • Sufi", SingerGroup.REGIONAL, localArtworkKey = "velvet"),
+
+        // Global & Phonk / Lo-Fi Icons (1980s Legends to 2026)
+        MusicArtist("singer_weeknd", "The Weeknd", "Global Pop • 2026", SingerGroup.GLOBAL, localArtworkKey = "velvet"),
+        MusicArtist("singer_taylor", "Taylor Swift", "Global Pop • 2026", SingerGroup.GLOBAL, localArtworkKey = "aurora"),
+        MusicArtist("singer_michael_jackson", "Michael Jackson", "80s–90s Pop Legend", SingerGroup.GLOBAL, localArtworkKey = "solstice"),
+        MusicArtist("singer_coldplay", "Coldplay", "Global Rock • Anthems", SingerGroup.GLOBAL, localArtworkKey = "aurora"),
+        MusicArtist("singer_bruno_mars", "Bruno Mars", "Global Pop • Soul 2026", SingerGroup.GLOBAL, localArtworkKey = "solstice"),
+        MusicArtist("singer_dua_lipa", "Dua Lipa", "Global Dance Pop", SingerGroup.GLOBAL, localArtworkKey = "velvet"),
         MusicArtist("singer_eminem", "Eminem", "Hip-Hop Legend", SingerGroup.HIP_HOP, localArtworkKey = "velvet"),
         MusicArtist("singer_drake", "Drake", "Global Hip-Hop", SingerGroup.GLOBAL, localArtworkKey = "horizon"),
         MusicArtist("singer_alan", "Alan Walker", "EDM • Chill", SingerGroup.GLOBAL, localArtworkKey = "aurora"),
-        MusicArtist("singer_billie", "Billie Eilish", "Alt Pop • Lo-Fi", SingerGroup.LOFI, localArtworkKey = "horizon"),
+        MusicArtist("singer_billie", "Billie Eilish", "Alt Pop • Lo-Fi 2026", SingerGroup.LOFI, localArtworkKey = "horizon"),
         MusicArtist("singer_ed", "Ed Sheeran", "Acoustic Pop", SingerGroup.GLOBAL, localArtworkKey = "solstice"),
         MusicArtist("singer_kordhell", "Kordhell", "Phonk Drift", SingerGroup.GLOBAL, localArtworkKey = "velvet")
     )

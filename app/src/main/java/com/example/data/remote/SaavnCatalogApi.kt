@@ -25,13 +25,15 @@ object SaavnCatalogApi {
         query: String,
         genreLabel: String = "Music",
         fallbackArtKey: String = "solstice",
-        limit: Int = 25
+        limit: Int = 35,
+        page: Int = 1
     ): List<TrackEntity> {
         val cleanQuery = query.trim()
         if (cleanQuery.isEmpty()) return emptyList()
         val encoded = URLEncoder.encode(cleanQuery, "UTF-8")
+        val safePage = page.coerceAtLeast(1)
         val endpoint =
-            "$WEB_API_BASE?__call=search.getResults&p=1&q=$encoded&_format=json&_marker=0&ctx=web6dot0&n=${limit.coerceIn(1, 35)}"
+            "$WEB_API_BASE?__call=search.getResults&p=$safePage&q=$encoded&_format=json&_marker=0&ctx=web6dot0&n=${limit.coerceIn(1, 40)}"
         val body = httpGet(endpoint) ?: return emptyList()
         return runCatching {
             val root = JSONObject(body)
@@ -44,13 +46,15 @@ object SaavnCatalogApi {
         query: String,
         genreLabel: String = "Album",
         fallbackArtKey: String = "aurora",
-        limit: Int = 10
+        limit: Int = 12,
+        page: Int = 1
     ): List<MusicAlbum> {
         val cleanQuery = query.trim()
         if (cleanQuery.isEmpty()) return emptyList()
         val encoded = URLEncoder.encode(cleanQuery, "UTF-8")
+        val safePage = page.coerceAtLeast(1)
         val endpoint =
-            "$WEB_API_BASE?__call=search.getAlbumResults&p=1&q=$encoded&_format=json&_marker=0&ctx=web6dot0&n=${limit.coerceIn(1, 15)}"
+            "$WEB_API_BASE?__call=search.getAlbumResults&p=$safePage&q=$encoded&_format=json&_marker=0&ctx=web6dot0&n=${limit.coerceIn(1, 20)}"
         val body = httpGet(endpoint) ?: return emptyList()
         return runCatching {
             val results = JSONObject(body).optJSONArray("results") ?: return@runCatching emptyList()

@@ -24,6 +24,7 @@ import com.example.data.remote.SingerGroup
 import com.example.data.remote.SingersCatalog
 import com.example.data.remote.SongEra
 import com.example.data.remote.SpotifySessionState
+import com.example.data.remote.TrackDeduplicator
 import com.example.player.AuraPlayerController
 import com.example.player.PlaybackState
 import com.example.player.RepeatModeState
@@ -56,6 +57,9 @@ data class MusicUiState(
     val selectedSingerGroup: SingerGroup = SingerGroup.ALL,
     val searchQuery: String = "",
     val isLoadingCatalog: Boolean = false,
+    val isRefreshingHome: Boolean = false,
+    val isLoadingMoreCatalog: Boolean = false,
+    val hasMoreCatalogSongs: Boolean = true,
     val isSearchingOnline: Boolean = false,
     val isLoadingAlbumTracks: Boolean = false,
     val isLoadingArtist: Boolean = false,
@@ -110,7 +114,7 @@ data class MusicUiState(
                 catalogTracks.isNotEmpty() -> catalogTracks
                 else -> allLibraryTracks
             }
-            return source.map { libraryById[it.id] ?: it }
+            return TrackDeduplicator.deduplicate(source.map { libraryById[it.id] ?: it })
         }
 
     val displayedSearchTracks: List<TrackEntity>
@@ -127,9 +131,9 @@ data class MusicUiState(
             val merged = if (settings.offlineOnlyMode) {
                 localMatches.filter { it.isOfflineAvailable }
             } else {
-                (searchResults + localMatches).distinctBy { it.id }
+                searchResults + localMatches
             }
-            return merged.map { libraryById[it.id] ?: it }
+            return TrackDeduplicator.deduplicate(merged.map { libraryById[it.id] ?: it })
         }
 
     val displayedSuggestedTracks: List<TrackEntity>
@@ -202,6 +206,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedSingerGroup = MutableStateFlow(SingerGroup.ALL)
     private val _searchQuery = MutableStateFlow("")
     private val _isLoadingCatalog = MutableStateFlow(false)
+    private val _isRefreshingHome = MutableStateFlow(false)
+    private val _isLoadingMoreCatalog = MutableStateFlow(false)
+    private val _hasMoreCatalogSongs = MutableStateFlow(true)
     private val _isSearchingOnline = MutableStateFlow(false)
     private val _isLoadingAlbumTracks = MutableStateFlow(false)
     private val _isLoadingArtist = MutableStateFlow(false)
@@ -228,6 +235,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
 
     private var suggestionSeed = 0
+    private var currentCatalogPage = 1
+    private val seenSuggestedIds = mutableSetOf<String>()
+    private val seenSuggestedTitles = mutableSetOf<String>()
     private val categoryRefreshSeeds = mutableMapOf<MusicCategory, Int>()
     private var searchJob: Job? = null
     private var artistJob: Job? = null
@@ -276,12 +286,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val suggestedTracks: List<TrackEntity>,
         val isLoadingSuggestions: Boolean,
         val selectedSuggestionVibe: String,
-        val selectedEra: SongEra
+        val selectedEra: SongEra,
+        val isLoadingMoreCatalog: Boolean
     )
 
     private data class HistoryBundle(
         val recentlyPlayedTracks: List<TrackEntity>,
-        val searchHistory: List<SearchHistoryEntity>
+        val searchHistory: List<SearchHistoryEntity>,
+        val isRefreshingHome: Boolean,
+        val hasMoreCatalogSongs: Boolean
     )
 
     private data class LibraryBundle(
@@ -326,9 +339,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _suggestedTracks,
         _isLoadingSuggestions,
         _selectedSuggestionVibe,
-        _selectedEra
-    ) { suggested, loadingSugg, vibe, era ->
-        DiscoveryExtrasBundle(suggested, loadingSugg, vibe, era)
+        _selectedEra,
+        _isLoadingMoreCatalog
+    ) { suggested, loadingSugg, vibe, era, loadingMore ->
+        DiscoveryExtrasBundle(suggested, loadingSugg, vibe, era, loadingMore)
     }
 
     private val libraryFlow = combine(
@@ -343,9 +357,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private val historyFlow = combine(
         repository.recentlyPlayedTracks,
-        repository.searchHistory
-    ) { recent, history ->
-        HistoryBundle(recent, history)
+        repository.searchHistory,
+        _isRefreshingHome,
+        _hasMoreCatalogSongs
+    ) { recent, history, refreshingHome, hasMore ->
+        HistoryBundle(recent, history, refreshingHome, hasMore)
     }
 
     private val artistFlow = combine(
@@ -400,6 +416,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             selectedSingerGroup = artist.singerGroup,
             searchQuery = nav.query,
             isLoadingCatalog = remote.isLoadingCatalog,
+            isRefreshingHome = history.isRefreshingHome,
+            isLoadingMoreCatalog = extras.isLoadingMoreCatalog,
+            hasMoreCatalogSongs = history.hasMoreCatalogSongs,
             isSearchingOnline = remote.isSearchingOnline,
             isLoadingAlbumTracks = albums.isLoadingAlbumTracks,
             isLoadingArtist = artist.isLoadingArtist,
@@ -680,7 +699,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         vibe: String = _selectedSuggestionVibe.value,
         showToast: Boolean = true
     ) {
+        val vibeChanged = _selectedSuggestionVibe.value != vibe
         _selectedSuggestionVibe.value = vibe
+        if (vibeChanged) {
+            seenSuggestedIds.clear()
+            seenSuggestedTitles.clear()
+        }
         if (uiState.value.settings.offlineOnlyMode || !_isOnline.value) {
             val shuffledOffline = uiState.value.offlineTracks.shuffled()
             _suggestedTracks.value = shuffledOffline
@@ -691,16 +715,30 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             _isLoadingSuggestions.value = true
-            val exclude = _suggestedTracks.value.map { it.id }.toSet()
+            val homeIds = _catalogTracks.value.map { it.id }.toSet()
+            val homeTitles = TrackDeduplicator.titleKeysOf(_catalogTracks.value)
+            val excludeIds = seenSuggestedIds + homeIds
+            val excludeTitles = seenSuggestedTitles + homeTitles
             suggestionSeed++
             repository.fetchSuggestedNewMusic(
                 seed = suggestionSeed,
                 vibeFilter = vibe,
-                excludeIds = exclude
+                excludeIds = excludeIds,
+                excludeTitleKeys = excludeTitles
             ).onSuccess { tracks ->
-                _suggestedTracks.value = tracks
-                if (showToast && tracks.isNotEmpty()) {
-                    _snackbarMessages.tryEmit("Fresh $vibe picks ready (${tracks.size} songs)")
+                val freshUnique = TrackDeduplicator.deduplicate(tracks, excludeIds, excludeTitles)
+                if (freshUnique.isNotEmpty()) {
+                    seenSuggestedIds.addAll(freshUnique.map { it.id })
+                    seenSuggestedTitles.addAll(TrackDeduplicator.titleKeysOf(freshUnique))
+                    _suggestedTracks.value = freshUnique
+                    if (showToast) {
+                        _snackbarMessages.tryEmit("Fresh $vibe picks ready (${freshUnique.size} unique songs)")
+                    }
+                } else if (tracks.isNotEmpty()) {
+                    _suggestedTracks.value = TrackDeduplicator.deduplicate(tracks)
+                    if (showToast) {
+                        _snackbarMessages.tryEmit("Fresh $vibe picks ready (${_suggestedTracks.value.size} songs)")
+                    }
                 }
             }.onFailure {
                 if (showToast) {
@@ -725,11 +763,78 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshCurrentCategory() {
+        if (_isRefreshingHome.value) return
+        val trendingCategory = MusicCategory.LATEST_HITS
+        _selectedCategory.value = trendingCategory
+        _selectedEra.value = SongEra.NEW
+        val nextSeed = (categoryRefreshSeeds[trendingCategory] ?: 0) + 1
+        categoryRefreshSeeds[trendingCategory] = nextSeed
+        _hasMoreCatalogSongs.value = true
+        loadCategory(
+            category = trendingCategory,
+            isManualRefresh = true,
+            refreshSeed = nextSeed,
+            era = SongEra.NEW
+        )
+        _selectedSuggestionVibe.value = "2026 New"
+        suggestNewMusic(vibe = "2026 New", showToast = false)
+    }
+
+    /**
+     * Automatically fetches the next page & query batch when scrolling up toward the end
+     * of the Home song list and appends ONLY brand-new, non-repeating unique songs.
+     */
+    fun loadMoreCategoryTracks(silent: Boolean = true) {
+        if (_isLoadingMoreCatalog.value || _isLoadingCatalog.value || !_hasMoreCatalogSongs.value) return
+        if (uiState.value.settings.offlineOnlyMode || !_isOnline.value) {
+            if (!silent) {
+                _snackbarMessages.tryEmit("Connect to the internet to load more songs")
+            }
+            return
+        }
         val category = _selectedCategory.value
-        val nextSeed = (categoryRefreshSeeds[category] ?: 0) + 1
-        categoryRefreshSeeds[category] = nextSeed
-        loadCategory(category, isManualRefresh = true, refreshSeed = nextSeed, era = _selectedEra.value)
-        suggestNewMusic(vibe = _selectedSuggestionVibe.value, showToast = false)
+        if (category == MusicCategory.FULL_MIXES) return
+        val eraSnapshot = _selectedEra.value
+
+        viewModelScope.launch {
+            _isLoadingMoreCatalog.value = true
+            val currentList = _catalogTracks.value
+            val existingIds = currentList.map { it.id }.toSet()
+            val existingTitles = TrackDeduplicator.titleKeysOf(currentList)
+            val nextPage = currentCatalogPage + 1
+            val effectiveEra = if (category == MusicCategory.OLD_HINDI) SongEra.OLD else eraSnapshot
+            val seed = categoryRefreshSeeds[category] ?: 0
+
+            repository.fetchLatestCategory(
+                category = category,
+                refreshSeed = seed,
+                excludeIds = existingIds,
+                excludeTitleKeys = existingTitles,
+                era = effectiveEra,
+                page = nextPage,
+                strictExclude = true
+            ).onSuccess { fetched ->
+                // Guard against stale response if user switched category or era mid-fetch
+                if (_selectedCategory.value == category && _selectedEra.value == eraSnapshot) {
+                    val brandNew = TrackDeduplicator.deduplicate(fetched, existingIds, existingTitles)
+                    currentCatalogPage = nextPage
+                    if (brandNew.isNotEmpty()) {
+                        val combined = currentList + brandNew
+                        _catalogTracks.value = combined
+                        if (!silent) {
+                            _snackbarMessages.tryEmit("Added ${brandNew.size} more unique songs (${combined.size} total)")
+                        }
+                    } else {
+                        _hasMoreCatalogSongs.value = false
+                    }
+                }
+            }.onFailure {
+                if (!silent) {
+                    _snackbarMessages.tryEmit("Could not load more songs right now")
+                }
+            }
+            _isLoadingMoreCatalog.value = false
+        }
     }
 
     private fun loadCategory(
@@ -740,8 +845,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         viewModelScope.launch {
             _isLoadingCatalog.value = true
+            if (isManualRefresh) {
+                _isRefreshingHome.value = true
+            }
+            currentCatalogPage = 1
+            _hasMoreCatalogSongs.value = category != MusicCategory.FULL_MIXES
             val excludeIds = if (isManualRefresh) {
                 _catalogTracks.value.map { it.id }.toSet()
+            } else {
+                emptySet()
+            }
+            val excludeTitles = if (isManualRefresh) {
+                TrackDeduplicator.titleKeysOf(_catalogTracks.value)
             } else {
                 emptySet()
             }
@@ -751,7 +866,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     category = category,
                     refreshSeed = refreshSeed,
                     excludeIds = excludeIds,
-                    era = effectiveEra
+                    excludeTitleKeys = excludeTitles,
+                    era = effectiveEra,
+                    page = 1,
+                    strictExclude = false
                 )
             }
             val earlyAlbumsDeferred = async {
@@ -760,10 +878,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
             var loadedTracks = emptyList<TrackEntity>()
             tracksDeferred.await().onSuccess { tracks ->
-                loadedTracks = tracks
-                _catalogTracks.value = tracks
+                val uniqueTracks = TrackDeduplicator.deduplicate(tracks)
+                loadedTracks = uniqueTracks
+                _catalogTracks.value = uniqueTracks
                 if (isManualRefresh) {
-                    _snackbarMessages.tryEmit("Fresh ${category.label} music loaded (${tracks.size} songs)")
+                    _snackbarMessages.tryEmit("Home refreshed • ${uniqueTracks.size} fresh ${category.label} songs")
                 }
             }.onFailure {
                 if (!_isOnline.value) {
@@ -773,6 +892,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             _isLoadingCatalog.value = false
+            if (isManualRefresh) {
+                _isRefreshingHome.value = false
+            }
 
             val earlyAlbums = earlyAlbumsDeferred.await().getOrDefault(emptyList())
             if (earlyAlbums.isNotEmpty()) {

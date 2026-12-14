@@ -24,17 +24,24 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -71,10 +78,14 @@ import com.example.ui.theme.AuraIcons
 import com.example.ui.viewmodel.MusicUiState
 
 private val SUGGESTION_VIBES = listOf(
-    "All Mix", "New Hindi", "Old Hindi", "Bhojpuri", "Punjabi", "Haryanvi",
-    "Bollywood", "South", "Superhit BGM", "Lo-Fi", "Phonk", "Hip-Hop"
+    "All Mix", "2026 New", "50s–90s Gold", "2000s Hits",
+    "Romantic", "Sad & Soul", "Party DJ", "Bhakti & Sufi",
+    "New Hindi", "Old Hindi", "Bhojpuri", "Punjabi", "Haryanvi",
+    "Bollywood", "South", "Superhit BGM", "English Global",
+    "Regional", "Gym Boost", "Lo-Fi", "Phonk", "Hip-Hop"
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DiscoverScreen(
     uiState: MusicUiState,
@@ -93,6 +104,8 @@ fun DiscoverScreen(
     onToggleFavorite: (TrackEntity) -> Unit,
     onAddToPlaylistClick: (TrackEntity) -> Unit,
     onClearPlayHistory: () -> Unit,
+    onRefreshHome: () -> Unit,
+    onLoadMoreSongs: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = AuraGlassTheme.colors
@@ -101,8 +114,62 @@ fun DiscoverScreen(
     val suggested = uiState.displayedSuggestedTracks
     val recentPlayed = uiState.recentlyPlayedTracks
 
+    val listState = rememberLazyListState()
+    val pullRefreshState = rememberPullToRefreshState()
+
+    // Automatically load more unique non-repeating songs when user scrolls up toward the bottom
+    val shouldAutoLoadMore by remember(
+        tracks.size,
+        uiState.isLoadingCatalog,
+        uiState.isLoadingMoreCatalog,
+        uiState.hasMoreCatalogSongs,
+        uiState.settings.offlineOnlyMode,
+        uiState.selectedCategory
+    ) {
+        derivedStateOf {
+            if (uiState.settings.offlineOnlyMode ||
+                uiState.selectedCategory == MusicCategory.FULL_MIXES ||
+                uiState.isLoadingCatalog ||
+                uiState.isLoadingMoreCatalog ||
+                !uiState.hasMoreCatalogSongs ||
+                tracks.isEmpty()
+            ) {
+                false
+            } else {
+                val layoutInfo = listState.layoutInfo
+                val totalItems = layoutInfo.totalItemsCount
+                val lastVisibleIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                totalItems > 0 && lastVisibleIndex >= totalItems - 5
+            }
+        }
+    }
+
+    LaunchedEffect(shouldAutoLoadMore, tracks.size) {
+        if (shouldAutoLoadMore) {
+            onLoadMoreSongs()
+        }
+    }
+
+    PullToRefreshBox(
+        isRefreshing = uiState.isRefreshingHome,
+        onRefresh = onRefreshHome,
+        state = pullRefreshState,
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("home_pull_to_refresh"),
+        indicator = {
+            PullToRefreshDefaults.Indicator(
+                state = pullRefreshState,
+                isRefreshing = uiState.isRefreshingHome,
+                containerColor = colors.elevated,
+                color = colors.accentPrimary,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+        }
+    ) {
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
@@ -183,7 +250,7 @@ fun DiscoverScreen(
                             text = if (uiState.settings.offlineOnlyMode) {
                                 "Offline Vault • Zero data"
                             } else {
-                                "Crystal Liquid Audio • Full Songs"
+                                "All Songs 1950s–Dec 2026 • No Repeats"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary,
@@ -240,7 +307,7 @@ fun DiscoverScreen(
                         )
                     }
                     Text(
-                        text = "Search Old/New Hindi, Bhojpuri, Punjabi, Haryanvi…",
+                        text = "Search any song 1950s–Dec 2026, singer, Bhakti, DJ…",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textMuted,
                         maxLines = 1,
@@ -305,11 +372,10 @@ fun DiscoverScreen(
             }
         }
 
-        // 4. Unified Sliding Liquid Glass Segmented Era Switcher (All / New / Old)
+        // 4. Unified Sliding Liquid Glass Segmented Era Switcher (1950s–Dec 2026)
         if (uiState.selectedCategory.supportsEraFilter && !uiState.settings.offlineOnlyMode) {
             item(key = "song_era_filter") {
                 LiquidSegmentedEraBar(
-                    selectedCategoryLabel = uiState.selectedCategory.label,
                     selectedEra = uiState.selectedEra,
                     onSelectEra = onSelectEra
                 )
@@ -582,7 +648,7 @@ fun DiscoverScreen(
                         LiquidActionPill(
                             text = "Fresh Mix",
                             isLoading = uiState.isLoadingSuggestions,
-                            icon = Icons.Filled.Refresh,
+                            icon = AuraIcons.Sparkles,
                             onClick = { onSuggestNewMusic(uiState.selectedSuggestionVibe) },
                             modifier = Modifier.testTag("suggest_new_music_button")
                         )
@@ -614,7 +680,7 @@ fun DiscoverScreen(
 
                     if (suggested.isNotEmpty()) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                            itemsIndexed(suggested.take(10), key = { _, t -> "sugg_${t.id}" }) { index, track ->
+                            itemsIndexed(suggested.take(20), key = { _, t -> "sugg_${t.id}" }) { index, track ->
                                 val isActive = uiState.playback.currentTrack?.id == track.id
                                 SuggestedTrackGlassCard(
                                     track = track,
@@ -636,8 +702,10 @@ fun DiscoverScreen(
         // 10. Full Songs Tracklist Header
         item(key = "section_header") {
             val eraPrefix = when {
-                uiState.selectedCategory.supportsEraFilter && uiState.selectedEra == SongEra.NEW -> "New "
-                uiState.selectedCategory.supportsEraFilter && uiState.selectedEra == SongEra.OLD -> "Old "
+                !uiState.selectedCategory.supportsEraFilter -> ""
+                uiState.selectedEra == SongEra.NEW -> "2026 "
+                uiState.selectedEra == SongEra.RETRO_2000S -> "2000s "
+                uiState.selectedEra == SongEra.OLD -> "50s–90s "
                 else -> ""
             }
             Row(
@@ -730,7 +798,7 @@ fun DiscoverScreen(
                             color = colors.textPrimary
                         )
                         Text(
-                            text = "Open Settings to refresh music or import audio, or switch category above.",
+                            text = "Pull down to refresh music, switch category above, or import audio in Settings.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.textSecondary
                         )
@@ -755,17 +823,69 @@ fun DiscoverScreen(
                     activeDurationMs = uiState.playback.durationMs
                 )
             }
+
+            if (!uiState.settings.offlineOnlyMode && uiState.selectedCategory != MusicCategory.FULL_MIXES && tracks.isNotEmpty()) {
+                item(key = "auto_load_more_footer") {
+                    GlassPanel(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("auto_load_songs_footer"),
+                        shape = RoundedCornerShape(22.dp),
+                        tintColor = if (uiState.isLoadingMoreCatalog) {
+                            colors.accentPrimary.copy(alpha = if (colors.isDark) 0.16f else 0.11f)
+                        } else {
+                            colors.glassSubtle
+                        },
+                        borderWidth = 1.dp,
+                        accentBorder = if (uiState.isLoadingMoreCatalog) colors.accentPrimary.copy(alpha = 0.55f) else null
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 13.dp, horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (uiState.isLoadingMoreCatalog) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = colors.accentPrimary,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = "Auto-loading more unique songs…",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.accentPrimary
+                                )
+                            } else if (!uiState.hasMoreCatalogSongs) {
+                                Text(
+                                    text = "All unique songs loaded • Pull down to refresh",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.textSecondary
+                                )
+                            } else {
+                                Text(
+                                    text = "Scroll up to auto-load more unique songs",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.textSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
+    }
     }
 }
 
 /**
- * Unified Liquid Water Glass Segmented Bar for All / New / Old Era switching
+ * Unified Liquid Water Glass Segmented Bar for 1950s–Dec 2026 Era switching
  * with a GPU-composited sliding droplet indicator.
  */
 @Composable
 private fun LiquidSegmentedEraBar(
-    selectedCategoryLabel: String,
     selectedEra: SongEra,
     onSelectEra: (SongEra) -> Unit
 ) {
@@ -844,11 +964,6 @@ private fun LiquidSegmentedEraBar(
             ) {
                 eras.forEach { era ->
                     val selected = era == selectedEra
-                    val chipLabel = when (era) {
-                        SongEra.ALL -> "All $selectedCategoryLabel"
-                        SongEra.NEW -> "New $selectedCategoryLabel"
-                        SongEra.OLD -> "Old $selectedCategoryLabel"
-                    }
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -859,12 +974,12 @@ private fun LiquidSegmentedEraBar(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = chipLabel,
+                            text = era.shortLabel,
                             style = MaterialTheme.typography.labelMedium,
                             color = if (selected) colors.accentEmerald else colors.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 6.dp)
+                            modifier = Modifier.padding(horizontal = 4.dp)
                         )
                     }
                 }
