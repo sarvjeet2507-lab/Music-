@@ -53,6 +53,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -133,14 +134,15 @@ fun DynamicAuraBackground(
         label = "bgBase"
     )
 
-    val shouldAnimateLiquid = dynamicBlurEnabled && !ecoMode && !isSystemPowerSaver && isResumed && isPlaying
+    val shouldAnimateLiquid = dynamicBlurEnabled && !ecoMode && !isSystemPowerSaver && isResumed
+    val driftDurationMs = if (isPlaying) 16_000 else 28_000
     val infiniteTransition = rememberInfiniteTransition(label = "liquidWaterDrift")
     val phase by if (shouldAnimateLiquid) {
         infiniteTransition.animateFloat(
             initialValue = 0f,
             targetValue = (2f * Math.PI).toFloat(),
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 18_000, easing = LinearEasing),
+                animation = tween(durationMillis = driftDurationMs, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
             label = "liquidPhase"
@@ -150,6 +152,7 @@ fun DynamicAuraBackground(
     }
 
     val wavePath = remember { Path() }
+    val secondaryWavePath = remember { Path() }
 
     Box(modifier = modifier.fillMaxSize().background(bgBase)) {
         if (dynamicBlurEnabled && !isSystemPowerSaver && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -159,58 +162,73 @@ fun DynamicAuraBackground(
                 contentDescription = null,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(radius = 72.dp)
-                    .alpha(if (colors.isDark) 0.34f else 0.08f)
+                    .blur(radius = 76.dp)
+                    .alpha(if (colors.isDark) 0.34f else 0.11f)
             )
         }
 
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val dx1 = cos(phase) * w * 0.16f
-            val dy1 = sin(phase) * h * 0.08f
-            val dx2 = sin(phase * 0.85f) * w * 0.18f
-            val dy2 = cos(phase * 0.85f) * h * 0.09f
+            val dx1 = cos(phase) * w * 0.14f
+            val dy1 = sin(phase) * h * 0.06f
+            val dx2 = sin(phase * 0.85f) * w * 0.16f
+            val dy2 = cos(phase * 0.85f) * h * 0.07f
+            val dx3 = cos(phase * 0.65f + 1.4f) * w * 0.12f
 
-            // 1. Primary liquid caustic pool
+            // 1. Primary liquid caustic pool (top-left aurora water prism)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        primaryGlow.copy(alpha = if (colors.isDark) 0.44f else 0.22f),
-                        primaryGlow.copy(alpha = if (colors.isDark) 0.10f else 0.04f),
+                        primaryGlow.copy(alpha = if (colors.isDark) 0.46f else 0.34f),
+                        primaryGlow.copy(alpha = if (colors.isDark) 0.12f else 0.10f),
                         Color.Transparent
                     ),
-                    center = Offset(w * 0.18f + dx1, h * 0.15f + dy1),
-                    radius = w * 0.90f
+                    center = Offset(w * 0.16f + dx1, h * 0.12f + dy1),
+                    radius = w * 0.92f
                 ),
-                radius = w * 0.90f,
-                center = Offset(w * 0.18f + dx1, h * 0.15f + dy1)
+                radius = w * 0.92f,
+                center = Offset(w * 0.16f + dx1, h * 0.12f + dy1)
             )
 
-            // 2. Secondary liquid prism bloom
+            // 2. Secondary liquid prism bloom (mid-right hydro glow)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        secondaryGlow.copy(alpha = if (colors.isDark) 0.34f else 0.18f),
-                        secondaryGlow.copy(alpha = if (colors.isDark) 0.07f else 0.03f),
+                        secondaryGlow.copy(alpha = if (colors.isDark) 0.36f else 0.28f),
+                        secondaryGlow.copy(alpha = if (colors.isDark) 0.08f else 0.07f),
                         Color.Transparent
                     ),
-                    center = Offset(w * 0.85f + dx2, h * 0.48f + dy2),
-                    radius = w * 0.82f
+                    center = Offset(w * 0.88f + dx2, h * 0.42f + dy2),
+                    radius = w * 0.84f
                 ),
-                radius = w * 0.82f,
-                center = Offset(w * 0.85f + dx2, h * 0.48f + dy2)
+                radius = w * 0.84f,
+                center = Offset(w * 0.88f + dx2, h * 0.42f + dy2)
             )
 
-            // 3. Soft translucent water caustic wave band
+            // 3. Deep ambient refraction pool (bottom-left lift behind dock)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        primaryGlow.copy(alpha = if (colors.isDark) 0.24f else 0.22f),
+                        Color.Transparent
+                    ),
+                    center = Offset(w * 0.24f + dx3, h * 0.86f - dy1 * 0.5f),
+                    radius = w * 0.72f
+                ),
+                radius = w * 0.72f,
+                center = Offset(w * 0.24f + dx3, h * 0.86f - dy1 * 0.5f)
+            )
+
+            // 4. Dual layered translucent water caustic wave ribbons
             if (dynamicBlurEnabled) {
                 wavePath.reset()
-                val baseY = h * 0.34f + sin(phase) * h * 0.025f
+                val baseY = h * 0.28f + sin(phase) * h * 0.022f
                 wavePath.moveTo(0f, baseY)
                 wavePath.cubicTo(
-                    w * 0.33f, baseY - h * 0.055f * cos(phase),
-                    w * 0.66f, baseY + h * 0.055f * sin(phase),
-                    w, baseY - h * 0.02f
+                    w * 0.32f, baseY - h * 0.055f * cos(phase),
+                    w * 0.68f, baseY + h * 0.055f * sin(phase),
+                    w, baseY - h * 0.018f
                 )
                 wavePath.lineTo(w, h)
                 wavePath.lineTo(0f, h)
@@ -220,30 +238,54 @@ fun DynamicAuraBackground(
                     path = wavePath,
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            primaryGlow.copy(alpha = if (colors.isDark) 0.09f else 0.08f),
-                            tertiaryGlow.copy(alpha = if (colors.isDark) 0.36f else 0.16f),
+                            primaryGlow.copy(alpha = if (colors.isDark) 0.12f else 0.14f),
+                            tertiaryGlow.copy(alpha = if (colors.isDark) 0.34f else 0.20f),
                             Color.Transparent
                         ),
                         startY = baseY - h * 0.06f,
                         endY = h
                     )
                 )
+
+                secondaryWavePath.reset()
+                val baseY2 = h * 0.56f + cos(phase * 0.85f) * h * 0.024f
+                secondaryWavePath.moveTo(0f, baseY2)
+                secondaryWavePath.cubicTo(
+                    w * 0.28f, baseY2 + h * 0.05f * sin(phase * 0.9f),
+                    w * 0.72f, baseY2 - h * 0.05f * cos(phase * 0.9f),
+                    w, baseY2 + h * 0.015f
+                )
+                secondaryWavePath.lineTo(w, h)
+                secondaryWavePath.lineTo(0f, h)
+                secondaryWavePath.close()
+
+                drawPath(
+                    path = secondaryWavePath,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            secondaryGlow.copy(alpha = if (colors.isDark) 0.09f else 0.11f),
+                            Color.Transparent
+                        ),
+                        startY = baseY2 - h * 0.04f,
+                        endY = h
+                    )
+                )
             }
 
-            // 4. Adaptive contrast veil (keeps default Light wallpaper luminous pure white)
+            // 5. Adaptive crystal veil (keeps text razor-sharp while letting liquid caustics shine through glass)
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = if (colors.isDark) {
                         listOf(
-                            bgBase.copy(alpha = 0.22f),
-                            bgBase.copy(alpha = 0.54f),
-                            bgBase.copy(alpha = 0.88f)
+                            bgBase.copy(alpha = 0.20f),
+                            bgBase.copy(alpha = 0.48f),
+                            bgBase.copy(alpha = 0.86f)
                         )
                     } else {
                         listOf(
-                            bgBase.copy(alpha = 0.52f),
-                            bgBase.copy(alpha = 0.72f),
-                            bgBase.copy(alpha = 0.90f)
+                            bgBase.copy(alpha = 0.28f),
+                            bgBase.copy(alpha = 0.50f),
+                            bgBase.copy(alpha = 0.74f)
                         )
                     }
                 )
@@ -259,6 +301,7 @@ fun GlassPanel(
     tintColor: Color? = null,
     borderWidth: Dp = 1.dp,
     accentBorder: Color? = null,
+    elevationShadow: Dp = 0.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -267,7 +310,7 @@ fun GlassPanel(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (onClick != null && isPressed) 0.975f else 1.0f,
+        targetValue = if (onClick != null && isPressed) 0.972f else 1.0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
@@ -275,26 +318,37 @@ fun GlassPanel(
         label = "liquidPressScale"
     )
 
+    // Dual-axis Fresnel refraction border: razor-crisp white specular top-left fading into chromatic aqua bottom-right
     val borderBrush = Brush.linearGradient(
         colors = listOf(
-            accentBorder?.copy(alpha = 0.72f) ?: colors.glassBorderTop,
-            colors.glassBorderTop.copy(alpha = 0.45f),
+            if (colors.isDark) Color.White.copy(alpha = 0.52f) else Color.White.copy(alpha = 0.96f),
+            accentBorder?.copy(alpha = 0.78f) ?: colors.glassBorderTop.copy(alpha = 0.65f),
             colors.glassBorderBottom,
-            accentBorder?.copy(alpha = 0.28f) ?: colors.glassBorderBottom
+            accentBorder?.copy(alpha = 0.36f) ?: colors.accentPrimary.copy(alpha = if (colors.isDark) 0.16f else 0.14f)
         )
     )
+    // Multi-stop hydro-glass body gradient simulating light passing through curved water
     val liquidBodyBrush = Brush.verticalGradient(
         colors = listOf(
-            resolvedTint.copy(alpha = (resolvedTint.alpha * 1.18f).coerceAtMost(0.95f)),
-            resolvedTint,
-            colors.glassBottomDepth
+            resolvedTint.copy(alpha = (resolvedTint.alpha * 1.16f).coerceAtMost(0.95f)),
+            resolvedTint.copy(alpha = (resolvedTint.alpha * 0.94f).coerceAtLeast(0.06f)),
+            if (colors.isDark) colors.glassBottomDepth else resolvedTint.copy(alpha = (resolvedTint.alpha * 0.86f).coerceAtLeast(0.55f))
         )
     )
+
+    val shadowMod = if (elevationShadow > 0.dp) {
+        Modifier.shadow(
+            elevation = elevationShadow,
+            shape = shape,
+            ambientColor = (accentBorder ?: colors.accentPrimary).copy(alpha = if (colors.isDark) 0.28f else 0.16f),
+            spotColor = (accentBorder ?: colors.accentPrimary).copy(alpha = if (colors.isDark) 0.24f else 0.14f)
+        )
+    } else Modifier
 
     val clickMod = if (onClick != null) {
         Modifier.clickable(
             interactionSource = interactionSource,
-            indication = ripple(color = colors.accentPrimary.copy(alpha = 0.32f)),
+            indication = ripple(color = colors.accentPrimary.copy(alpha = 0.28f)),
             onClick = onClick
         )
     } else Modifier
@@ -302,20 +356,51 @@ fun GlassPanel(
     Box(
         modifier = modifier
             .scale(pressScale)
+            .then(shadowMod)
             .clip(shape)
             .background(brush = liquidBodyBrush)
             .drawWithContent {
                 drawContent()
-                // Liquid meniscus top specular reflection highlight
-                drawRect(
+                // 1. Curved liquid meniscus dome reflection along top surface
+                val topSheenHeight = (size.height * 0.38f).coerceIn(10f, 72f)
+                drawRoundRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
                             colors.glassMeniscus,
-                            colors.glassMeniscus.copy(alpha = 0.08f),
+                            colors.glassMeniscus.copy(alpha = 0.12f),
                             Color.Transparent
                         ),
                         startY = 0f,
-                        endY = (size.height * 0.34f).coerceAtLeast(12f)
+                        endY = topSheenHeight
+                    ),
+                    topLeft = Offset(size.width * 0.03f, 1.2f),
+                    size = Size(size.width * 0.94f, topSheenHeight),
+                    cornerRadius = CornerRadius(topSheenHeight * 0.7f, topSheenHeight * 0.7f)
+                )
+                // 2. Crisp specular top rim light hairline (liquid glass refraction edge)
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = if (colors.isDark) 0.42f else 0.92f),
+                            Color.White.copy(alpha = if (colors.isDark) 0.26f else 0.70f),
+                            Color.Transparent
+                        )
+                    ),
+                    start = Offset(size.width * 0.10f, 1.5f),
+                    end = Offset(size.width * 0.90f, 1.5f),
+                    strokeWidth = 1.6f
+                )
+                // 3. Subtle bottom internal caustic bounce
+                val causticColor = accentBorder ?: colors.accentPrimary
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            causticColor.copy(alpha = if (colors.isDark) 0.08f else 0.055f)
+                        ),
+                        startY = size.height * 0.72f,
+                        endY = size.height
                     )
                 )
             }

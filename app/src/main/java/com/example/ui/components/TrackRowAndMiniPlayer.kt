@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -64,9 +66,11 @@ fun GlassTrackRow(
         modifier = modifier
             .fillMaxWidth()
             .testTag("track_row_${track.id}"),
-        shape = RoundedCornerShape(22.dp),
-        tintColor = if (isActive) colors.glassMedium else colors.glassSubtle,
+        shape = RoundedCornerShape(24.dp),
+        tintColor = if (isActive) colors.glassStrong else colors.glassMedium,
+        borderWidth = if (isActive) 1.25.dp else 1.dp,
         accentBorder = if (isActive) colors.accentPrimary else null,
+        elevationShadow = if (isActive) 12.dp else 4.dp,
         onClick = onPlayClick
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -79,7 +83,12 @@ fun GlassTrackRow(
                 Box(
                     modifier = Modifier
                         .size(54.dp)
-                        .clip(RoundedCornerShape(15.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(
+                            width = 0.85.dp,
+                            color = Color.White.copy(alpha = if (colors.isDark) 0.28f else 0.72f),
+                            shape = RoundedCornerShape(16.dp)
+                        )
                 ) {
                     TrackArtwork(
                         artworkUrl = track.artworkUrl,
@@ -148,7 +157,7 @@ fun GlassTrackRow(
                     }
                 }
 
-            // Direct Play / Pause Liquid Button on Every Track Row
+            // Direct Play / Pause Liquid Water Droplet on Every Track Row
             Box(
                 modifier = Modifier
                     .size(38.dp)
@@ -157,8 +166,17 @@ fun GlassTrackRow(
                         if (isActive && isPlaying) {
                             Brush.linearGradient(listOf(colors.accentPrimary, colors.accentEmerald))
                         } else {
-                            Brush.linearGradient(listOf(colors.glassMedium, colors.glassSubtle))
+                            Brush.linearGradient(listOf(colors.glassStrong, colors.glassMedium))
                         }
+                    )
+                    .border(
+                        width = 0.9.dp,
+                        color = if (isActive && isPlaying) {
+                            Color.White.copy(alpha = 0.65f)
+                        } else {
+                            colors.glassBorderTop.copy(alpha = 0.65f)
+                        },
+                        shape = CircleShape
                     )
                     .clickable(onClick = onPlayClick)
                     .testTag("row_play_pause_${track.id}"),
@@ -276,9 +294,11 @@ fun FloatingGlassMiniPlayer(
         modifier = modifier
             .fillMaxWidth()
             .testTag("mini_player_bar"),
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(28.dp),
         tintColor = colors.glassStrong,
-        accentBorder = colors.accentPrimary.copy(alpha = 0.72f),
+        borderWidth = 1.25.dp,
+        accentBorder = colors.accentPrimary.copy(alpha = 0.75f),
+        elevationShadow = if (colors.isDark) 20.dp else 14.dp,
         onClick = onOpenFullPlayer
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -381,8 +401,18 @@ fun FloatingGlassMiniPlayer(
                 Box(
                     modifier = Modifier
                         .size(44.dp)
+                        .shadow(
+                            elevation = 8.dp,
+                            shape = CircleShape,
+                            ambientColor = colors.accentPrimary.copy(alpha = 0.45f)
+                        )
                         .clip(CircleShape)
                         .background(Brush.linearGradient(listOf(colors.accentPrimary, colors.accentEmerald)))
+                        .border(
+                            width = 1.dp,
+                            color = Color.White.copy(alpha = 0.65f),
+                            shape = CircleShape
+                        )
                         .clickable(onClick = onTogglePlayPause)
                         .testTag("mini_play_pause_button"),
                     contentAlignment = Alignment.Center

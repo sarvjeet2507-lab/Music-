@@ -34,7 +34,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,30 +63,43 @@ fun ArtistAvatarCard(
     val colors = AuraGlassTheme.colors
     GlassPanel(
         modifier = modifier
-            .width(106.dp)
+            .width(110.dp)
             .testTag("artist_card_${artist.id}"),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
         tintColor = colors.glassMedium,
-        accentBorder = colors.accentPrimary.copy(alpha = 0.42f),
+        borderWidth = 1.05.dp,
+        accentBorder = colors.accentPrimary.copy(alpha = 0.44f),
+        elevationShadow = if (colors.isDark) 10.dp else 6.dp,
         onClick = onClick
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .padding(horizontal = 9.dp, vertical = 11.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(66.dp)
+                    .size(70.dp)
+                    .shadow(
+                        elevation = 8.dp,
+                        shape = CircleShape,
+                        ambientColor = colors.accentPrimary.copy(alpha = 0.35f)
+                    )
                     .clip(CircleShape)
                     .border(
-                        width = 1.5.dp,
-                        brush = Brush.linearGradient(listOf(colors.accentPrimary, colors.accentEmerald)),
+                        width = 1.75.dp,
+                        brush = Brush.linearGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.85f),
+                                colors.accentPrimary,
+                                colors.accentEmerald
+                            )
+                        ),
                         shape = CircleShape
                     )
-                    .padding(2.dp)
+                    .padding(2.5.dp)
             ) {
                 TrackArtwork(
                     artworkUrl = artist.imageUrl,
@@ -103,14 +118,21 @@ fun ArtistAvatarCard(
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
             )
-            Text(
-                text = artist.category,
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(colors.accentPrimary.copy(alpha = if (colors.isDark) 0.16f else 0.10f))
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = artist.category,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.accentPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }

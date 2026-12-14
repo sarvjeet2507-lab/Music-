@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,7 +36,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -548,11 +551,13 @@ fun GlassAlbumCard(
     val colors = AuraGlassTheme.colors
     GlassPanel(
         modifier = modifier
-            .width(172.dp)
+            .width(174.dp)
             .testTag("album_card_${album.id}"),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(26.dp),
         tintColor = colors.glassMedium,
-        accentBorder = colors.accentPrimary.copy(alpha = 0.45f),
+        borderWidth = 1.1.dp,
+        accentBorder = colors.accentPrimary.copy(alpha = 0.48f),
+        elevationShadow = if (colors.isDark) 12.dp else 7.dp,
         onClick = onOpenAlbum
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
@@ -561,6 +566,11 @@ fun GlassAlbumCard(
                     .fillMaxWidth()
                     .height(148.dp)
                     .clip(RoundedCornerShape(18.dp))
+                    .border(
+                        width = 0.85.dp,
+                        color = Color.White.copy(alpha = if (colors.isDark) 0.28f else 0.72f),
+                        shape = RoundedCornerShape(18.dp)
+                    )
             ) {
                 TrackArtwork(
                     artworkUrl = album.artworkUrl,
@@ -568,14 +578,33 @@ fun GlassAlbumCard(
                     contentDescription = "${album.title} album art",
                     modifier = Modifier.matchParentSize()
                 )
-                // Actual Album Duration Badge
+                // Subtle glass reflection scrim so badges & droplet gleam over any artwork
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.14f),
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.44f)
+                                )
+                            )
+                        )
+                )
+                // Frosted Liquid Album Duration Capsule
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(8.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.elevated.copy(alpha = 0.86f))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .clip(CircleShape)
+                        .background(colors.elevated.copy(alpha = 0.88f))
+                        .border(
+                            width = 0.75.dp,
+                            color = Color.White.copy(alpha = 0.55f),
+                            shape = CircleShape
+                        )
+                        .padding(horizontal = 8.dp, vertical = 3.5.dp)
                 ) {
                     Text(
                         text = formatTimeMs(album.resolvedTotalDurationMs),
@@ -583,14 +612,24 @@ fun GlassAlbumCard(
                         color = colors.accentPrimary
                     )
                 }
-                // Direct Play Album Floating Droplet Button
+                // Direct Play Album Floating Liquid Droplet Button
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(8.dp)
                         .size(40.dp)
+                        .shadow(
+                            elevation = 8.dp,
+                            shape = CircleShape,
+                            ambientColor = colors.accentPrimary.copy(alpha = 0.45f)
+                        )
                         .clip(CircleShape)
                         .background(Brush.linearGradient(listOf(colors.accentPrimary, colors.accentEmerald)))
+                        .border(
+                            width = 1.dp,
+                            color = Color.White.copy(alpha = 0.65f),
+                            shape = CircleShape
+                        )
                         .clickable(onClick = onPlayAlbum)
                         .testTag("album_play_btn_${album.id}"),
                     contentAlignment = Alignment.Center
