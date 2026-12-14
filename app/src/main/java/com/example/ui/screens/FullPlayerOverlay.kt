@@ -80,7 +80,6 @@ fun FullPlayerOverlay(
     onSeekToFraction: (Float) -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
-    onToggleAutoNext: () -> Unit,
     onCycleSpeed: () -> Unit,
     onCycleSoundQuality: () -> Unit,
     onCycleSleepTimer: () -> Unit,
@@ -219,11 +218,15 @@ fun FullPlayerOverlay(
                             .fillMaxWidth(0.84f)
                             .aspectRatio(1f)
                             .scale(artScale)
-                            .shadow(
-                                elevation = 24.dp,
-                                shape = RoundedCornerShape(32.dp),
-                                ambientColor = palette.primaryGlow,
-                                spotColor = palette.secondaryGlow
+                            .then(
+                                if (!colors.isDark) {
+                                    Modifier.shadow(
+                                        elevation = 24.dp,
+                                        shape = RoundedCornerShape(32.dp),
+                                        ambientColor = palette.primaryGlow,
+                                        spotColor = palette.secondaryGlow
+                                    )
+                                } else Modifier
                             ),
                         shape = RoundedCornerShape(32.dp),
                         tintColor = colors.glassMedium,
@@ -409,11 +412,15 @@ fun FullPlayerOverlay(
                         Box(
                             modifier = Modifier
                                 .size(76.dp)
-                                .shadow(
-                                    elevation = 20.dp,
-                                    shape = CircleShape,
-                                    ambientColor = colors.accentPrimary,
-                                    spotColor = colors.accentPrimary
+                                .then(
+                                    if (!colors.isDark) {
+                                        Modifier.shadow(
+                                            elevation = 20.dp,
+                                            shape = CircleShape,
+                                            ambientColor = colors.accentPrimary,
+                                            spotColor = colors.accentPrimary
+                                        )
+                                    } else Modifier
                                 )
                                 .clip(CircleShape)
                                 .background(
@@ -530,28 +537,6 @@ fun FullPlayerOverlay(
                                     text = "${playback.playbackSpeed}x",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = if (playback.playbackSpeed != 1.0f) colors.accentPrimary else colors.textSecondary
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable(onClick = onToggleAutoNext)
-                                    .padding(horizontal = 8.dp, vertical = 8.dp)
-                                    .testTag("full_player_autonext_button"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = AuraIcons.SkipNext,
-                                    contentDescription = "Auto-Next Play",
-                                    tint = if (playback.autoNextEnabled) colors.accentPrimary else colors.textMuted,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = if (playback.autoNextEnabled) "Auto" else "Manual",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (playback.autoNextEnabled) colors.accentPrimary else colors.textMuted
                                 )
                             }
 

@@ -1,18 +1,28 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -23,9 +33,18 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,6 +55,7 @@ import com.example.data.local.AppThemeMode
 import com.example.player.RepeatModeState
 import com.example.player.SoundQualityProfile
 import com.example.ui.components.GlassPanel
+import com.example.ui.components.PureWaterLiquidDroplet
 import com.example.ui.components.formatAlbumDuration
 import com.example.ui.components.formatBytesMb
 import com.example.ui.components.formatTimeMs
@@ -307,12 +327,13 @@ fun SettingsScreen(
             }
         }
 
-        // 1. Appearance & Water Liquid Glass Theme Card
+        // 1. Appearance & 100% Pure Water Liquid Glass Theme Card
         item(key = "settings_appearance_card") {
             GlassPanel(
-                shape = RoundedCornerShape(26.dp),
-                tintColor = colors.glassMedium,
-                accentBorder = colors.accentPrimary.copy(alpha = 0.55f)
+                shape = RoundedCornerShape(28.dp),
+                tintColor = colors.glassStrong,
+                borderWidth = 1.25.dp,
+                accentBorder = colors.accentPrimary.copy(alpha = 0.68f)
             ) {
                 Column(
                     modifier = Modifier
@@ -321,61 +342,56 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = AuraIcons.Sparkles,
-                            contentDescription = null,
-                            tint = colors.accentPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Column {
-                            Text(
-                                text = "Appearance & Theme",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = colors.textPrimary
-                            )
-                            Text(
-                                text = "Water Liquid Glass in Light, Dark, or System mode",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textSecondary
-                            )
-                        }
-                    }
-
-                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        AppThemeMode.entries.forEach { mode ->
-                            val selected = settings.themeMode == mode
-                            GlassPanel(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("settings_theme_${mode.name.lowercase()}"),
-                                shape = RoundedCornerShape(16.dp),
-                                tintColor = if (selected) {
-                                    colors.accentPrimary.copy(alpha = 0.22f)
-                                } else colors.glassSubtle,
-                                accentBorder = if (selected) colors.accentPrimary else null,
-                                onClick = { onSelectThemeMode(mode) }
-                            ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = AuraIcons.Sparkles,
+                                contentDescription = null,
+                                tint = colors.accentPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column {
                                 Text(
-                                    text = mode.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (selected) colors.accentPrimary else colors.textSecondary,
-                                    modifier = Modifier
-                                        .align(Alignment.Center)
-                                        .padding(vertical = 12.dp)
+                                    text = "Appearance & Theme",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = colors.textPrimary
+                                )
+                                Text(
+                                    text = "100% Pure Water Liquid Glass • Pure Dark & Light",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textSecondary
                                 )
                             }
                         }
+                        GlassPanel(
+                            shape = CircleShape,
+                            tintColor = colors.accentPrimary.copy(alpha = 0.18f),
+                            accentBorder = colors.accentPrimary.copy(alpha = 0.65f)
+                        ) {
+                            Text(
+                                text = "Liquid",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.accentPrimary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
                     }
 
+                    LiquidWaterThemeSwitcher(
+                        selectedMode = settings.themeMode,
+                        onSelectThemeMode = onSelectThemeMode
+                    )
+
                     SettingsSwitchRow(
-                        title = "Water Liquid Glass & Caustics",
-                        subtitle = "Hardware blur & fluid reflections (auto-pauses when idle or Power Saver is on)",
+                        title = "100% Pure Water Liquid Glass",
+                        subtitle = "Crystal water meniscus, specular refraction & liquid droplet dock across entire app",
                         checked = settings.dynamicBlurEnabled,
                         onCheckedChange = onToggleDynamicBlur,
                         accentColor = colors.accentPrimary,
@@ -728,6 +744,84 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiquidWaterThemeSwitcher(
+    selectedMode: AppThemeMode,
+    onSelectThemeMode: (AppThemeMode) -> Unit
+) {
+    val colors = AuraGlassTheme.colors
+    val liquidGlass = AuraGlassTheme.liquidGlassEnabled
+    val modes = AppThemeMode.entries
+    val selectedIndex = modes.indexOf(selectedMode).coerceAtLeast(0)
+    val animatedIndex by animateFloatAsState(
+        targetValue = selectedIndex.toFloat(),
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = 310f),
+        label = "themeLiquidDropletSlide"
+    )
+    val density = LocalDensity.current
+
+    GlassPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(50.dp),
+        shape = RoundedCornerShape(25.dp),
+        tintColor = colors.glassMedium,
+        borderWidth = 1.2.dp
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(4.dp)
+        ) {
+            val slotWidth = maxWidth / modes.size
+            val slotWidthPx = with(density) { slotWidth.toPx() }
+
+            // Sculpted 100% Pure Crystal-Clear Liquid Water Droplet sliding across Light / AMOLED / System
+            PureWaterLiquidDroplet(
+                modifier = Modifier
+                    .width(slotWidth)
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        translationX = animatedIndex * slotWidthPx
+                    },
+                shape = RoundedCornerShape(21.dp),
+                motionPhase = animatedIndex,
+                animateAmbientRipple = true
+            )
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                modes.forEach { mode ->
+                    val selected = selectedMode == mode
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(21.dp))
+                            .clickable { onSelectThemeMode(mode) }
+                            .testTag("settings_theme_${mode.name.lowercase()}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = mode.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) {
+                                if (colors.isDark) Color.White else colors.accentPrimary
+                            } else {
+                                colors.textSecondary
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }

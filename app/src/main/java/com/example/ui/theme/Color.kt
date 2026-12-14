@@ -2,17 +2,17 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Core Obsidian Dark Canvas
-val ObsidianDeep = Color(0xFF060913)
-val ObsidianSurface = Color(0xFF0C1222)
-val ObsidianElevated = Color(0xFF131C33)
+// Core 100% Pure Black AMOLED Canvas (True OLED Pixels-Off Black)
+val ObsidianDeep = Color(0xFF000000)
+val ObsidianSurface = Color(0xFF000000)
+val ObsidianElevated = Color(0xFF060606)
 
 // Core Crystal Water Light Canvas (Luminous Glacial Ice Mist so white liquid glass gleams clearly)
 val CrystalLightBg = Color(0xFFF1F7FE)
 val CrystalLightSurface = Color(0xFFF7FBFF)
 val CrystalLightElevated = Color(0xFFFFFFFF)
 
-// Luminous Aurora Accents (Dark)
+// Luminous Aurora Accents (AMOLED Dark)
 val AuroraCyan = Color(0xFF42F5EC)
 val AuroraEmerald = Color(0xFF30EBA9)
 val SolsticeCoral = Color(0xFFFF6E91)
@@ -27,18 +27,18 @@ val CrystalCoral = Color(0xFFDC3660)
 val CrystalAmber = Color(0xFFD47206)
 val CrystalIndigo = Color(0xFF3958D6)
 
-// Frosted Glass Tokens (Dark Defaults)
-val GlassFillSubtle = Color(0x16FFFFFF)
-val GlassFillMedium = Color(0x24FFFFFF)
-val GlassFillStrong = Color(0x33FFFFFF)
-val GlassBorderTop = Color(0x66FFFFFF)
-val GlassBorderBottom = Color(0x18FFFFFF)
-val GlassHighlight = Color(0x40FFFFFF)
+// Frosted Pure Water Liquid Glass Tokens (Pure Dark Defaults)
+val GlassFillSubtle = Color(0xFF000000)
+val GlassFillMedium = Color(0xFF040404)
+val GlassFillStrong = Color(0xFF080808)
+val GlassBorderTop = Color(0x3DFFFFFF)
+val GlassBorderBottom = Color(0x1CFFFFFF)
+val GlassHighlight = Color(0x1EFFFFFF)
 
-// Typography Tokens (Dark Defaults)
-val TextPrimary = Color(0xFFF6F9FF)
-val TextSecondary = Color(0xFFB8C7E0)
-val TextMuted = Color(0xFF8191B0)
+// Typography Tokens (Pure Dark Defaults - High-Contrast Crisp Readability)
+val TextPrimary = Color(0xFFFFFFFF)
+val TextSecondary = Color(0xFFE2E6EE)
+val TextMuted = Color(0xFFBCC4D0)
 
 data class AuraGlassColors(
     val isDark: Boolean,
@@ -73,17 +73,17 @@ val DarkAuraGlassColors = AuraGlassColors(
     accentCoral = SolsticeCoral,
     accentAmber = SolsticeAmber,
     onAccent = ObsidianDeep,
-    glassSubtle = Color(0x17FFFFFF),
-    glassMedium = Color(0x26FFFFFF),
-    glassStrong = Color(0x36FFFFFF),
-    glassBorderTop = Color(0x66FFFFFF),
+    glassSubtle = Color(0xFF000000),
+    glassMedium = Color(0xFF040404),
+    glassStrong = Color(0xFF080808),
+    glassBorderTop = Color(0x3DFFFFFF),
     glassBorderBottom = Color(0x1AFFFFFF),
-    glassMeniscus = Color(0x3BFFFFFF),
-    glassBottomDepth = Color(0x33050914),
-    textPrimary = Color(0xFFF6F9FF),
-    textSecondary = Color(0xFFB8C7E0),
-    textMuted = Color(0xFF8191B0),
-    trackInactive = Color(0x2EFFFFFF)
+    glassMeniscus = Color(0x16FFFFFF),
+    glassBottomDepth = Color(0xFF000000),
+    textPrimary = Color(0xFFFFFFFF),
+    textSecondary = Color(0xFFE2E6EE),
+    textMuted = Color(0xFFBCC4D0),
+    trackInactive = Color(0x33FFFFFF)
 )
 
 val LightAuraGlassColors = AuraGlassColors(
@@ -96,13 +96,13 @@ val LightAuraGlassColors = AuraGlassColors(
     accentCoral = CrystalCoral,
     accentAmber = CrystalAmber,
     onAccent = Color.White,
-    glassSubtle = Color(0xA8FFFFFF),
-    glassMedium = Color(0xCCFFFFFF),
-    glassStrong = Color(0xE8FFFFFF),
+    glassSubtle = Color(0x8CFFFFFF),
+    glassMedium = Color(0xB5FFFFFF),
+    glassStrong = Color(0xDBFFFFFF),
     glassBorderTop = Color(0xFFFFFFFF),
-    glassBorderBottom = Color(0x2B0C2D57),
-    glassMeniscus = Color(0xE6FFFFFF),
-    glassBottomDepth = Color(0x140A305C),
+    glassBorderBottom = Color(0x360C2D57),
+    glassMeniscus = Color(0xF2FFFFFF),
+    glassBottomDepth = Color(0x220A305C),
     textPrimary = Color(0xFF08172B),
     textSecondary = Color(0xFF3E5573),
     textMuted = Color(0xFF6B809E),
@@ -117,22 +117,22 @@ data class AuraPalette(
 
 fun auraPaletteForKey(key: String, isDark: Boolean = true): AuraPalette = when (key) {
     "solstice" -> if (isDark) {
-        AuraPalette(SolsticeCoral, SolsticeAmber, Color(0xFF361C4D))
+        AuraPalette(SolsticeCoral, SolsticeAmber, Color(0xFF000000))
     } else {
         AuraPalette(Color(0xFFFFA8C0), Color(0xFFFFD8A3), Color(0xFFE7F0FD))
     }
     "velvet" -> if (isDark) {
-        AuraPalette(Color(0xFF28DDF7), SolsticeAmber, Color(0xFF132A4F))
+        AuraPalette(Color(0xFF28DDF7), SolsticeAmber, Color(0xFF000000))
     } else {
         AuraPalette(Color(0xFF8BEAF5), Color(0xFFFFD6A1), Color(0xFFE5F1FC))
     }
     "horizon" -> if (isDark) {
-        AuraPalette(HorizonAqua, VelvetIndigo, Color(0xFF17204D))
+        AuraPalette(HorizonAqua, VelvetIndigo, Color(0xFF000000))
     } else {
         AuraPalette(Color(0xFF9ADDFC), Color(0xFFB8C6FF), Color(0xFFE6F0FC))
     }
     else -> if (isDark) {
-        AuraPalette(AuroraCyan, AuroraEmerald, Color(0xFF0C2E4A))
+        AuraPalette(AuroraCyan, AuroraEmerald, Color(0xFF000000))
     } else {
         AuraPalette(Color(0xFF8FF0E2), Color(0xFFA0DCFF), Color(0xFFE4F2FC))
     }

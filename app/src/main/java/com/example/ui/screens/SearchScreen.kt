@@ -115,18 +115,11 @@ fun SearchScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item(key = "search_header") {
-            Column {
-                Text(
-                    text = stringResource(R.string.search_screen_title),
-                    style = MaterialTheme.typography.displaySmall,
-                    color = colors.textPrimary
-                )
-                Text(
-                    text = "All songs 1950s to Dec 2026 — Hindi, Romantic, Sad, Party DJ, Ghazal, Regional, English, South & BGM",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary
-                )
-            }
+            Text(
+                text = stringResource(R.string.search_screen_title),
+                style = MaterialTheme.typography.displaySmall,
+                color = colors.textPrimary
+            )
         }
 
         // Water Liquid Glass Search Input
@@ -224,7 +217,7 @@ fun SearchScreen(
         }
 
         if (uiState.searchQuery.isBlank()) {
-            // Top Singers & Artists Hub moved from Home into Search
+            // Compact Circular Top Singers & Artists Profile Strip
             item(key = "search_top_singers_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -233,12 +226,12 @@ fun SearchScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(30.dp)
+                                .size(24.dp)
                                 .clip(CircleShape)
                                 .background(colors.accentPrimary.copy(alpha = if (colors.isDark) 0.18f else 0.12f))
                                 .border(
@@ -252,7 +245,7 @@ fun SearchScreen(
                                 imageVector = AuraIcons.ArtistMic,
                                 contentDescription = null,
                                 tint = colors.accentPrimary,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(13.dp)
                             )
                         }
                         Text(
@@ -261,7 +254,7 @@ fun SearchScreen(
                             } else {
                                 "Top Singers & Artists"
                             },
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleMedium,
                             color = colors.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -275,14 +268,14 @@ fun SearchScreen(
                             text = "${uiState.featuredSingersForGroup.size} artists",
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.accentPrimary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                         )
                     }
                 }
             }
 
             item(key = "search_singer_group_filters") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(SingerGroup.entries, key = { it.name }) { group ->
                         val selected = uiState.selectedSingerGroup == group
                         GlassPanel(
@@ -298,9 +291,9 @@ fun SearchScreen(
                         ) {
                             Text(
                                 text = group.label,
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = if (selected) colors.accentEmerald else colors.textSecondary,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
                             )
                         }
                     }
@@ -309,7 +302,7 @@ fun SearchScreen(
 
             item(key = "search_all_singers_carousel") {
                 val openInLofiMode = uiState.selectedSingerGroup == SingerGroup.LOFI
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(uiState.featuredSingersForGroup, key = { "srch_hub_${it.id}" }) { artist ->
                         ArtistAvatarCard(
                             artist = artist,
@@ -474,28 +467,6 @@ fun SearchScreen(
                         activePositionMs = uiState.playback.positionMs,
                         activeDurationMs = uiState.playback.durationMs
                     )
-                }
-            }
-
-            val browseAlbums = uiState.displayedCatalogAlbums
-            if (browseAlbums.isNotEmpty()) {
-                item(key = "browse_albums_header") {
-                    Text(
-                        text = "Popular Music Albums",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = colors.textPrimary
-                    )
-                }
-                item(key = "browse_albums_row") {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(browseAlbums, key = { it.id }) { album ->
-                            GlassAlbumCard(
-                                album = album,
-                                onOpenAlbum = { onOpenAlbum(album) },
-                                onPlayAlbum = { onPlayAlbum(album) }
-                            )
-                        }
-                    }
                 }
             }
         } else {

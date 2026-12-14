@@ -62,6 +62,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -103,6 +105,12 @@ fun DynamicAuraBackground(
     modifier: Modifier = Modifier
 ) {
     val colors = AuraGlassTheme.colors
+    // 100% True Pure Black AMOLED canvas in Dark Mode (OLED pixels completely OFF)
+    if (colors.isDark) {
+        Box(modifier = modifier.fillMaxSize().background(Color.Black))
+        return
+    }
+
     val context = LocalContext.current
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
@@ -112,7 +120,7 @@ fun DynamicAuraBackground(
         }.getOrDefault(false)
     }
 
-    val palette = auraPaletteForKey(artworkKey, isDark = colors.isDark)
+    val palette = auraPaletteForKey(artworkKey, isDark = false)
     val primaryGlow by animateColorAsState(
         targetValue = palette.primaryGlow,
         animationSpec = tween(durationMillis = 700),
@@ -294,19 +302,334 @@ fun DynamicAuraBackground(
     }
 }
 
+/**
+ * Draws a 100% pure crystal-clear liquid water surface texture (organic flowing water ripple waves,
+ * curved meniscus glass sheen, and lower total-internal-reflection caustic glow) strictly BEHIND
+ * child content so every text label & icon stays razor-sharp with zero white dots.
+ */
+fun DrawScope.drawPureWaterLiquidTexture(
+    isDark: Boolean,
+    wavePathPrimary: Path,
+    wavePathSecondary: Path,
+    ripplePhase: Float = 0.65f,
+    intensity: Float = 1.0f,
+    subtleAccent: Color? = null
+) {
+    val w = size.width
+    val h = size.height
+    if (w <= 2f || h <= 2f) return
+    val scale = intensity.coerceIn(0.0f, 3.2f)
+    if (scale <= 0.01f) return
+    val richBoost = (scale - 1f).coerceAtLeast(0f)
+    val waterCrystal = Color(0xFFEAF7FF)
+    val waterCool = Color(0xFFCDEEFF)
+    val waterAquaTint = Color(0xFFB3E5FF)
+    val crestStrokeWidth = (1.15f + richBoost * 0.52f).coerceAtMost(2.2f)
+
+    // 1. Primary organic flowing liquid water wave ribbon
+    wavePathPrimary.reset()
+    val y1 = h * (0.42f + sin(ripplePhase) * (0.065f + richBoost * 0.012f))
+    wavePathPrimary.moveTo(0f, y1)
+    wavePathPrimary.cubicTo(
+        w * 0.26f, y1 - h * ((0.14f + richBoost * 0.03f) * cos(ripplePhase * 0.9f)),
+        w * 0.68f, y1 + h * ((0.14f + richBoost * 0.03f) * sin(ripplePhase * 0.85f)),
+        w, y1 - h * 0.04f
+    )
+    wavePathPrimary.lineTo(w, h)
+    wavePathPrimary.lineTo(0f, h)
+    wavePathPrimary.close()
+    drawPath(
+        path = wavePathPrimary,
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                waterCrystal.copy(alpha = ((if (isDark) 0.11f else 0.30f) * scale).coerceAtMost(if (isDark) 0.42f else 0.64f)),
+                waterCool.copy(alpha = ((if (isDark) 0.055f else 0.14f) * scale).coerceAtMost(if (isDark) 0.24f else 0.34f)),
+                Color.Transparent
+            ),
+            startY = (y1 - h * 0.14f).coerceAtLeast(0f),
+            endY = h
+        )
+    )
+    // Crisp sunlit water ripple crest line along wave 1
+    drawPath(
+        path = wavePathPrimary,
+        brush = Brush.horizontalGradient(
+            colors = listOf(
+                Color.Transparent,
+                Color.White.copy(alpha = ((if (isDark) 0.22f else 0.62f) * scale).coerceAtMost(if (isDark) 0.86f else 0.96f)),
+                waterCrystal.copy(alpha = ((if (isDark) 0.16f else 0.46f) * scale).coerceAtMost(if (isDark) 0.72f else 0.84f)),
+                Color.Transparent
+            )
+        ),
+        style = Stroke(width = crestStrokeWidth)
+    )
+
+    // 2. Secondary counter-flowing liquid water ripple (clean layered water depth, zero white dots)
+    wavePathSecondary.reset()
+    val y2 = h * (0.62f + cos(ripplePhase * 1.15f) * (0.055f + richBoost * 0.01f))
+    wavePathSecondary.moveTo(0f, y2)
+    wavePathSecondary.cubicTo(
+        w * 0.34f, y2 + h * ((0.13f + richBoost * 0.025f) * sin(ripplePhase + 1.1f)),
+        w * 0.72f, y2 - h * ((0.13f + richBoost * 0.025f) * cos(ripplePhase + 0.6f)),
+        w, y2 + h * 0.03f
+    )
+    wavePathSecondary.lineTo(w, h)
+    wavePathSecondary.lineTo(0f, h)
+    wavePathSecondary.close()
+    drawPath(
+        path = wavePathSecondary,
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = ((if (isDark) 0.085f else 0.26f) * scale).coerceAtMost(if (isDark) 0.34f else 0.54f)),
+                waterAquaTint.copy(alpha = ((if (isDark) 0.045f else 0.12f) * scale).coerceAtMost(if (isDark) 0.20f else 0.28f)),
+                Color.Transparent
+            ),
+            startY = (y2 - h * 0.10f).coerceAtLeast(0f),
+            endY = h
+        )
+    )
+    // Secondary sunlit water ripple crest line for vivid liquid depth
+    if (scale >= 1.15f) {
+        drawPath(
+            path = wavePathSecondary,
+            brush = Brush.horizontalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    waterCrystal.copy(alpha = ((if (isDark) 0.17f else 0.48f) * scale).coerceAtMost(if (isDark) 0.70f else 0.86f)),
+                    Color.White.copy(alpha = ((if (isDark) 0.21f else 0.56f) * scale).coerceAtMost(if (isDark) 0.80f else 0.92f)),
+                    Color.Transparent
+                )
+            ),
+            style = Stroke(width = (crestStrokeWidth * 0.88f).coerceAtLeast(1.05f))
+        )
+    }
+
+    // 3. High-intensity 3rd cross-caustic upper water surface ripple (for 200% boosted Dock water liquid glass)
+    if (scale > 1.35f) {
+        val boostFactor = ((scale - 1.35f) / 1.65f).coerceIn(0f, 1f)
+        wavePathPrimary.reset()
+        val y3 = h * (0.27f + sin(ripplePhase * 1.45f + 2.1f) * 0.05f)
+        wavePathPrimary.moveTo(0f, y3)
+        wavePathPrimary.cubicTo(
+            w * 0.22f, y3 + h * (0.11f * cos(ripplePhase * 1.3f + 0.4f)),
+            w * 0.56f, y3 - h * (0.12f * sin(ripplePhase * 1.25f + 1.4f)),
+            w, y3 + h * 0.04f
+        )
+        drawPath(
+            path = wavePathPrimary,
+            brush = Brush.horizontalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    waterAquaTint.copy(alpha = (if (isDark) 0.58f else 0.72f) * boostFactor),
+                    Color.White.copy(alpha = (if (isDark) 0.74f else 0.92f) * boostFactor),
+                    waterCrystal.copy(alpha = (if (isDark) 0.48f else 0.68f) * boostFactor),
+                    Color.Transparent
+                )
+            ),
+            style = Stroke(width = (1.1f + boostFactor * 0.85f))
+        )
+
+        // Luminous diagonal liquid water caustic refraction ribbon across the water body
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    waterCrystal.copy(alpha = (if (isDark) 0.14f else 0.28f) * boostFactor),
+                    Color.White.copy(alpha = (if (isDark) 0.18f else 0.36f) * boostFactor),
+                    waterAquaTint.copy(alpha = (if (isDark) 0.10f else 0.22f) * boostFactor),
+                    Color.Transparent
+                ),
+                start = Offset(w * (0.08f + 0.12f * sin(ripplePhase * 0.7f)), 0f),
+                end = Offset(w * (0.86f + 0.08f * cos(ripplePhase * 0.7f)), h)
+            )
+        )
+    }
+
+    // 4. Curved Convex Water Meniscus Dome along upper contour (smooth horizontal sheen, no white dots)
+    val topSheenHeight = (h * 0.38f).coerceIn(8f, 54f)
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = ((if (isDark) 0.14f else 0.72f) * scale).coerceAtMost(if (isDark) 0.44f else 0.92f)),
+                waterCrystal.copy(alpha = ((if (isDark) 0.05f else 0.24f) * scale).coerceAtMost(if (isDark) 0.18f else 0.42f)),
+                Color.Transparent
+            ),
+            startY = 0f,
+            endY = topSheenHeight
+        ),
+        topLeft = Offset(w * 0.03f, 1.2f),
+        size = Size(w * 0.94f, topSheenHeight),
+        cornerRadius = CornerRadius(topSheenHeight * 0.75f, topSheenHeight * 0.75f)
+    )
+
+    // 5. Bottom Total-Internal-Reflection Water Caustic Pool
+    val lowerTint = subtleAccent ?: waterCrystal
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                Color.Transparent,
+                lowerTint.copy(alpha = ((if (isDark) 0.09f else 0.18f) * scale).coerceAtMost(if (isDark) 0.34f else 0.38f))
+            ),
+            startY = h * 0.68f,
+            endY = h
+        )
+    )
+}
+
+/**
+ * Draws only the outer specular top & bottom glass rim hairlines along the perimeter.
+ */
+fun DrawScope.drawPureWaterLiquidEdgeRims(
+    isDark: Boolean,
+    intensity: Float = 1.0f
+) {
+    val w = size.width
+    val h = size.height
+    if (w <= 2f || h <= 2f) return
+    val scale = intensity.coerceIn(0.0f, 2.2f)
+    if (scale <= 0.01f) return
+    val waterCrystal = Color(0xFFEAF7FF)
+    val rimBoost = (scale - 1f).coerceAtLeast(0f)
+
+    drawLine(
+        brush = Brush.horizontalGradient(
+            colors = listOf(
+                Color.Transparent,
+                Color.White.copy(alpha = ((if (isDark) 0.42f else 0.92f) * scale).coerceAtMost(1.0f)),
+                Color.White.copy(alpha = ((if (isDark) 0.26f else 0.76f) * scale).coerceAtMost(0.95f)),
+                Color.Transparent
+            )
+        ),
+        start = Offset(w * 0.08f, 1.3f),
+        end = Offset(w * 0.92f, 1.3f),
+        strokeWidth = (1.35f + rimBoost * 0.45f).coerceAtMost(1.9f)
+    )
+    drawLine(
+        brush = Brush.horizontalGradient(
+            colors = listOf(
+                Color.Transparent,
+                waterCrystal.copy(alpha = ((if (isDark) 0.30f else 0.74f) * scale).coerceAtMost(0.96f)),
+                Color.White.copy(alpha = ((if (isDark) 0.36f else 0.86f) * scale).coerceAtMost(1.0f)),
+                Color.Transparent
+            )
+        ),
+        start = Offset(w * 0.12f, h - 1.3f),
+        end = Offset(w * 0.88f, h - 1.3f),
+        strokeWidth = (1.25f + rimBoost * 0.40f).coerceAtMost(1.75f)
+    )
+}
+
+/**
+ * 100% Pure Crystal-Clear Sliding Liquid Water Droplet Lens with living water ripple texture.
+ * Zero white dots in Dark Mode; clean transparent crystal water optics across Dock, Era bar & Settings.
+ */
+@Composable
+fun PureWaterLiquidDroplet(
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(30.dp),
+    motionPhase: Float = 0f,
+    animateAmbientRipple: Boolean = true,
+    textureIntensity: Float? = null
+) {
+    val colors = AuraGlassTheme.colors
+    val liquidGlass = AuraGlassTheme.liquidGlassEnabled
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    val transition = rememberInfiniteTransition(label = "waterDropletRipple")
+    val ambientPhase by if (liquidGlass && animateAmbientRipple && isResumed) {
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * Math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 5200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "waterDropletAmbientPhase"
+        )
+    } else {
+        remember { mutableFloatStateOf(0.7f) }
+    }
+    val wavePrimary = remember { Path() }
+    val waveSecondary = remember { Path() }
+    val combinedPhase = ambientPhase + motionPhase * 1.45f
+    val resolvedDropletIntensity = textureIntensity ?: if (colors.isDark) 1.35f else 1.10f
+    val highWaterBoost = resolvedDropletIntensity > 1.8f
+
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    colors = if (colors.isDark) {
+                        listOf(
+                            Color.White.copy(alpha = if (liquidGlass) (if (highWaterBoost) 0.24f else 0.17f) else 0.12f),
+                            Color(if (highWaterBoost) 0x22EAF7FF else 0x12EAF7FF),
+                            Color(if (highWaterBoost) 0x0EFFFFFF else 0x06FFFFFF),
+                            Color(if (highWaterBoost) 0x24CDEEFF else 0x16EAF7FF)
+                        )
+                    } else {
+                        listOf(
+                            Color.White.copy(alpha = if (liquidGlass) (if (highWaterBoost) 0.88f else 0.82f) else 0.72f),
+                            Color(if (highWaterBoost) 0x5CEAF7FF else 0x42EAF7FF),
+                            Color(if (highWaterBoost) 0x3ACDEEFF else 0x24D6EEFF),
+                            Color.White.copy(alpha = if (liquidGlass) (if (highWaterBoost) 0.78f else 0.70f) else 0.58f)
+                        )
+                    }
+                )
+            )
+            .drawWithContent {
+                if (liquidGlass) {
+                    drawPureWaterLiquidTexture(
+                        isDark = colors.isDark,
+                        wavePathPrimary = wavePrimary,
+                        wavePathSecondary = waveSecondary,
+                        ripplePhase = combinedPhase,
+                        intensity = resolvedDropletIntensity,
+                        subtleAccent = Color(0xFFCDEEFF)
+                    )
+                }
+                drawContent()
+                if (liquidGlass) {
+                    drawPureWaterLiquidEdgeRims(
+                        isDark = colors.isDark,
+                        intensity = resolvedDropletIntensity.coerceAtMost(2.0f)
+                    )
+                }
+            }
+            .border(
+                width = if (highWaterBoost) 1.45.dp else 1.25.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (colors.isDark) (if (highWaterBoost) 0.82f else 0.68f) else 0.98f),
+                        Color(0xFFCDEEFF).copy(alpha = if (colors.isDark) (if (highWaterBoost) 0.46f else 0.28f) else 0.72f),
+                        Color.White.copy(alpha = if (colors.isDark) (if (highWaterBoost) 0.22f else 0.14f) else 0.48f),
+                        Color(0xFFEAF7FF).copy(alpha = if (colors.isDark) (if (highWaterBoost) 0.68f else 0.52f) else 0.94f)
+                    )
+                ),
+                shape = shape
+            )
+    )
+}
+
 @Composable
 fun GlassPanel(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(24.dp),
     tintColor: Color? = null,
-    borderWidth: Dp = 1.dp,
+    borderWidth: Dp = 1.1.dp,
     accentBorder: Color? = null,
     elevationShadow: Dp = 0.dp,
+    waterTextureIntensity: Float? = null,
+    ripplePhase: Float = 0.72f,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val colors = AuraGlassTheme.colors
+    val liquidGlass = AuraGlassTheme.liquidGlassEnabled
     val resolvedTint = tintColor ?: colors.glassSubtle
+    // In Dark Mode, standard cards stay pure deep black (#000000) with subtle sleek rim & zero white dots;
+    // callers like the Dock can pass an explicit waterTextureIntensity.
+    val resolvedTextureIntensity = waterTextureIntensity ?: if (colors.isDark) 0.32f else 0.62f
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
@@ -317,31 +640,70 @@ fun GlassPanel(
         ),
         label = "liquidPressScale"
     )
+    val wavePrimary = remember { Path() }
+    val waveSecondary = remember { Path() }
 
-    // Dual-axis Fresnel refraction border: razor-crisp white specular top-left fading into chromatic aqua bottom-right
-    val borderBrush = Brush.linearGradient(
-        colors = listOf(
-            if (colors.isDark) Color.White.copy(alpha = 0.52f) else Color.White.copy(alpha = 0.96f),
-            accentBorder?.copy(alpha = 0.78f) ?: colors.glassBorderTop.copy(alpha = 0.65f),
-            colors.glassBorderBottom,
-            accentBorder?.copy(alpha = 0.36f) ?: colors.accentPrimary.copy(alpha = if (colors.isDark) 0.16f else 0.14f)
+    // Dual-axis Fresnel optical refraction border
+    val borderBrush = if (liquidGlass) {
+        Brush.linearGradient(
+            colors = listOf(
+                if (colors.isDark) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.96f),
+                accentBorder?.copy(alpha = if (colors.isDark) 0.80f else 0.82f)
+                    ?: Color(0xFFEAF7FF).copy(alpha = if (colors.isDark) 0.22f else 0.82f),
+                colors.glassBorderBottom,
+                accentBorder?.copy(alpha = if (colors.isDark) 0.44f else 0.44f)
+                    ?: Color(0xFFEAF7FF).copy(alpha = if (colors.isDark) 0.16f else 0.36f),
+                if (colors.isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.78f)
+            )
         )
-    )
-    // Multi-stop hydro-glass body gradient simulating light passing through curved water
-    val liquidBodyBrush = Brush.verticalGradient(
-        colors = listOf(
-            resolvedTint.copy(alpha = (resolvedTint.alpha * 1.16f).coerceAtMost(0.95f)),
-            resolvedTint.copy(alpha = (resolvedTint.alpha * 0.94f).coerceAtLeast(0.06f)),
-            if (colors.isDark) colors.glassBottomDepth else resolvedTint.copy(alpha = (resolvedTint.alpha * 0.86f).coerceAtLeast(0.55f))
+    } else {
+        Brush.linearGradient(
+            colors = listOf(
+                accentBorder?.copy(alpha = 0.55f) ?: colors.glassBorderBottom,
+                accentBorder?.copy(alpha = 0.35f) ?: colors.glassBorderBottom
+            )
         )
-    )
+    }
 
-    val shadowMod = if (elevationShadow > 0.dp) {
+    // Multi-stop optical water-glass body: 100% pure deep black in Dark Mode, pure crystal water in Light Mode
+    val liquidBodyBrush = if (!liquidGlass) {
+        val solidBase = if (colors.isDark) colors.elevated else colors.surface
+        Brush.verticalGradient(listOf(solidBase, solidBase))
+    } else if (colors.isDark) {
+        if (resolvedTint.alpha < 0.95f) {
+            // Accent-tinted active pills/buttons keep crisp tint over pure #000000 black
+            Brush.verticalGradient(
+                colors = listOf(
+                    resolvedTint.copy(alpha = resolvedTint.alpha.coerceAtMost(0.28f)),
+                    Color(0xF2020202),
+                    Color.Black
+                )
+            )
+        } else {
+            // Standard cards, dialogs & dark panels stay 100% pure deep black
+            Brush.verticalGradient(
+                colors = listOf(
+                    resolvedTint,
+                    Color.Black
+                )
+            )
+        }
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = (resolvedTint.alpha * 1.06f).coerceIn(0.58f, 0.90f)),
+                Color(0xCCF2FAFF).copy(alpha = (resolvedTint.alpha * 0.80f).coerceIn(0.44f, 0.78f)),
+                resolvedTint.copy(alpha = (resolvedTint.alpha * 0.68f).coerceIn(0.36f, 0.70f))
+            )
+        )
+    }
+
+    val shadowMod = if (elevationShadow > 0.dp && !colors.isDark) {
         Modifier.shadow(
             elevation = elevationShadow,
             shape = shape,
-            ambientColor = (accentBorder ?: colors.accentPrimary).copy(alpha = if (colors.isDark) 0.28f else 0.16f),
-            spotColor = (accentBorder ?: colors.accentPrimary).copy(alpha = if (colors.isDark) 0.24f else 0.14f)
+            ambientColor = (accentBorder ?: colors.accentPrimary).copy(alpha = 0.16f),
+            spotColor = (accentBorder ?: colors.accentPrimary).copy(alpha = 0.13f)
         )
     } else Modifier
 
@@ -360,49 +722,24 @@ fun GlassPanel(
             .clip(shape)
             .background(brush = liquidBodyBrush)
             .drawWithContent {
-                drawContent()
-                // 1. Curved liquid meniscus dome reflection along top surface
-                val topSheenHeight = (size.height * 0.38f).coerceIn(10f, 72f)
-                drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            colors.glassMeniscus,
-                            colors.glassMeniscus.copy(alpha = 0.12f),
-                            Color.Transparent
-                        ),
-                        startY = 0f,
-                        endY = topSheenHeight
-                    ),
-                    topLeft = Offset(size.width * 0.03f, 1.2f),
-                    size = Size(size.width * 0.94f, topSheenHeight),
-                    cornerRadius = CornerRadius(topSheenHeight * 0.7f, topSheenHeight * 0.7f)
-                )
-                // 2. Crisp specular top rim light hairline (liquid glass refraction edge)
-                drawLine(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            Color.White.copy(alpha = if (colors.isDark) 0.42f else 0.92f),
-                            Color.White.copy(alpha = if (colors.isDark) 0.26f else 0.70f),
-                            Color.Transparent
-                        )
-                    ),
-                    start = Offset(size.width * 0.10f, 1.5f),
-                    end = Offset(size.width * 0.90f, 1.5f),
-                    strokeWidth = 1.6f
-                )
-                // 3. Subtle bottom internal caustic bounce
-                val causticColor = accentBorder ?: colors.accentPrimary
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            causticColor.copy(alpha = if (colors.isDark) 0.08f else 0.055f)
-                        ),
-                        startY = size.height * 0.72f,
-                        endY = size.height
+                // Draw pure liquid water texture BEHIND child content so text & icons stay 100% sharp!
+                if (liquidGlass && resolvedTextureIntensity > 0.01f) {
+                    drawPureWaterLiquidTexture(
+                        isDark = colors.isDark,
+                        wavePathPrimary = wavePrimary,
+                        wavePathSecondary = waveSecondary,
+                        ripplePhase = ripplePhase,
+                        intensity = resolvedTextureIntensity,
+                        subtleAccent = accentBorder
                     )
-                )
+                }
+                drawContent()
+                if (liquidGlass && resolvedTextureIntensity > 0.01f) {
+                    drawPureWaterLiquidEdgeRims(
+                        isDark = colors.isDark,
+                        intensity = resolvedTextureIntensity.coerceAtMost(1.85f)
+                    )
+                }
             }
             .border(width = borderWidth, brush = borderBrush, shape = shape)
             .then(clickMod),

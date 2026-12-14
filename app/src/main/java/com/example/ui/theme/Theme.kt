@@ -29,6 +29,11 @@ private val AuraDarkColorScheme = darkColorScheme(
     onSurface = DarkAuraGlassColors.textPrimary,
     surfaceVariant = ObsidianElevated,
     onSurfaceVariant = DarkAuraGlassColors.textSecondary,
+    surfaceContainerLowest = ObsidianDeep,
+    surfaceContainerLow = ObsidianDeep,
+    surfaceContainer = ObsidianSurface,
+    surfaceContainerHigh = ObsidianElevated,
+    surfaceContainerHighest = GlassFillStrong,
     outline = DarkAuraGlassColors.glassBorderTop,
     outlineVariant = DarkAuraGlassColors.glassBorderBottom
 )
@@ -55,10 +60,14 @@ private val AuraLightColorScheme = lightColorScheme(
 )
 
 val LocalAuraGlassColors = staticCompositionLocalOf { LightAuraGlassColors }
+val LocalWaterLiquidGlassEnabled = staticCompositionLocalOf { true }
 
 object AuraGlassTheme {
     val colors: AuraGlassColors
         @Composable get() = LocalAuraGlassColors.current
+
+    val liquidGlassEnabled: Boolean
+        @Composable get() = LocalWaterLiquidGlassEnabled.current
 }
 
 val AuraShapes = Shapes(
@@ -80,13 +89,17 @@ fun resolveDarkTheme(themeMode: AppThemeMode): Boolean {
 @Composable
 fun AuraPlayTheme(
     themeMode: AppThemeMode = AppThemeMode.LIGHT,
+    liquidGlassEnabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val isDark = resolveDarkTheme(themeMode)
     val glassColors = if (isDark) DarkAuraGlassColors else LightAuraGlassColors
     val m3Scheme = if (isDark) AuraDarkColorScheme else AuraLightColorScheme
 
-    CompositionLocalProvider(LocalAuraGlassColors provides glassColors) {
+    CompositionLocalProvider(
+        LocalAuraGlassColors provides glassColors,
+        LocalWaterLiquidGlassEnabled provides liquidGlassEnabled
+    ) {
         MaterialTheme(
             colorScheme = m3Scheme,
             typography = AuraTypography,

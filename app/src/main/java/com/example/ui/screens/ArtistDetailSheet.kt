@@ -61,79 +61,52 @@ fun ArtistAvatarCard(
     modifier: Modifier = Modifier
 ) {
     val colors = AuraGlassTheme.colors
-    GlassPanel(
+    Column(
         modifier = modifier
-            .width(110.dp)
+            .width(56.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 2.dp)
             .testTag("artist_card_${artist.id}"),
-        shape = RoundedCornerShape(24.dp),
-        tintColor = colors.glassMedium,
-        borderWidth = 1.05.dp,
-        accentBorder = colors.accentPrimary.copy(alpha = 0.44f),
-        elevationShadow = if (colors.isDark) 10.dp else 6.dp,
-        onClick = onClick
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Column(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 9.dp, vertical = 11.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(if (colors.isDark) Color(0xFF0A0C10) else colors.glassMedium)
+                .border(
+                    width = 1.6.dp,
+                    brush = Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (colors.isDark) 0.72f else 0.95f),
+                            colors.accentPrimary,
+                            colors.accentEmerald
+                        )
+                    ),
+                    shape = CircleShape
+                )
+                .padding(2.5.dp)
         ) {
-            Box(
+            TrackArtwork(
+                artworkUrl = artist.imageUrl,
+                localKey = artist.localArtworkKey,
+                contentDescription = artist.name,
                 modifier = Modifier
-                    .size(70.dp)
-                    .shadow(
-                        elevation = 8.dp,
-                        shape = CircleShape,
-                        ambientColor = colors.accentPrimary.copy(alpha = 0.35f)
-                    )
+                    .fillMaxSize()
                     .clip(CircleShape)
-                    .border(
-                        width = 1.75.dp,
-                        brush = Brush.linearGradient(
-                            listOf(
-                                Color.White.copy(alpha = 0.85f),
-                                colors.accentPrimary,
-                                colors.accentEmerald
-                            )
-                        ),
-                        shape = CircleShape
-                    )
-                    .padding(2.5.dp)
-            ) {
-                TrackArtwork(
-                    artworkUrl = artist.imageUrl,
-                    localKey = artist.localArtworkKey,
-                    contentDescription = artist.name,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(CircleShape)
-                )
-            }
-            Text(
-                text = artist.name,
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
             )
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(colors.accentPrimary.copy(alpha = if (colors.isDark) 0.16f else 0.10f))
-                    .padding(horizontal = 7.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = artist.category,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.accentPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
-                )
-            }
         }
+        Text(
+            text = artist.name,
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 

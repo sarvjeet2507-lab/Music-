@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -18,8 +19,13 @@ import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -96,12 +102,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.local.TrackEntity
 import com.example.data.remote.SpotifyApi
 import com.example.ui.components.DynamicAuraBackground
 import com.example.ui.components.FloatingGlassMiniPlayer
 import com.example.ui.components.GlassPanel
+import com.example.ui.components.PureWaterLiquidDroplet
 import com.example.ui.screens.AddAudioSourceDialog
 import com.example.ui.screens.AddToPlaylistDialog
 import com.example.ui.screens.AlbumDetailOverlay
@@ -164,12 +172,16 @@ private fun AuraPlayRootHost(
 
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
+        window.setBackgroundDrawable(ColorDrawable(if (isDark) AndroidColor.BLACK else AndroidColor.WHITE))
         val insetsController = WindowCompat.getInsetsController(window, view)
         insetsController.isAppearanceLightStatusBars = !isDark
         insetsController.isAppearanceLightNavigationBars = !isDark
     }
 
-    AuraPlayTheme(themeMode = themeMode) {
+    AuraPlayTheme(
+        themeMode = themeMode,
+        liquidGlassEnabled = uiState.settings.dynamicBlurEnabled
+    ) {
         AuraPlayRootApp(viewModel = viewModel)
     }
 }
@@ -312,6 +324,7 @@ private fun AuraPlayRootApp(
                                 bottomInsetPadding = bottomContentPadding,
                                 onOpenSearchTab = { viewModel.selectTab(MainTab.SEARCH) },
                                 onSelectCategory = viewModel::selectCategory,
+                                onRefreshCategorySection = viewModel::refreshCategorySection,
                                 onSelectEra = viewModel::selectEra,
                                 onPlayTracks = { list, index, shuffle, albumTitle ->
                                     ensureNotificationPermissionForPlayback()
@@ -518,9 +531,6 @@ private fun AuraPlayRootApp(
                 onSeekToFraction = viewModel::seekToFraction,
                 onToggleShuffle = viewModel::toggleShuffle,
                 onCycleRepeat = viewModel::cycleRepeatMode,
-                onToggleAutoNext = {
-                    viewModel.setAutoNextEnabled(!uiState.settings.autoNextEnabled)
-                },
                 onCycleSpeed = {
                     val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f)
                     val curIdx = speeds.indexOfFirst { abs(it - uiState.playback.playbackSpeed) < 0.05f }
@@ -639,21 +649,45 @@ private fun LiquidGlassFloatingDock(
         }
     }
 
+    val liquidGlass = AuraGlassTheme.liquidGlassEnabled
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    val dockWaterTransition = rememberInfiniteTransition(label = "dockLiquidWaterFlow")
+    val dockWavePhase by if (liquidGlass && isResumed) {
+        dockWaterTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * Math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 8400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "dockWavePhase"
+        )
+    } else {
+        remember { mutableFloatStateOf(0.85f) }
+    }
+
     GlassPanel(
         modifier = Modifier
             .fillMaxWidth()
             .height(68.dp)
-            .shadow(
-                elevation = if (colors.isDark) 22.dp else 14.dp,
-                shape = RoundedCornerShape(34.dp),
-                ambientColor = colors.accentPrimary.copy(alpha = if (colors.isDark) 0.30f else 0.16f),
-                spotColor = colors.accentPrimary.copy(alpha = if (colors.isDark) 0.25f else 0.14f)
+            .then(
+                if (!colors.isDark && liquidGlass) {
+                    Modifier.shadow(
+                        elevation = 16.dp,
+                        shape = RoundedCornerShape(36.dp),
+                        ambientColor = colors.accentPrimary.copy(alpha = 0.18f),
+                        spotColor = colors.accentPrimary.copy(alpha = 0.14f)
+                    )
+                } else Modifier
             )
             .testTag("liquid_glass_dock"),
-        shape = RoundedCornerShape(34.dp),
-        tintColor = colors.glassStrong,
-        borderWidth = 1.25.dp,
-        accentBorder = colors.glassBorderTop
+        shape = RoundedCornerShape(36.dp),
+        tintColor = if (colors.isDark) Color(0xFF06080B) else Color(0xC2FFFFFF),
+        borderWidth = 1.4.dp,
+        accentBorder = if (colors.isDark) Color(0xFFCDEEFF).copy(alpha = 0.62f) else Color.White,
+        waterTextureIntensity = if (colors.isDark) 3.0f else 1.75f,
+        ripplePhase = dockWavePhase + dropletIndex.value * 0.65f
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -707,60 +741,20 @@ private fun LiquidGlassFloatingDock(
             val motionDelta = abs(dropletIndex.value - selectedIndex.toFloat()).coerceIn(0f, 1f)
             val liquidStretch = (motionDelta * 0.85f + dragVelocityBoost * 0.65f).coerceIn(0f, 1f)
 
-            // GPU-composited Liquid Water Droplet Capsule (zero-relayout butter motion)
-            Box(
+            // GPU-composited 100% Pure Crystal-Clear Water Droplet Lens with living water ripple texture
+            PureWaterLiquidDroplet(
                 modifier = Modifier
                     .width(slotWidthDp)
                     .fillMaxHeight()
                     .graphicsLayer {
                         translationX = dropletIndex.value * slotWidthPx
-                        scaleX = 1f + liquidStretch * 0.14f
-                        scaleY = 1f - liquidStretch * 0.055f
-                    }
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            colors = if (colors.isDark) {
-                                listOf(
-                                    colors.accentPrimary.copy(alpha = 0.30f),
-                                    colors.accentEmerald.copy(alpha = 0.16f)
-                                )
-                            } else {
-                                listOf(
-                                    colors.accentPrimary.copy(alpha = 0.22f),
-                                    colors.accentEmerald.copy(alpha = 0.12f)
-                                )
-                            }
-                        )
-                    )
-                    .drawWithContent {
-                        drawContent()
-                        // Curved liquid meniscus top highlight inside the moving water droplet
-                        drawRoundRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = if (colors.isDark) 0.34f else 0.78f),
-                                    Color.White.copy(alpha = 0.04f),
-                                    Color.Transparent
-                                ),
-                                startY = 0f,
-                                endY = size.height * 0.45f
-                            ),
-                            topLeft = Offset(size.width * 0.08f, 2f),
-                            size = Size(size.width * 0.84f, size.height * 0.42f),
-                            cornerRadius = CornerRadius(size.height * 0.45f, size.height * 0.45f)
-                        )
-                    }
-                    .border(
-                        width = 1.dp,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                colors.accentPrimary.copy(alpha = 0.72f),
-                                colors.glassBorderBottom
-                            )
-                        ),
-                        shape = RoundedCornerShape(28.dp)
-                    )
+                        scaleX = 1f + liquidStretch * 0.16f
+                        scaleY = 1f - liquidStretch * 0.065f
+                    },
+                shape = RoundedCornerShape(30.dp),
+                motionPhase = dropletIndex.value + liquidStretch * 1.2f,
+                animateAmbientRipple = true,
+                textureIntensity = if (colors.isDark) 3.0f else 2.65f
             )
 
             Row(
@@ -877,41 +871,51 @@ private fun GlassSideNavigationRail(
         ) {
             items.forEach { item ->
                 val selected = selectedTab == item.tab
-                Column(
+                Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(18.dp))
-                        .background(if (selected) colors.accentPrimary.copy(alpha = 0.18f) else Color.Transparent)
                         .clickable { onSelectTab(item.tab) }
-                        .padding(horizontal = 10.dp, vertical = 10.dp)
                         .testTag("rail_tab_${item.tab.route}"),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(contentAlignment = Alignment.TopEnd) {
-                        Icon(
-                            imageVector = item.icon,
-                            contentDescription = stringResource(item.labelRes),
-                            tint = if (selected) colors.accentPrimary else colors.textMuted,
-                            modifier = Modifier.size(22.dp)
+                    if (selected) {
+                        PureWaterLiquidDroplet(
+                            modifier = Modifier.matchParentSize(),
+                            shape = RoundedCornerShape(18.dp),
+                            animateAmbientRipple = true
                         )
-                        if (item.tab == MainTab.DOWNLOADS && (downloadCount > 0 || isDownloading)) {
-                            Box(
-                                modifier = Modifier
-                                    .offset(x = 6.dp, y = (-4).dp)
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isDownloading) colors.accentPrimary else colors.accentEmerald)
-                            )
-                        }
                     }
-                    Text(
-                        text = stringResource(item.labelRes),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (selected) colors.accentPrimary else colors.textMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.TopEnd) {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = stringResource(item.labelRes),
+                                tint = if (selected) colors.accentPrimary else colors.textMuted,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            if (item.tab == MainTab.DOWNLOADS && (downloadCount > 0 || isDownloading)) {
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = 6.dp, y = (-4).dp)
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isDownloading) colors.accentPrimary else colors.accentEmerald)
+                                )
+                            }
+                        }
+                        Text(
+                            text = stringResource(item.labelRes),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (selected) colors.accentPrimary else colors.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }

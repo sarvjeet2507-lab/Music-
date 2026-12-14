@@ -244,6 +244,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val categoryRefreshSeeds = mutableMapOf<MusicCategory, Int>()
     private var searchJob: Job? = null
     private var artistJob: Job? = null
+    private var catalogLoadJob: Job? = null
     private var sameCategoryQueueJob: Job? = null
     private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -762,6 +763,38 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         loadCategory(category, isManualRefresh = false, era = eraForCategory)
     }
 
+    /**
+     * Double-tapping any category/section chip refreshes ONLY that exact section with its
+     * New & Trending songs (Hindi -> New & Trending Hindi, Bhojpuri -> New & Trending Bhojpuri, etc.).
+     */
+    fun refreshCategorySection(category: MusicCategory) {
+        val wasSameCategory = _selectedCategory.value == category
+        _selectedCategory.value = category
+        val fetchCategory = if (category == MusicCategory.ALL_SONGS || category == MusicCategory.LATEST_HITS) {
+            MusicCategory.LATEST_HITS
+        } else {
+            category
+        }
+        val nextSeed = (categoryRefreshSeeds[fetchCategory] ?: 0) + 1
+        categoryRefreshSeeds[fetchCategory] = nextSeed
+        _hasMoreCatalogSongs.value = fetchCategory != MusicCategory.FULL_MIXES
+        _isShowingTrendingRefresh.value = true
+        val effectiveEra = if (fetchCategory == MusicCategory.OLD_HINDI) SongEra.OLD else SongEra.NEW
+        val toastLabel = if (category == MusicCategory.ALL_SONGS || category == MusicCategory.LATEST_HITS) {
+            "New & Trending"
+        } else {
+            "New & Trending ${category.label}"
+        }
+        loadCategory(
+            category = fetchCategory,
+            isManualRefresh = true,
+            refreshSeed = nextSeed,
+            era = effectiveEra,
+            excludePreviousTracks = wasSameCategory,
+            refreshToastLabel = toastLabel
+        )
+    }
+
     fun selectEra(era: SongEra) {
         if (_selectedEra.value == era && !_isShowingTrendingRefresh.value) return
         _selectedEra.value = era
@@ -771,22 +804,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Pull-down refresh keeps the active category chip (e.g. All Songs) unchanged
-     * while loading fresh New & Trending songs right onto the Home screen.
+     * Pull-down refresh keeps the active section selected and loads fresh
+     * New & Trending songs specifically for THAT active section (All Songs -> All New & Trending,
+     * Hindi -> New & Trending Hindi, Bhojpuri -> New & Trending Bhojpuri, etc.).
      */
     fun refreshCurrentCategory() {
         if (_isRefreshingHome.value) return
-        val trendingCategory = MusicCategory.LATEST_HITS
-        val nextSeed = (categoryRefreshSeeds[trendingCategory] ?: 0) + 1
-        categoryRefreshSeeds[trendingCategory] = nextSeed
-        _hasMoreCatalogSongs.value = true
-        _isShowingTrendingRefresh.value = true
-        loadCategory(
-            category = trendingCategory,
-            isManualRefresh = true,
-            refreshSeed = nextSeed,
-            era = SongEra.NEW
-        )
+        refreshCategorySection(_selectedCategory.value)
     }
 
     /**
@@ -803,7 +827,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
         val selectedCategorySnapshot = _selectedCategory.value
         val trendingModeSnapshot = _isShowingTrendingRefresh.value
-        val fetchCategory = if (trendingModeSnapshot) MusicCategory.LATEST_HITS else selectedCategorySnapshot
+        val fetchCategory = if (trendingModeSnapshot &&
+            (selectedCategorySnapshot == MusicCategory.ALL_SONGS || selectedCategorySnapshot == MusicCategory.LATEST_HITS)
+        ) {
+            MusicCategory.LATEST_HITS
+        } else {
+            selectedCategorySnapshot
+        }
         if (fetchCategory == MusicCategory.FULL_MIXES) return
         val eraSnapshot = _selectedEra.value
 
@@ -814,8 +844,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val existingTitles = TrackDeduplicator.titleKeysOf(currentList)
             val nextPage = currentCatalogPage + 1
             val effectiveEra = when {
-                trendingModeSnapshot -> SongEra.NEW
                 fetchCategory == MusicCategory.OLD_HINDI -> SongEra.OLD
+                trendingModeSnapshot -> SongEra.NEW
                 else -> eraSnapshot
             }
             val seed = categoryRefreshSeeds[fetchCategory] ?: 0
@@ -859,21 +889,22 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         category: MusicCategory,
         isManualRefresh: Boolean = false,
         refreshSeed: Int = categoryRefreshSeeds[category] ?: 0,
-        era: SongEra = _selectedEra.value
+        era: SongEra = _selectedEra.value,
+        excludePreviousTracks: Boolean = isManualRefresh,
+        refreshToastLabel: String = category.label
     ) {
-        viewModelScope.launch {
+        catalogLoadJob?.cancel()
+        catalogLoadJob = viewModelScope.launch {
             _isLoadingCatalog.value = true
-            if (isManualRefresh) {
-                _isRefreshingHome.value = true
-            }
+            _isRefreshingHome.value = isManualRefresh
             currentCatalogPage = 1
             _hasMoreCatalogSongs.value = category != MusicCategory.FULL_MIXES
-            val excludeIds = if (isManualRefresh) {
+            val excludeIds = if (excludePreviousTracks) {
                 _catalogTracks.value.map { it.id }.toSet()
             } else {
                 emptySet()
             }
-            val excludeTitles = if (isManualRefresh) {
+            val excludeTitles = if (excludePreviousTracks) {
                 TrackDeduplicator.titleKeysOf(_catalogTracks.value)
             } else {
                 emptySet()
@@ -900,13 +931,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 loadedTracks = uniqueTracks
                 _catalogTracks.value = uniqueTracks
                 if (isManualRefresh) {
-                    _snackbarMessages.tryEmit("Refreshed • ${uniqueTracks.size} New & Trending songs")
+                    _snackbarMessages.tryEmit("Refreshed $refreshToastLabel • ${uniqueTracks.size} songs")
                 }
             }.onFailure {
                 if (!_isOnline.value) {
                     _snackbarMessages.tryEmit("Offline mode: showing cached & downloaded tracks.")
                 } else if (isManualRefresh) {
-                    _snackbarMessages.tryEmit("Could not refresh right now — check connection.")
+                    _snackbarMessages.tryEmit("Could not refresh $refreshToastLabel right now — check connection.")
                 }
             }
             _isLoadingCatalog.value = false

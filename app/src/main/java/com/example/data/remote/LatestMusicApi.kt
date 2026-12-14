@@ -31,7 +31,6 @@ enum class MusicCategory(
     ALL_SONGS("All Songs", "hindi bollywood punjabi bhojpuri haryanvi song 2026", "all hit songs india global", null, "aurora", supportsEraFilter = true),
     HINDI("Hindi", "new hindi bollywood song 2026", "hindi hit song", null, "solstice", supportsEraFilter = true),
     LATEST_HITS("New & Trending", "new hindi bollywood song 2026", "viral trending songs india 2026", null, "aurora"),
-    OLD_HINDI("50s–90s Gold", "old hindi 50s 60s 70s 80s 90s classic", "kishore kumar lata mangeshkar rafi mukesh", null, "horizon", supportsEraFilter = false),
     BHOJPURI("Bhojpuri", "bhojpuri hit song 2026", "pawan singh khesari lal bhojpuri", null, "aurora", supportsEraFilter = true),
     PUNJABI("Punjabi", "punjabi hit song 2026", "diljit sidhu karan aujla punjabi", null, "solstice", supportsEraFilter = true),
     HARYANVI("Haryanvi", "haryanvi hit song 2026", "masoom sharma sapna choudhary haryanvi", null, "velvet", supportsEraFilter = true),
@@ -49,7 +48,8 @@ enum class MusicCategory(
     PHONK("Phonk", "phonk drift bass 2026", "brazilian phonk", null, "velvet"),
     HIP_HOP("Hip-Hop", "desi hip hop rap 2026", "indian global hip hop rap", "Hip-Hop/Rap", "velvet"),
     CHILL("Lo-Fi & Chill", "lofi hindi chill 2026", "chill acoustic beats", null, "horizon"),
-    FULL_MIXES("Full Mixes", "", "", null, "aurora")
+    FULL_MIXES("Full Mixes", "", "", null, "aurora"),
+    OLD_HINDI("50s–90s Gold", "old hindi 50s 60s 70s 80s 90s classic", "kishore kumar lata mangeshkar rafi mukesh", null, "horizon", supportsEraFilter = false)
 }
 
 data class MusicAlbum(

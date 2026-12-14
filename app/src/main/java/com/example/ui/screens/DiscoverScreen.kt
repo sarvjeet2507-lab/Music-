@@ -37,11 +37,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +71,7 @@ import com.example.data.remote.MusicCategory
 import com.example.data.remote.SongEra
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.GlassTrackRow
+import com.example.ui.components.PureWaterLiquidDroplet
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.formatTimeMs
 import com.example.ui.theme.AuraGlassTheme
@@ -78,6 +85,7 @@ fun DiscoverScreen(
     bottomInsetPadding: Dp,
     onOpenSearchTab: () -> Unit,
     onSelectCategory: (MusicCategory) -> Unit,
+    onRefreshCategorySection: (MusicCategory) -> Unit,
     onSelectEra: (SongEra) -> Unit,
     onPlayTracks: (List<TrackEntity>, Int, Boolean?, String?) -> Unit,
     onDownloadTrack: (TrackEntity) -> Unit,
@@ -94,6 +102,10 @@ fun DiscoverScreen(
 
     val listState = rememberLazyListState()
     val pullRefreshState = rememberPullToRefreshState()
+    val scope = rememberCoroutineScope()
+    var lastTappedCategory by remember { mutableStateOf<MusicCategory?>(null) }
+    var lastCategoryTapTimeMs by remember { mutableLongStateOf(0L) }
+    var lastHeaderTapTimeMs by remember { mutableLongStateOf(0L) }
 
     // Automatically load more unique non-repeating songs when user scrolls up toward the bottom
     val shouldAutoLoadMore by remember(
@@ -224,17 +236,15 @@ fun DiscoverScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = if (uiState.settings.offlineOnlyMode) {
-                                "Offline Vault • Zero data"
-                            } else {
-                                "All Songs 1950s–Dec 2026"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (uiState.settings.offlineOnlyMode) {
+                            Text(
+                                text = "Offline Vault • Zero data",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 
@@ -285,7 +295,7 @@ fun DiscoverScreen(
                         )
                     }
                     Text(
-                        text = "Search any song 1950s–Dec 2026, singer, DJ…",
+                        text = "Search any song, singer, DJ…",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textMuted,
                         maxLines = 1,
@@ -316,14 +326,29 @@ fun DiscoverScreen(
                     GlassPanel(
                         shape = CircleShape,
                         tintColor = if (selected) {
-                            colors.accentPrimary.copy(alpha = if (colors.isDark) 0.26f else 0.20f)
+                            colors.accentPrimary.copy(alpha = if (colors.isDark) 0.24f else 0.20f)
                         } else {
                             colors.glassMedium
                         },
                         borderWidth = if (selected) 1.25.dp else 1.dp,
                         accentBorder = if (selected) colors.accentPrimary else null,
                         elevationShadow = if (selected) 10.dp else 0.dp,
-                        onClick = { onSelectCategory(category) },
+                        onClick = {
+                            val now = SystemClock.elapsedRealtime()
+                            val isDoubleTap = lastTappedCategory == category && (now - lastCategoryTapTimeMs) <= 450L
+                            if (isDoubleTap) {
+                                lastTappedCategory = null
+                                lastCategoryTapTimeMs = 0L
+                                onRefreshCategorySection(category)
+                                scope.launch { listState.animateScrollToItem(0) }
+                            } else {
+                                lastTappedCategory = category
+                                lastCategoryTapTimeMs = now
+                                if (uiState.selectedCategory != category || uiState.isShowingTrendingRefresh) {
+                                    onSelectCategory(category)
+                                }
+                            }
+                        },
                         modifier = Modifier.testTag("category_chip_${category.name.lowercase()}")
                     ) {
                         Row(
@@ -430,7 +455,23 @@ fun DiscoverScreen(
                 else -> ""
             }
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable {
+                        val now = SystemClock.elapsedRealtime()
+                        if ((now - lastHeaderTapTimeMs) <= 450L) {
+                            lastHeaderTapTimeMs = 0L
+                            if (uiState.isShowingTrendingRefresh) {
+                                onRefreshHome()
+                            } else {
+                                onRefreshCategorySection(uiState.selectedCategory)
+                            }
+                        } else {
+                            lastHeaderTapTimeMs = now
+                        }
+                    }
+                    .testTag("section_header_double_tap"),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -456,7 +497,15 @@ fun DiscoverScreen(
                     Text(
                         text = when {
                             uiState.settings.offlineOnlyMode -> "Offline Ready (${tracks.size})"
-                            uiState.isShowingTrendingRefresh -> "New & Trending"
+                            uiState.isShowingTrendingRefresh -> {
+                                if (uiState.selectedCategory == MusicCategory.ALL_SONGS ||
+                                    uiState.selectedCategory == MusicCategory.LATEST_HITS
+                                ) {
+                                    "New & Trending"
+                                } else {
+                                    "New & Trending ${uiState.selectedCategory.label}"
+                                }
+                            }
                             uiState.selectedCategory == MusicCategory.ALL_SONGS -> "${eraPrefix}All Songs"
                             else -> "$eraPrefix${uiState.selectedCategory.label} Songs"
                         },
@@ -640,44 +689,17 @@ private fun LiquidSegmentedEraBar(
             val slotWidth = maxWidth / eras.size
             val slotWidthPx = with(density) { slotWidth.toPx() }
 
-            // Sliding liquid emerald water droplet indicator
-            Box(
+            // Sliding 100% pure crystal-clear liquid water droplet indicator
+            PureWaterLiquidDroplet(
                 modifier = Modifier
                     .width(slotWidth)
                     .fillMaxHeight()
                     .graphicsLayer {
                         translationX = animatedIndex * slotWidthPx
-                    }
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                colors.accentEmerald.copy(alpha = if (colors.isDark) 0.34f else 0.24f),
-                                colors.accentPrimary.copy(alpha = if (colors.isDark) 0.20f else 0.14f)
-                            )
-                        )
-                    )
-                    .drawWithContent {
-                        drawContent()
-                        drawRoundRect(
-                            brush = Brush.verticalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = if (colors.isDark) 0.34f else 0.78f),
-                                    Color.Transparent
-                                ),
-                                startY = 0f,
-                                endY = size.height * 0.48f
-                            ),
-                            topLeft = Offset(size.width * 0.08f, 1.5f),
-                            size = Size(size.width * 0.84f, size.height * 0.44f),
-                            cornerRadius = CornerRadius(size.height * 0.45f, size.height * 0.45f)
-                        )
-                    }
-                    .border(
-                        width = 1.dp,
-                        color = colors.accentEmerald.copy(alpha = 0.65f),
-                        shape = RoundedCornerShape(18.dp)
-                    )
+                    },
+                shape = RoundedCornerShape(18.dp),
+                motionPhase = animatedIndex,
+                animateAmbientRipple = true
             )
 
             Row(
