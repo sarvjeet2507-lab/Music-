@@ -50,6 +50,7 @@ import com.example.R
 import com.example.data.local.TrackEntity
 import com.example.data.remote.MusicAlbum
 import com.example.data.remote.MusicArtist
+import com.example.data.remote.SingerGroup
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.GlassTrackRow
 import com.example.ui.components.TrackArtwork
@@ -87,6 +88,7 @@ fun SearchScreen(
     onDeleteSearchHistory: (String) -> Unit,
     onClearSearchHistory: () -> Unit,
     onClearPlayHistory: () -> Unit,
+    onSelectSingerGroup: (SingerGroup) -> Unit,
     onOpenArtist: (MusicArtist, Boolean) -> Unit,
     onOpenAlbum: (MusicAlbum) -> Unit,
     onPlayAlbum: (MusicAlbum) -> Unit,
@@ -223,6 +225,101 @@ fun SearchScreen(
         }
 
         if (uiState.searchQuery.isBlank()) {
+            // Top Singers & Artists Hub moved from Home into Search
+            item(key = "search_top_singers_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(colors.accentPrimary.copy(alpha = if (colors.isDark) 0.18f else 0.12f))
+                                .border(
+                                    width = 0.8.dp,
+                                    color = colors.accentPrimary.copy(alpha = 0.35f),
+                                    shape = CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = AuraIcons.ArtistMic,
+                                contentDescription = null,
+                                tint = colors.accentPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Text(
+                            text = if (uiState.selectedSingerGroup == SingerGroup.LOFI) {
+                                "Lo-Fi • All Singers"
+                            } else {
+                                "Top Singers & Artists"
+                            },
+                            style = MaterialTheme.typography.titleLarge,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    GlassPanel(
+                        shape = CircleShape,
+                        tintColor = colors.glassMedium
+                    ) {
+                        Text(
+                            text = "${uiState.featuredSingersForGroup.size} artists",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.accentPrimary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+
+            item(key = "search_singer_group_filters") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    items(SingerGroup.entries, key = { it.name }) { group ->
+                        val selected = uiState.selectedSingerGroup == group
+                        GlassPanel(
+                            shape = CircleShape,
+                            tintColor = if (selected) {
+                                colors.accentEmerald.copy(alpha = if (colors.isDark) 0.24f else 0.18f)
+                            } else {
+                                colors.glassMedium
+                            },
+                            accentBorder = if (selected) colors.accentEmerald else null,
+                            onClick = { onSelectSingerGroup(group) },
+                            modifier = Modifier.testTag("singer_group_${group.name.lowercase()}")
+                        ) {
+                            Text(
+                                text = group.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) colors.accentEmerald else colors.textSecondary,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "search_all_singers_carousel") {
+                val openInLofiMode = uiState.selectedSingerGroup == SingerGroup.LOFI
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                    items(uiState.featuredSingersForGroup, key = { "srch_hub_${it.id}" }) { artist ->
+                        ArtistAvatarCard(
+                            artist = artist,
+                            onClick = { onOpenArtist(artist, openInLofiMode) }
+                        )
+                    }
+                }
+            }
+
             // Search History Section
             if (searchHistory.isNotEmpty()) {
                 item(key = "search_history_header") {
@@ -378,25 +475,6 @@ fun SearchScreen(
                         activePositionMs = uiState.playback.positionMs,
                         activeDurationMs = uiState.playback.durationMs
                     )
-                }
-            }
-
-            // Browse Top Singers Carousel when Search is Empty
-            item(key = "browse_singers_header") {
-                Text(
-                    text = "All Singers • Tap for Songs & Lo-Fi",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.textPrimary
-                )
-            }
-            item(key = "browse_singers_row") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(uiState.featuredSingersForGroup.take(18), key = { "srch_feat_${it.id}" }) { artist ->
-                        ArtistAvatarCard(
-                            artist = artist,
-                            onClick = { onOpenArtist(artist, false) }
-                        )
-                    }
                 }
             }
 

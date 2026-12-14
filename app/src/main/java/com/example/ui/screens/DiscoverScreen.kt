@@ -64,9 +64,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.TrackEntity
 import com.example.data.remote.MusicAlbum
-import com.example.data.remote.MusicArtist
 import com.example.data.remote.MusicCategory
-import com.example.data.remote.SingerGroup
 import com.example.data.remote.SongEra
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.GlassTrackRow
@@ -77,14 +75,6 @@ import com.example.ui.theme.AuraGlassTheme
 import com.example.ui.theme.AuraIcons
 import com.example.ui.viewmodel.MusicUiState
 
-private val SUGGESTION_VIBES = listOf(
-    "All Mix", "2026 New", "50s–90s Gold", "2000s Hits",
-    "Romantic", "Sad & Soul", "Party DJ", "Bhakti & Sufi",
-    "New Hindi", "Old Hindi", "Bhojpuri", "Punjabi", "Haryanvi",
-    "Bollywood", "South", "Superhit BGM", "English Global",
-    "Regional", "Gym Boost", "Lo-Fi", "Phonk", "Hip-Hop"
-)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DiscoverScreen(
@@ -93,10 +83,6 @@ fun DiscoverScreen(
     onOpenSearchTab: () -> Unit,
     onSelectCategory: (MusicCategory) -> Unit,
     onSelectEra: (SongEra) -> Unit,
-    onSelectSingerGroup: (SingerGroup) -> Unit,
-    onOpenArtist: (MusicArtist, Boolean) -> Unit,
-    onConnectSpotify: () -> Unit,
-    onSuggestNewMusic: (String) -> Unit,
     onOpenAlbum: (MusicAlbum) -> Unit,
     onPlayAlbum: (MusicAlbum) -> Unit,
     onPlayTracks: (List<TrackEntity>, Int, Boolean?, String?) -> Unit,
@@ -111,7 +97,6 @@ fun DiscoverScreen(
     val colors = AuraGlassTheme.colors
     val tracks = uiState.displayedHomeTracks
     val albums = uiState.displayedCatalogAlbums
-    val suggested = uiState.displayedSuggestedTracks
     val recentPlayed = uiState.recentlyPlayedTracks
 
     val listState = rememberLazyListState()
@@ -458,248 +443,7 @@ fun DiscoverScreen(
             }
         }
 
-        // 8. Top Singers & Lo-Fi Artists Hub
-        if (!uiState.settings.offlineOnlyMode) {
-            item(key = "all_singers_header") {
-                LiquidSectionHeader(
-                    icon = AuraIcons.ArtistMic,
-                    title = if (uiState.selectedSingerGroup == SingerGroup.LOFI) {
-                        "Lo-Fi • All Singers"
-                    } else {
-                        "Top Singers & Artists"
-                    },
-                    trailingText = "${uiState.featuredSingersForGroup.size} artists"
-                )
-            }
-
-            item(key = "singer_group_filters") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    items(SingerGroup.entries, key = { it.name }) { group ->
-                        val selected = uiState.selectedSingerGroup == group
-                        GlassPanel(
-                            shape = CircleShape,
-                            tintColor = if (selected) {
-                                colors.accentEmerald.copy(alpha = if (colors.isDark) 0.24f else 0.18f)
-                            } else {
-                                colors.glassMedium
-                            },
-                            accentBorder = if (selected) colors.accentEmerald else null,
-                            onClick = { onSelectSingerGroup(group) },
-                            modifier = Modifier.testTag("singer_group_${group.name.lowercase()}")
-                        ) {
-                            Text(
-                                text = group.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (selected) colors.accentEmerald else colors.textSecondary,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            item(key = "all_singers_carousel") {
-                val openInLofiMode = uiState.selectedSingerGroup == SingerGroup.LOFI
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                    items(uiState.featuredSingersForGroup, key = { it.id }) { artist ->
-                        ArtistAvatarCard(
-                            artist = artist,
-                            onClick = { onOpenArtist(artist, openInLofiMode) }
-                        )
-                    }
-                }
-            }
-
-            // Sleek Compact Full-Length Catalog / Spotify Strip
-            item(key = "spotify_catalog_strip") {
-                val spotify = uiState.spotifySession
-                GlassPanel(
-                    shape = RoundedCornerShape(24.dp),
-                    tintColor = colors.glassMedium,
-                    accentBorder = colors.accentEmerald.copy(alpha = 0.55f),
-                    elevationShadow = if (colors.isDark) 10.dp else 6.dp,
-                    onClick = {
-                        if (spotify.isConnected && uiState.spotifySavedTracks.isNotEmpty()) {
-                            onPlayTracks(uiState.spotifySavedTracks, 0, false, "Spotify Liked Songs")
-                        } else {
-                            onConnectSpotify()
-                        }
-                    },
-                    modifier = Modifier.testTag("home_spotify_banner")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(colors.accentEmerald.copy(alpha = 0.18f))
-                                .border(
-                                    width = 1.dp,
-                                    color = colors.accentEmerald.copy(alpha = 0.45f),
-                                    shape = CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = AuraIcons.SpotifyWaves,
-                                contentDescription = "Spotify Catalog",
-                                tint = colors.accentEmerald,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (spotify.isConnected) {
-                                    "Spotify • ${spotify.displayName.ifBlank { "Synced Library" }}"
-                                } else {
-                                    "Full-Length Catalog Active"
-                                },
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (spotify.isConnected) {
-                                    "${uiState.spotifySavedTracks.size} Liked • ${uiState.spotifyPlaylists.size} Playlists"
-                                } else {
-                                    "Spotify alternative active • Tap to optionally link Spotify"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(colors.accentEmerald.copy(alpha = 0.18f))
-                                .border(
-                                    width = 0.8.dp,
-                                    color = colors.accentEmerald.copy(alpha = 0.5f),
-                                    shape = CircleShape
-                                )
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = if (spotify.isConnected) "Play" else "Link",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.accentEmerald
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (uiState.spotifyPlaylists.isNotEmpty()) {
-                item(key = "spotify_playlists_carousel") {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(uiState.spotifyPlaylists, key = { it.id }) { spPlaylist ->
-                            GlassAlbumCard(
-                                album = spPlaylist,
-                                onOpenAlbum = { onOpenAlbum(spPlaylist) },
-                                onPlayAlbum = { onPlayAlbum(spPlaylist) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 9. Suggest New Music Liquid Glass Deck
-        item(key = "suggest_new_music_section") {
-            GlassPanel(
-                shape = RoundedCornerShape(28.dp),
-                tintColor = colors.glassMedium,
-                accentBorder = colors.accentEmerald.copy(alpha = 0.50f),
-                elevationShadow = if (colors.isDark) 12.dp else 8.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Suggest New Music",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = colors.textPrimary
-                            )
-                            Text(
-                                text = "Fresh full-length discoveries picked for you",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.textSecondary
-                            )
-                        }
-
-                        LiquidActionPill(
-                            text = "Fresh Mix",
-                            isLoading = uiState.isLoadingSuggestions,
-                            icon = AuraIcons.Sparkles,
-                            onClick = { onSuggestNewMusic(uiState.selectedSuggestionVibe) },
-                            modifier = Modifier.testTag("suggest_new_music_button")
-                        )
-                    }
-
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        items(SUGGESTION_VIBES, key = { it }) { vibe ->
-                            val selected = uiState.selectedSuggestionVibe == vibe
-                            GlassPanel(
-                                shape = CircleShape,
-                                tintColor = if (selected) {
-                                    colors.accentEmerald.copy(alpha = 0.22f)
-                                } else {
-                                    colors.glassSubtle
-                                },
-                                accentBorder = if (selected) colors.accentEmerald else null,
-                                onClick = { onSuggestNewMusic(vibe) },
-                                modifier = Modifier.testTag("suggest_vibe_${vibe.lowercase().replace(" ", "_")}")
-                            ) {
-                                Text(
-                                    text = vibe,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (selected) colors.accentEmerald else colors.textSecondary,
-                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    if (suggested.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                            itemsIndexed(suggested.take(20), key = { _, t -> "sugg_${t.id}" }) { index, track ->
-                                val isActive = uiState.playback.currentTrack?.id == track.id
-                                SuggestedTrackGlassCard(
-                                    track = track,
-                                    isActive = isActive,
-                                    isPlaying = isActive && uiState.playback.showPauseButton,
-                                    activePositionMs = uiState.playback.positionMs,
-                                    activeDurationMs = uiState.playback.durationMs,
-                                    onClick = {
-                                        onPlayTracks(suggested, index, null, "Suggested New • ${uiState.selectedSuggestionVibe}")
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 10. Full Songs Tracklist Header
+        // 8. Full Songs Tracklist Header
         item(key = "section_header") {
             val eraPrefix = when {
                 !uiState.selectedCategory.supportsEraFilter -> ""
@@ -733,10 +477,10 @@ fun DiscoverScreen(
                         )
                     }
                     Text(
-                        text = if (uiState.settings.offlineOnlyMode) {
-                            "Offline Ready (${tracks.size})"
-                        } else {
-                            "$eraPrefix${uiState.selectedCategory.label} Full Songs"
+                        text = when {
+                            uiState.settings.offlineOnlyMode -> "Offline Ready (${tracks.size})"
+                            uiState.selectedCategory == MusicCategory.ALL_SONGS -> "${eraPrefix}All Songs"
+                            else -> "$eraPrefix${uiState.selectedCategory.label} Full Songs"
                         },
                         style = MaterialTheme.typography.titleLarge,
                         color = colors.textPrimary,

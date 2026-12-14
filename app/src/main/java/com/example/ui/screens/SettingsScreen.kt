@@ -17,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -53,9 +52,6 @@ fun SettingsScreen(
     onToggleDynamicBlur: (Boolean) -> Unit,
     onSelectSoundQuality: (SoundQualityProfile) -> Unit,
     onToggleSmoothFade: (Boolean) -> Unit,
-    onConnectSpotify: () -> Unit,
-    onSyncSpotify: () -> Unit,
-    onDisconnectSpotify: () -> Unit,
     onToggleAutoNext: (Boolean) -> Unit,
     onToggleShuffle: (Boolean) -> Unit,
     onSelectRepeatMode: (RepeatModeState) -> Unit,
@@ -307,139 +303,6 @@ fun SettingsScreen(
                         accentColor = colors.accentEmerald,
                         testTag = "settings_smooth_fade_switch"
                     )
-                }
-            }
-        }
-
-        // 0b. Spotify Catalog & Account Sync Card
-        item(key = "settings_spotify_card") {
-            val spotify = uiState.spotifySession
-            GlassPanel(
-                shape = RoundedCornerShape(26.dp),
-                tintColor = colors.glassMedium,
-                accentBorder = colors.accentEmerald.copy(alpha = 0.6f)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = AuraIcons.SpotifyWaves,
-                            contentDescription = null,
-                            tint = colors.accentEmerald,
-                            modifier = Modifier.size(21.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Spotify & Full Catalog Sync",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = colors.textPrimary
-                            )
-                            Text(
-                                text = when {
-                                    spotify.isConnected -> "Connected as ${spotify.displayName.ifBlank { "Spotify Listener" }} • ${uiState.spotifySavedTracks.size} Liked & ${uiState.spotifyPlaylists.size} Playlists"
-                                    spotify.isConfigured -> "Full-length Spotify Alternative catalog is already active! Optionally sign in to sync Spotify Liked Songs & Playlists."
-                                    else -> "Full-length Spotify Alternative catalog (Old/New Hindi, Bhojpuri, Punjabi, Haryanvi & Global) is active with zero sign-in. Optional: set SPOTIFY_CLIENT_ID in Secrets panel to link Spotify."
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textSecondary
-                            )
-                        }
-                    }
-
-                    if (spotify.isConnected) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            GlassPanel(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("settings_spotify_sync_button"),
-                                shape = RoundedCornerShape(16.dp),
-                                tintColor = colors.accentEmerald.copy(alpha = 0.18f),
-                                accentBorder = colors.accentEmerald,
-                                onClick = { if (!uiState.isSyncingSpotify) onSyncSpotify() }
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 11.dp),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (uiState.isSyncingSpotify) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            color = colors.accentEmerald,
-                                            strokeWidth = 2.dp
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                    }
-                                    Text(
-                                        text = if (uiState.isSyncingSpotify) "Syncing…" else "Sync Library",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = colors.accentEmerald
-                                    )
-                                }
-                            }
-
-                            GlassPanel(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("settings_spotify_disconnect_button"),
-                                shape = RoundedCornerShape(16.dp),
-                                tintColor = colors.glassStrong,
-                                onClick = onDisconnectSpotify
-                            ) {
-                                Text(
-                                    text = "Disconnect",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = colors.textSecondary,
-                                    modifier = Modifier
-                                        .align(Alignment.Center)
-                                        .padding(vertical = 11.dp)
-                                )
-                            }
-                        }
-                    } else {
-                        GlassPanel(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_spotify_connect_button"),
-                            shape = RoundedCornerShape(16.dp),
-                            tintColor = colors.accentEmerald.copy(alpha = 0.18f),
-                            accentBorder = colors.accentEmerald,
-                            onClick = onConnectSpotify
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 12.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = AuraIcons.SpotifyWaves,
-                                    contentDescription = null,
-                                    tint = colors.accentEmerald,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Connect Spotify Account",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = colors.accentEmerald
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }

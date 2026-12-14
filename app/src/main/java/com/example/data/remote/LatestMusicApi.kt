@@ -28,6 +28,7 @@ enum class MusicCategory(
     val fallbackArtKey: String,
     val supportsEraFilter: Boolean = false
 ) {
+    ALL_SONGS("All Songs", "hindi bollywood punjabi bhojpuri haryanvi song 2026", "all hit songs india global", null, "aurora", supportsEraFilter = true),
     HINDI("Hindi", "new hindi bollywood song 2026", "hindi hit song", null, "solstice", supportsEraFilter = true),
     LATEST_HITS("New & Trending", "new hindi bollywood song 2026", "viral trending songs india 2026", null, "aurora"),
     OLD_HINDI("50s–90s Gold", "old hindi 50s 60s 70s 80s 90s classic", "kishore kumar lata mangeshkar rafi mukesh", null, "horizon", supportsEraFilter = false),
@@ -146,6 +147,7 @@ class LatestMusicApi(
                 }
             }
 
+            MusicCategory.ALL_SONGS,
             MusicCategory.HINDI,
             MusicCategory.OLD_HINDI,
             MusicCategory.BOLLYWOOD,
@@ -294,6 +296,42 @@ class LatestMusicApi(
         era: SongEra = SongEra.ALL
     ): List<Pair<String, String>> {
         return when (category) {
+            MusicCategory.ALL_SONGS -> when (era) {
+                SongEra.NEW -> listOf(
+                    "new hindi bollywood song 2026" to "new punjabi hit song 2026",
+                    "new bhojpuri hit song 2026" to "new haryanvi song 2026",
+                    "new south indian hit song 2026" to "trending viral hits 2026",
+                    "new romantic love song 2026" to "new party dj dance song 2026",
+                    "english pop global hits 2026" to "desi hip hop rap 2026",
+                    "arijit singh diljit karan aujla 2026" to "pawan singh masoom sharma 2026",
+                    "new sad heartbreak song 2026" to "superhit movie bgm theme 2026"
+                )
+                SongEra.RETRO_2000S -> listOf(
+                    "2000s bollywood hindi hits" to "2000s punjabi pop bhangra hits",
+                    "kk mohit chauhan atif aslam 2000s" to "2000s bhojpuri classic hits",
+                    "2000s south tamil telugu hits" to "2000s english pop classics",
+                    "pritam a r rahman 2000s hits" to "2010s bollywood romantic party hits",
+                    "2000s sufi bhakti soulful hits" to "honey singh badshah 2010s hits"
+                )
+                SongEra.OLD -> listOf(
+                    "1950s 1960s 70s old hindi classic" to "kishore kumar lata mangeshkar rafi",
+                    "90s bollywood romantic hits" to "kumar sanu udit narayan alka yagnik",
+                    "old punjabi folk classic gurdas maan" to "old bhojpuri classic manoj tiwari",
+                    "jagjit singh pankaj udhas ghazal" to "old tamil telugu ilaiyaraaja spb",
+                    "nusrat fateh ali khan sufi classic" to "80s 90s retro global pop classic"
+                )
+                SongEra.ALL -> listOf(
+                    "hindi bollywood superhit song 2026" to "punjabi hit song diljit sidhu karan aujla",
+                    "bhojpuri superhit song pawan khesari" to "haryanvi hit song masoom sharma",
+                    "south indian superhit tamil telugu" to "old hindi 70s 80s 90s kishore kumar sanu",
+                    "bollywood romantic love hits" to "party dj dance bollywood punjabi hits",
+                    "arijit singh shreya ghoshal best songs" to "2000s kk atif aslam bollywood hits",
+                    "superhit movie mass bgm kgf leo" to "english global pop hits weeknd ed sheeran",
+                    "bhakti shiv krishna sufi qawwali" to "hindi sad heartbreak emotional hits",
+                    "hindi lofi slowed reverb chill" to "desi hip hop rap divine raftaar badshah"
+                )
+            }
+
             MusicCategory.HINDI -> when (era) {
                 SongEra.NEW -> listOf(
                     "new hindi song 2026" to "latest bollywood hits 2025 2026",

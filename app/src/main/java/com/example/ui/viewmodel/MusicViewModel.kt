@@ -52,7 +52,7 @@ enum class MainTab(val route: String) {
 
 data class MusicUiState(
     val selectedTab: MainTab = MainTab.HOME,
-    val selectedCategory: MusicCategory = MusicCategory.HINDI,
+    val selectedCategory: MusicCategory = MusicCategory.ALL_SONGS,
     val selectedEra: SongEra = SongEra.ALL,
     val selectedSingerGroup: SingerGroup = SingerGroup.ALL,
     val searchQuery: String = "",
@@ -201,7 +201,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     private val _selectedTab = MutableStateFlow(MainTab.HOME)
-    private val _selectedCategory = MutableStateFlow(MusicCategory.HINDI)
+    private val _selectedCategory = MutableStateFlow(MusicCategory.ALL_SONGS)
     private val _selectedEra = MutableStateFlow(SongEra.ALL)
     private val _selectedSingerGroup = MutableStateFlow(SingerGroup.ALL)
     private val _searchQuery = MutableStateFlow("")
@@ -463,8 +463,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.ensureStarterData()
             refreshStorageUsage()
-            loadCategory(MusicCategory.HINDI)
-            suggestNewMusic(vibe = "All Mix", showToast = false)
+            loadCategory(MusicCategory.ALL_SONGS)
         }
 
         viewModelScope.launch {
@@ -776,8 +775,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             refreshSeed = nextSeed,
             era = SongEra.NEW
         )
-        _selectedSuggestionVibe.value = "2026 New"
-        suggestNewMusic(vibe = "2026 New", showToast = false)
     }
 
     /**

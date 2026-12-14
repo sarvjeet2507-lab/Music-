@@ -313,10 +313,6 @@ private fun AuraPlayRootApp(
                                 onOpenSearchTab = { viewModel.selectTab(MainTab.SEARCH) },
                                 onSelectCategory = viewModel::selectCategory,
                                 onSelectEra = viewModel::selectEra,
-                                onSelectSingerGroup = viewModel::selectSingerGroup,
-                                onOpenArtist = viewModel::openArtist,
-                                onConnectSpotify = ::launchSpotifyConnect,
-                                onSuggestNewMusic = { vibe -> viewModel.suggestNewMusic(vibe, showToast = true) },
                                 onOpenAlbum = viewModel::openAlbum,
                                 onPlayAlbum = { album ->
                                     ensureNotificationPermissionForPlayback()
@@ -342,6 +338,7 @@ private fun AuraPlayRootApp(
                                 onDeleteSearchHistory = viewModel::deleteSearchHistoryItem,
                                 onClearSearchHistory = viewModel::clearSearchHistory,
                                 onClearPlayHistory = viewModel::clearPlayHistory,
+                                onSelectSingerGroup = viewModel::selectSingerGroup,
                                 onOpenArtist = { artist, lofi ->
                                     viewModel.submitSearchQuery()
                                     viewModel.openArtist(artist, lofi)
@@ -403,9 +400,6 @@ private fun AuraPlayRootApp(
                                 onToggleDynamicBlur = viewModel::setDynamicBlurEnabled,
                                 onSelectSoundQuality = viewModel::setSoundQualityProfile,
                                 onToggleSmoothFade = viewModel::setSmoothFadeEnabled,
-                                onConnectSpotify = ::launchSpotifyConnect,
-                                onSyncSpotify = { viewModel.syncSpotifyLibrary(showToast = true) },
-                                onDisconnectSpotify = viewModel::disconnectSpotify,
                                 onToggleAutoNext = viewModel::setAutoNextEnabled,
                                 onToggleShuffle = viewModel::setShuffleEnabled,
                                 onSelectRepeatMode = viewModel::setRepeatMode,
@@ -539,7 +533,6 @@ private fun AuraPlayRootApp(
                     viewModel.setPlaybackSpeed(nextSpeed)
                 },
                 onCycleSoundQuality = viewModel::cycleSoundQualityProfile,
-                onOpenInSpotify = ::openTrackInSpotify,
                 onCycleSleepTimer = {
                     val nextMins = when {
                         uiState.playback.sleepTimerRemainingMs <= 0L -> 15
