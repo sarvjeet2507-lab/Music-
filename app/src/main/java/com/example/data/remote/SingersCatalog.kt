@@ -10,10 +10,12 @@ import java.net.URLEncoder
 
 enum class SingerGroup(val label: String) {
     ALL("All Singers"),
-    BOLLYWOOD("Bollywood"),
-    SOUTH("South & BGM"),
+    BOLLYWOOD("Hindi & Bollywood"),
+    OLD_CLASSICS("Old Classics"),
     PUNJABI("Punjabi"),
+    HARYANVI("Haryanvi"),
     BHOJPURI("Bhojpuri"),
+    SOUTH("South & BGM"),
     LOFI("Lo-Fi"),
     HIP_HOP("Hip-Hop"),
     GLOBAL("Global")
@@ -57,18 +59,30 @@ object SingersCatalog {
         MusicArtist("singer_vishal", "Vishal Mishra", "Hindi Soul", SingerGroup.LOFI, localArtworkKey = "solstice"),
         MusicArtist("singer_neha", "Neha Kakkar", "Bollywood Party", SingerGroup.BOLLYWOOD, localArtworkKey = "velvet"),
         MusicArtist("singer_mohit", "Mohit Chauhan", "Acoustic • Lo-Fi", SingerGroup.LOFI, localArtworkKey = "horizon"),
-        MusicArtist("singer_kishore", "Kishore Kumar", "Golden Classic", SingerGroup.BOLLYWOOD, localArtworkKey = "solstice"),
-        MusicArtist("singer_lata", "Lata Mangeshkar", "Timeless Legend", SingerGroup.BOLLYWOOD, localArtworkKey = "aurora"),
-        MusicArtist("singer_alka", "Alka Yagnik", "90s Bollywood", SingerGroup.BOLLYWOOD, localArtworkKey = "solstice"),
-        MusicArtist("singer_kumar_sanu", "Kumar Sanu", "90s Romantic", SingerGroup.BOLLYWOOD, localArtworkKey = "horizon"),
-        MusicArtist("singer_anuv", "Anuv Jain", "Hindi Lo-Fi • Acoustic", SingerGroup.LOFI, localArtworkKey = "horizon"),
+        // Old Hindi & Golden Classic Legends
+        MusicArtist("singer_kishore", "Kishore Kumar", "Old Hindi • Golden Classic", SingerGroup.OLD_CLASSICS, localArtworkKey = "solstice"),
+        MusicArtist("singer_lata", "Lata Mangeshkar", "Old Hindi • Timeless Legend", SingerGroup.OLD_CLASSICS, localArtworkKey = "aurora"),
+        MusicArtist("singer_rafi", "Mohammed Rafi", "Old Hindi • Evergreen", SingerGroup.OLD_CLASSICS, localArtworkKey = "solstice"),
+        MusicArtist("singer_mukesh", "Mukesh", "Old Hindi • Soul Classic", SingerGroup.OLD_CLASSICS, localArtworkKey = "horizon"),
+        MusicArtist("singer_asha", "Asha Bhosle", "Old Hindi • Retro Queen", SingerGroup.OLD_CLASSICS, localArtworkKey = "aurora"),
+        MusicArtist("singer_udit", "Udit Narayan", "90s Old Hindi • Melody", SingerGroup.OLD_CLASSICS, localArtworkKey = "solstice"),
+        MusicArtist("singer_alka", "Alka Yagnik", "90s Old Hindi • Bollywood", SingerGroup.OLD_CLASSICS, localArtworkKey = "solstice"),
+        MusicArtist("singer_kumar_sanu", "Kumar Sanu", "90s Old Hindi • Romantic", SingerGroup.OLD_CLASSICS, localArtworkKey = "horizon"),
+        MusicArtist("singer_jagjit", "Jagjit Singh", "Old Hindi • Ghazal Legend", SingerGroup.OLD_CLASSICS, localArtworkKey = "horizon"),
+        MusicArtist("singer_anuv", "Anuv Jain", "New Hindi Lo-Fi • Acoustic", SingerGroup.LOFI, localArtworkKey = "horizon"),
 
-        // Punjabi & Desi Hip-Hop Stars
-        MusicArtist("singer_sidhu", "Sidhu Moose Wala", "Punjabi Legend", SingerGroup.PUNJABI, localArtworkKey = "velvet"),
-        MusicArtist("singer_diljit", "Diljit Dosanjh", "Punjabi Global", SingerGroup.PUNJABI, localArtworkKey = "solstice"),
-        MusicArtist("singer_karan", "Karan Aujla", "Punjabi • Hip-Hop", SingerGroup.PUNJABI, localArtworkKey = "velvet"),
-        MusicArtist("singer_ap_dhillon", "AP Dhillon", "Punjabi • Lo-Fi Vibes", SingerGroup.PUNJABI, localArtworkKey = "horizon"),
-        MusicArtist("singer_shubh", "Shubh", "Punjabi Bass", SingerGroup.PUNJABI, localArtworkKey = "velvet"),
+        // Punjabi (New & Old Legends) & Desi Hip-Hop Stars
+        MusicArtist("singer_sidhu", "Sidhu Moose Wala", "New Punjabi Legend", SingerGroup.PUNJABI, localArtworkKey = "velvet"),
+        MusicArtist("singer_diljit", "Diljit Dosanjh", "New Punjabi Global", SingerGroup.PUNJABI, localArtworkKey = "solstice"),
+        MusicArtist("singer_karan", "Karan Aujla", "New Punjabi • Hip-Hop", SingerGroup.PUNJABI, localArtworkKey = "velvet"),
+        MusicArtist("singer_ap_dhillon", "AP Dhillon", "New Punjabi • Lo-Fi", SingerGroup.PUNJABI, localArtworkKey = "horizon"),
+        MusicArtist("singer_shubh", "Shubh", "New Punjabi Bass", SingerGroup.PUNJABI, localArtworkKey = "velvet"),
+        MusicArtist("singer_arjan", "Arjan Dhillon", "New Punjabi • Folk", SingerGroup.PUNJABI, localArtworkKey = "solstice"),
+        MusicArtist("singer_gurdas", "Gurdas Maan", "Old Punjabi Legend", SingerGroup.PUNJABI, localArtworkKey = "aurora"),
+        MusicArtist("singer_babbu", "Babbu Maan", "Old & New Punjabi Icon", SingerGroup.PUNJABI, localArtworkKey = "solstice"),
+        MusicArtist("singer_chamkila", "Amar Singh Chamkila", "Old Punjabi Classic", SingerGroup.PUNJABI, localArtworkKey = "horizon"),
+        MusicArtist("singer_jazzyb", "Jazzy B", "Old Punjabi Bhangra", SingerGroup.PUNJABI, localArtworkKey = "velvet"),
+        MusicArtist("singer_amrinder", "Amrinder Gill", "Punjabi Romantic", SingerGroup.PUNJABI, localArtworkKey = "horizon"),
         MusicArtist("singer_honey", "Yo Yo Honey Singh", "Desi Hip-Hop • Party", SingerGroup.HIP_HOP, localArtworkKey = "velvet"),
         MusicArtist("singer_badshah", "Badshah", "Bollywood Rap", SingerGroup.HIP_HOP, localArtworkKey = "solstice"),
         MusicArtist("singer_guru", "Guru Randhawa", "Punjabi Pop", SingerGroup.PUNJABI, localArtworkKey = "aurora"),
@@ -76,6 +90,18 @@ object SingersCatalog {
         MusicArtist("singer_divine", "Divine", "Indian Hip-Hop", SingerGroup.HIP_HOP, localArtworkKey = "velvet"),
         MusicArtist("singer_raftaar", "Raftaar", "Desi Rap", SingerGroup.HIP_HOP, localArtworkKey = "velvet"),
         MusicArtist("singer_krsna", "KR\$NA", "Lyrical Hip-Hop", SingerGroup.HIP_HOP, localArtworkKey = "velvet"),
+
+        // Haryanvi Superstars (New & Old Folk / Ragni)
+        MusicArtist("singer_masoom", "Masoom Sharma", "New Haryanvi Hitmaker", SingerGroup.HARYANVI, localArtworkKey = "velvet"),
+        MusicArtist("singer_dhanda", "Dhanda Nyoliwala", "New Haryanvi Rap", SingerGroup.HARYANVI, localArtworkKey = "velvet"),
+        MusicArtist("singer_khasa", "Khasa Aala Chahar", "New Haryanvi Star", SingerGroup.HARYANVI, localArtworkKey = "solstice"),
+        MusicArtist("singer_renuka", "Renuka Panwar", "Haryanvi 52 Gaj Hits", SingerGroup.HARYANVI, localArtworkKey = "aurora"),
+        MusicArtist("singer_sapna", "Sapna Choudhary", "Haryanvi Dance Queen", SingerGroup.HARYANVI, localArtworkKey = "solstice"),
+        MusicArtist("singer_gulzaar", "Gulzaar Chhaniwala", "Haryanvi Anthem", SingerGroup.HARYANVI, localArtworkKey = "velvet"),
+        MusicArtist("singer_sumit", "Sumit Goswami", "Haryanvi Soul • Bass", SingerGroup.HARYANVI, localArtworkKey = "horizon"),
+        MusicArtist("singer_raju_punjabi", "Raju Punjabi", "Evergreen Haryanvi Hits", SingerGroup.HARYANVI, localArtworkKey = "aurora"),
+        MusicArtist("singer_ajay_hooda", "Ajay Hooda", "Haryanvi Folk • DJ", SingerGroup.HARYANVI, localArtworkKey = "solstice"),
+        MusicArtist("singer_gajender", "Gajender Phogat", "Old & Classic Haryanvi", SingerGroup.HARYANVI, localArtworkKey = "horizon"),
 
         // South Superstars & Superhit BGM Maestros
         MusicArtist("singer_anirudh", "Anirudh Ravichander", "South • Mass BGM", SingerGroup.SOUTH, localArtworkKey = "velvet"),
@@ -89,12 +115,16 @@ object SingersCatalog {
         MusicArtist("singer_harris", "Harris Jayaraj", "Tamil Melody • Classic", SingerGroup.SOUTH, localArtworkKey = "horizon"),
         MusicArtist("singer_shreya_south", "Vijay Prakash", "South Playback", SingerGroup.SOUTH, localArtworkKey = "solstice"),
 
-        // Bhojpuri Superstars
+        // Bhojpuri Superstars (New & Old Legends)
         MusicArtist("singer_pawan", "Pawan Singh", "Bhojpuri Power Star", SingerGroup.BHOJPURI, localArtworkKey = "aurora"),
-        MusicArtist("singer_khesari", "Khesari Lal Yadav", "Bhojpuri Hit Machine", SingerGroup.BHOJPURI, localArtworkKey = "solstice"),
-        MusicArtist("singer_neelkamal", "Neelkamal Singh", "Bhojpuri Trending", SingerGroup.BHOJPURI, localArtworkKey = "aurora"),
-        MusicArtist("singer_shilpi", "Shilpi Raj", "Bhojpuri Voice", SingerGroup.BHOJPURI, localArtworkKey = "horizon"),
-        MusicArtist("singer_ritesh", "Ritesh Pandey", "Bhojpuri Beats", SingerGroup.BHOJPURI, localArtworkKey = "velvet"),
+        MusicArtist("singer_khesari", "Khesari Lal Yadav", "New Bhojpuri Hit Machine", SingerGroup.BHOJPURI, localArtworkKey = "solstice"),
+        MusicArtist("singer_neelkamal", "Neelkamal Singh", "New Bhojpuri Trending", SingerGroup.BHOJPURI, localArtworkKey = "aurora"),
+        MusicArtist("singer_shilpi", "Shilpi Raj", "New Bhojpuri Voice", SingerGroup.BHOJPURI, localArtworkKey = "horizon"),
+        MusicArtist("singer_ritesh", "Ritesh Pandey", "New Bhojpuri Beats", SingerGroup.BHOJPURI, localArtworkKey = "velvet"),
+        MusicArtist("singer_manoj_tiwari", "Manoj Tiwari", "Old Bhojpuri Legend", SingerGroup.BHOJPURI, localArtworkKey = "solstice"),
+        MusicArtist("singer_sharda_sinha", "Sharda Sinha", "Old Bhojpuri Folk Queen", SingerGroup.BHOJPURI, localArtworkKey = "horizon"),
+        MusicArtist("singer_nirahua", "Dinesh Lal Yadav Nirahua", "Old & Classic Bhojpuri", SingerGroup.BHOJPURI, localArtworkKey = "aurora"),
+        MusicArtist("singer_kalpana", "Kalpana Patowary", "Old Bhojpuri Classic", SingerGroup.BHOJPURI, localArtworkKey = "horizon"),
 
         // Global & Phonk / Lo-Fi Icons
         MusicArtist("singer_weeknd", "The Weeknd", "Global Pop • R&B", SingerGroup.GLOBAL, localArtworkKey = "velvet"),
@@ -109,11 +139,18 @@ object SingersCatalog {
 
     fun filterFeatured(group: SingerGroup): List<MusicArtist> {
         if (group == SingerGroup.ALL) return featuredSingers
+        if (group == SingerGroup.OLD_CLASSICS) {
+            return featuredSingers.filter {
+                it.group == SingerGroup.OLD_CLASSICS ||
+                    it.category.contains("Old", ignoreCase = true) ||
+                    it.name in setOf("Gurdas Maan", "Babbu Maan", "Amar Singh Chamkila", "Manoj Tiwari", "Sharda Sinha", "Gajender Phogat")
+            }
+        }
         if (group == SingerGroup.LOFI) {
             // Every singer has Lo-Fi mode, highlight top melodic/lo-fi icons first
             val lofiFirst = featuredSingers.filter {
                 it.group == SingerGroup.LOFI ||
-                    it.name in setOf("Arijit Singh", "Atif Aslam", "Shreya Ghoshal", "AP Dhillon", "KK", "Pawan Singh", "The Weeknd", "Kishore Kumar")
+                    it.name in setOf("Arijit Singh", "Atif Aslam", "Shreya Ghoshal", "AP Dhillon", "KK", "Pawan Singh", "The Weeknd", "Kishore Kumar", "Mohammed Rafi")
             }
             return lofiFirst
         }

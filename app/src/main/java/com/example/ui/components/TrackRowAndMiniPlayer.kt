@@ -50,9 +50,15 @@ fun GlassTrackRow(
     onAddToPlaylistClick: () -> Unit,
     onToggleFavoriteClick: () -> Unit,
     modifier: Modifier = Modifier,
-    onRemoveClick: (() -> Unit)? = null
+    onRemoveClick: (() -> Unit)? = null,
+    activePositionMs: Long = 0L,
+    activeDurationMs: Long = 0L
 ) {
     val colors = AuraGlassTheme.colors
+    val effectiveDurationMs = if (isActive && activeDurationMs > 1_000L) activeDurationMs else track.durationMs
+    val rowProgress = if (isActive && effectiveDurationMs > 0L) {
+        (activePositionMs.toFloat() / effectiveDurationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
 
     GlassPanel(
         modifier = modifier
@@ -63,71 +69,84 @@ fun GlassTrackRow(
         accentBorder = if (isActive) colors.accentPrimary else null,
         onClick = onPlayClick
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
                 modifier = Modifier
-                    .size(54.dp)
-                    .clip(RoundedCornerShape(15.dp))
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                TrackArtwork(
-                    artworkUrl = track.artworkUrl,
-                    localKey = track.localArtworkKey,
-                    contentDescription = "${track.title} cover art",
-                    modifier = Modifier.matchParentSize()
-                )
-                if (isActive) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(ObsidianDeep.copy(alpha = 0.56f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AnimatedWaveformBars(
-                            isPlaying = isPlaying,
-                            ecoMode = ecoMode,
-                            barColor = Color.White
-                        )
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(15.dp))
+                ) {
+                    TrackArtwork(
+                        artworkUrl = track.artworkUrl,
+                        localKey = track.localArtworkKey,
+                        contentDescription = "${track.title} cover art",
+                        modifier = Modifier.matchParentSize()
+                    )
+                    if (isActive) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(ObsidianDeep.copy(alpha = 0.56f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AnimatedWaveformBars(
+                                isPlaying = isPlaying,
+                                ecoMode = ecoMode,
+                                barColor = Color.White
+                            )
+                        }
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(12.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (isActive) colors.accentPrimary else colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (track.isOfflineAvailable) {
-                        Icon(
-                            imageVector = AuraIcons.OfflinePin,
-                            contentDescription = "Saved offline",
-                            tint = colors.accentEmerald,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${track.artist} • ${formatTimeMs(track.durationMs)}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textSecondary,
+                        text = track.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (isActive) colors.accentPrimary else colors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        if (track.isOfflineAvailable) {
+                            Icon(
+                                imageVector = AuraIcons.OfflinePin,
+                                contentDescription = "Saved offline",
+                                tint = colors.accentEmerald,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                        Text(
+                            text = track.artist,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Text(
+                            text = if (isActive) {
+                                "• ${formatTimeMs(activePositionMs)} / ${formatTimeMs(effectiveDurationMs)}"
+                            } else {
+                                "• ${formatTimeMs(effectiveDurationMs)}"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (isActive) colors.accentPrimary else colors.textMuted,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
-            }
 
             // Direct Play / Pause Liquid Button on Every Track Row
             Box(
@@ -216,6 +235,25 @@ fun GlassTrackRow(
                         modifier = Modifier.size(19.dp)
                     )
                 }
+                }
+            }
+
+            if (isActive) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.5.dp)
+                        .background(colors.trackInactive)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(rowProgress)
+                            .height(2.5.dp)
+                            .background(
+                                Brush.horizontalGradient(listOf(colors.accentPrimary, colors.accentEmerald))
+                            )
+                    )
+                }
             }
         }
     }
@@ -301,15 +339,22 @@ fun FloatingGlassMiniPlayer(
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
-                            text = "${track.artist} • ${formatTimeMs(playback.positionMs)} / ${formatTimeMs(playback.durationMs)}",
+                            text = track.artist,
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Text(
+                            text = "• ${formatTimeMs(playback.positionMs)} / ${formatTimeMs(playback.durationMs)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.accentPrimary,
+                            maxLines = 1,
+                            softWrap = false
                         )
                         if (playback.isPlaying) {
                             AnimatedWaveformBars(

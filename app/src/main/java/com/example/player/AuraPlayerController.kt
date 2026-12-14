@@ -111,6 +111,15 @@ class AuraPlayerController(
             syncFromPlayer()
         }
 
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int
+        ) {
+            syncFromPlayer()
+            updatePollingState()
+        }
+
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
             syncFromPlayer()
         }
@@ -262,10 +271,12 @@ class AuraPlayerController(
         if (!smoothFadeEnabled) {
             controller.volume = 1.0f
             controller.play()
+            updatePollingState()
             return
         }
         controller.volume = 0.08f
         controller.play()
+        updatePollingState()
         volumeFadeJob = scope.launch {
             val steps = 8
             for (i in 1..steps) {
@@ -623,13 +634,16 @@ class AuraPlayerController(
 
     private fun updatePollingState() {
         val controller = mediaController
-        val shouldPoll = isForegroundUiActive && controller != null && controller.isPlaying
+        val isActivePlayback = controller != null && (controller.isPlaying || (controller.playWhenReady && controller.playbackState == Player.STATE_READY))
+        val shouldPoll = isForegroundUiActive && isActivePlayback
         if (shouldPoll && positionPollJob?.isActive != true) {
             positionPollJob = scope.launch {
                 while (isActive) {
                     val c = mediaController ?: break
-                    if (!c.isPlaying || !isForegroundUiActive) break
-                    val dur = c.duration.takeIf { it > 1_000L }
+                    val playingNow = c.isPlaying || (c.playWhenReady && c.playbackState == Player.STATE_READY)
+                    if (!playingNow || !isForegroundUiActive) break
+                    val rawDur = c.duration
+                    val dur = rawDur.takeIf { it > 1_000L }
                         ?: _playbackState.value.currentTrack?.durationMs
                         ?: 0L
                     _playbackState.update {
@@ -638,8 +652,8 @@ class AuraPlayerController(
                             durationMs = dur
                         )
                     }
-                    // Battery-aware polling: 900ms in Eco mode, 400ms in Smooth mode
-                    delay(if (ecoBatteryMode) 900L else 400L)
+                    // Smooth 450ms cadence so every single song's elapsed time ticks cleanly without skipping seconds
+                    delay(if (ecoBatteryMode) 500L else 350L)
                 }
             }
         } else if (!shouldPoll) {

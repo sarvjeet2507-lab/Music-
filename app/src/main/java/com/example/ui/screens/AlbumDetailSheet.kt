@@ -294,6 +294,8 @@ fun AlbumDetailOverlay(
                         isPlaying = isActive && uiState.playback.showPauseButton,
                         ecoMode = uiState.settings.ecoBatteryMode,
                         downloadProgress = uiState.downloadProgress[track.id],
+                        activePositionMs = uiState.playback.positionMs,
+                        activeDurationMs = uiState.playback.durationMs,
                         onPlayClick = { onPlayAlbum(album, index, null) },
                         onDownloadClick = { onDownloadTrack(track) },
                         onAddToPlaylistClick = { onAddToPlaylistClick(track) },

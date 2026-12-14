@@ -529,6 +529,8 @@ private fun PlaylistDetailContent(
                     isPlaying = isActive && uiState.playback.showPauseButton,
                     ecoMode = uiState.settings.ecoBatteryMode,
                     downloadProgress = uiState.downloadProgress[track.id],
+                    activePositionMs = uiState.playback.positionMs,
+                    activeDurationMs = uiState.playback.durationMs,
                     onPlayClick = { onPlayTrackAt(index) },
                     onDownloadClick = { onDownloadTrack(track) },
                     onAddToPlaylistClick = {},

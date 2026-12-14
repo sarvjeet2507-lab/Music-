@@ -22,6 +22,7 @@ import com.example.data.remote.MusicArtist
 import com.example.data.remote.MusicCategory
 import com.example.data.remote.SingerGroup
 import com.example.data.remote.SingersCatalog
+import com.example.data.remote.SongEra
 import com.example.data.remote.SpotifySessionState
 import com.example.player.AuraPlayerController
 import com.example.player.PlaybackState
@@ -51,6 +52,7 @@ enum class MainTab(val route: String) {
 data class MusicUiState(
     val selectedTab: MainTab = MainTab.HOME,
     val selectedCategory: MusicCategory = MusicCategory.HINDI,
+    val selectedEra: SongEra = SongEra.ALL,
     val selectedSingerGroup: SingerGroup = SingerGroup.ALL,
     val searchQuery: String = "",
     val isLoadingCatalog: Boolean = false,
@@ -196,6 +198,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _selectedTab = MutableStateFlow(MainTab.HOME)
     private val _selectedCategory = MutableStateFlow(MusicCategory.HINDI)
+    private val _selectedEra = MutableStateFlow(SongEra.ALL)
     private val _selectedSingerGroup = MutableStateFlow(SingerGroup.ALL)
     private val _searchQuery = MutableStateFlow("")
     private val _isLoadingCatalog = MutableStateFlow(false)
@@ -272,7 +275,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private data class DiscoveryExtrasBundle(
         val suggestedTracks: List<TrackEntity>,
         val isLoadingSuggestions: Boolean,
-        val selectedSuggestionVibe: String
+        val selectedSuggestionVibe: String,
+        val selectedEra: SongEra
     )
 
     private data class HistoryBundle(
@@ -321,9 +325,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val extrasFlow = combine(
         _suggestedTracks,
         _isLoadingSuggestions,
-        _selectedSuggestionVibe
-    ) { suggested, loadingSugg, vibe ->
-        DiscoveryExtrasBundle(suggested, loadingSugg, vibe)
+        _selectedSuggestionVibe,
+        _selectedEra
+    ) { suggested, loadingSugg, vibe, era ->
+        DiscoveryExtrasBundle(suggested, loadingSugg, vibe, era)
     }
 
     private val libraryFlow = combine(
@@ -391,6 +396,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         MusicUiState(
             selectedTab = nav.tab,
             selectedCategory = nav.category,
+            selectedEra = extras.selectedEra,
             selectedSingerGroup = artist.singerGroup,
             searchQuery = nav.query,
             isLoadingCatalog = remote.isLoadingCatalog,
@@ -707,21 +713,30 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectCategory(category: MusicCategory) {
         _selectedCategory.value = category
-        loadCategory(category, isManualRefresh = false)
+        val eraForCategory = if (category == MusicCategory.OLD_HINDI) SongEra.OLD else _selectedEra.value
+        loadCategory(category, isManualRefresh = false, era = eraForCategory)
+    }
+
+    fun selectEra(era: SongEra) {
+        if (_selectedEra.value == era) return
+        _selectedEra.value = era
+        val category = _selectedCategory.value
+        loadCategory(category, isManualRefresh = false, era = era)
     }
 
     fun refreshCurrentCategory() {
         val category = _selectedCategory.value
         val nextSeed = (categoryRefreshSeeds[category] ?: 0) + 1
         categoryRefreshSeeds[category] = nextSeed
-        loadCategory(category, isManualRefresh = true, refreshSeed = nextSeed)
+        loadCategory(category, isManualRefresh = true, refreshSeed = nextSeed, era = _selectedEra.value)
         suggestNewMusic(vibe = _selectedSuggestionVibe.value, showToast = false)
     }
 
     private fun loadCategory(
         category: MusicCategory,
         isManualRefresh: Boolean = false,
-        refreshSeed: Int = categoryRefreshSeeds[category] ?: 0
+        refreshSeed: Int = categoryRefreshSeeds[category] ?: 0,
+        era: SongEra = _selectedEra.value
     ) {
         viewModelScope.launch {
             _isLoadingCatalog.value = true
@@ -730,15 +745,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 emptySet()
             }
+            val effectiveEra = if (category == MusicCategory.OLD_HINDI) SongEra.OLD else era
             val tracksDeferred = async {
                 repository.fetchLatestCategory(
                     category = category,
                     refreshSeed = refreshSeed,
-                    excludeIds = excludeIds
+                    excludeIds = excludeIds,
+                    era = effectiveEra
                 )
             }
             val earlyAlbumsDeferred = async {
-                repository.fetchLatestAlbums(category, emptyList(), refreshSeed = refreshSeed)
+                repository.fetchLatestAlbums(category, emptyList(), refreshSeed = refreshSeed, era = effectiveEra)
             }
 
             var loadedTracks = emptyList<TrackEntity>()
@@ -761,7 +778,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (earlyAlbums.isNotEmpty()) {
                 _catalogAlbums.value = earlyAlbums
             } else if (loadedTracks.isNotEmpty()) {
-                repository.fetchLatestAlbums(category, loadedTracks, refreshSeed = refreshSeed)
+                repository.fetchLatestAlbums(category, loadedTracks, refreshSeed = refreshSeed, era = effectiveEra)
                     .onSuccess { albums ->
                         _catalogAlbums.value = albums
                     }
@@ -845,7 +862,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (tracks.isEmpty()) return
         val offlineOnly = uiState.value.settings.offlineOnlyMode
         val target = tracks.getOrNull(startIndex)
-        if (!offlineOnly && target != null && !target.isOfflineAvailable && !target.streamUrl.startsWith("https://")) {
+        val needsFullStreamResolve = target != null && !target.isOfflineAvailable && (
+            !target.streamUrl.startsWith("https://") ||
+                target.id.startsWith("dz_") ||
+                target.id.startsWith("itunes_") ||
+                target.id.startsWith("spotify_")
+            )
+        if (!offlineOnly && target != null && needsFullStreamResolve) {
             viewModelScope.launch {
                 val resolved = repository.resolvePlayableTrack(target)
                 if (!resolved.streamUrl.startsWith("https://")) {

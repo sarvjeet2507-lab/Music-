@@ -349,6 +349,8 @@ fun OfflineVaultScreen(
                     isPlaying = isActive && uiState.playback.showPauseButton,
                     ecoMode = uiState.settings.ecoBatteryMode,
                     downloadProgress = null,
+                    activePositionMs = uiState.playback.positionMs,
+                    activeDurationMs = uiState.playback.durationMs,
                     onPlayClick = { onPlayTracks(offlineTracks, index, null, "Download List") },
                     onDownloadClick = {},
                     onAddToPlaylistClick = {},

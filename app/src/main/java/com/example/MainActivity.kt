@@ -97,7 +97,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.data.local.AppThemeMode
 import com.example.data.local.TrackEntity
 import com.example.data.remote.SpotifyApi
 import com.example.ui.components.DynamicAuraBackground
@@ -313,10 +312,10 @@ private fun AuraPlayRootApp(
                                 bottomInsetPadding = bottomContentPadding,
                                 onOpenSearchTab = { viewModel.selectTab(MainTab.SEARCH) },
                                 onSelectCategory = viewModel::selectCategory,
+                                onSelectEra = viewModel::selectEra,
                                 onSelectSingerGroup = viewModel::selectSingerGroup,
                                 onOpenArtist = viewModel::openArtist,
                                 onConnectSpotify = ::launchSpotifyConnect,
-                                onRefreshCatalog = viewModel::refreshCurrentCategory,
                                 onSuggestNewMusic = { vibe -> viewModel.suggestNewMusic(vibe, showToast = true) },
                                 onOpenAlbum = viewModel::openAlbum,
                                 onPlayAlbum = { album ->
@@ -330,15 +329,6 @@ private fun AuraPlayRootApp(
                                 onDownloadTrack = viewModel::downloadTrackForOffline,
                                 onToggleFavorite = viewModel::toggleFavorite,
                                 onAddToPlaylistClick = { trackPendingPlaylist = it },
-                                onOpenAddAudioDialog = { showAddAudioDialog = true },
-                                onToggleEcoMode = {
-                                    viewModel.setEcoBatteryMode(!uiState.settings.ecoBatteryMode)
-                                },
-                                onCycleThemeMode = {
-                                    val modes = AppThemeMode.entries
-                                    val next = modes[(modes.indexOf(uiState.settings.themeMode) + 1) % modes.size]
-                                    viewModel.setThemeMode(next)
-                                },
                                 onClearPlayHistory = viewModel::clearPlayHistory
                             )
 
@@ -407,6 +397,7 @@ private fun AuraPlayRootApp(
                             MainTab.SETTINGS -> SettingsScreen(
                                 uiState = uiState,
                                 bottomInsetPadding = bottomContentPadding,
+                                onRefreshCatalog = viewModel::refreshCurrentCategory,
                                 onSelectThemeMode = viewModel::setThemeMode,
                                 onToggleDynamicBlur = viewModel::setDynamicBlurEnabled,
                                 onSelectSoundQuality = viewModel::setSoundQualityProfile,

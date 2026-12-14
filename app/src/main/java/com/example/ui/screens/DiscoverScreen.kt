@@ -1,11 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,20 +21,16 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -53,7 +43,7 @@ import com.example.data.remote.MusicAlbum
 import com.example.data.remote.MusicArtist
 import com.example.data.remote.MusicCategory
 import com.example.data.remote.SingerGroup
-import com.example.ui.components.GlassCircleIconButton
+import com.example.data.remote.SongEra
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.GlassTrackRow
 import com.example.ui.components.TrackArtwork
@@ -63,7 +53,10 @@ import com.example.ui.theme.AuraGlassTheme
 import com.example.ui.theme.AuraIcons
 import com.example.ui.viewmodel.MusicUiState
 
-private val SUGGESTION_VIBES = listOf("All Mix", "Bollywood", "South", "Superhit BGM", "Lo-Fi", "Hindi", "Bhojpuri", "Punjabi", "Phonk", "Hip-Hop")
+private val SUGGESTION_VIBES = listOf(
+    "All Mix", "New Hindi", "Old Hindi", "Bhojpuri", "Punjabi", "Haryanvi",
+    "Bollywood", "South", "Superhit BGM", "Lo-Fi", "Phonk", "Hip-Hop"
+)
 
 @Composable
 fun DiscoverScreen(
@@ -71,10 +64,10 @@ fun DiscoverScreen(
     bottomInsetPadding: Dp,
     onOpenSearchTab: () -> Unit,
     onSelectCategory: (MusicCategory) -> Unit,
+    onSelectEra: (SongEra) -> Unit,
     onSelectSingerGroup: (SingerGroup) -> Unit,
     onOpenArtist: (MusicArtist, Boolean) -> Unit,
     onConnectSpotify: () -> Unit,
-    onRefreshCatalog: () -> Unit,
     onSuggestNewMusic: (String) -> Unit,
     onOpenAlbum: (MusicAlbum) -> Unit,
     onPlayAlbum: (MusicAlbum) -> Unit,
@@ -82,9 +75,6 @@ fun DiscoverScreen(
     onDownloadTrack: (TrackEntity) -> Unit,
     onToggleFavorite: (TrackEntity) -> Unit,
     onAddToPlaylistClick: (TrackEntity) -> Unit,
-    onOpenAddAudioDialog: () -> Unit,
-    onToggleEcoMode: () -> Unit,
-    onCycleThemeMode: () -> Unit,
     onClearPlayHistory: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -93,21 +83,6 @@ fun DiscoverScreen(
     val albums = uiState.displayedCatalogAlbums
     val suggested = uiState.displayedSuggestedTracks
     val recentPlayed = uiState.recentlyPlayedTracks
-    val refreshRotation = if (uiState.isLoadingCatalog) {
-        val spinTransition = rememberInfiniteTransition(label = "refreshSpin")
-        val angle by spinTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 850, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "refreshRotationDeg"
-        )
-        angle
-    } else {
-        0f
-    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -119,93 +94,33 @@ fun DiscoverScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Glass Header
+        // Clean Minimal Liquid Glass Header (Refresh, Theme, Battery & Add Audio live in Settings)
         item(key = "header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.displaySmall,
-                            color = colors.textPrimary
-                        )
-                        StatusGlassBadge(
-                            isOnline = uiState.isOnline && !uiState.settings.offlineOnlyMode,
-                            offlineOnly = uiState.settings.offlineOnlyMode
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = if (uiState.settings.offlineOnlyMode) {
-                            "Download List active • Zero data streaming"
-                        } else {
-                            "All Singers • South, Superhit BGM, Lo-Fi & Spotify"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textSecondary
-                    )
-                }
-
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Instant Fresh Music Refresh Icon Button
-                    GlassCircleIconButton(
-                        icon = Icons.Filled.Refresh,
-                        contentDescription = "Refresh fresh music",
-                        tint = colors.accentPrimary,
-                        containerColor = colors.accentPrimary.copy(alpha = 0.16f),
-                        size = 42.dp,
-                        onClick = onRefreshCatalog,
-                        modifier = Modifier
-                            .rotate(if (uiState.isLoadingCatalog) refreshRotation else 0f)
-                            .testTag("header_refresh_music_button")
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.displaySmall,
+                        color = colors.textPrimary
                     )
-
-                    GlassPanel(
-                        shape = RoundedCornerShape(16.dp),
-                        tintColor = colors.glassMedium,
-                        accentBorder = colors.accentPrimary.copy(alpha = 0.55f),
-                        onClick = onCycleThemeMode,
-                        modifier = Modifier.testTag("header_theme_cycle")
-                    ) {
-                        Text(
-                            text = uiState.settings.themeMode.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.accentPrimary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
-                        )
-                    }
-
-                    GlassCircleIconButton(
-                        icon = AuraIcons.BatteryEco,
-                        contentDescription = "Toggle Eco Battery Mode",
-                        tint = if (uiState.settings.ecoBatteryMode) colors.accentEmerald else colors.textSecondary,
-                        containerColor = if (uiState.settings.ecoBatteryMode) {
-                            colors.accentEmerald.copy(alpha = 0.18f)
-                        } else colors.glassSubtle,
-                        size = 42.dp,
-                        onClick = onToggleEcoMode,
-                        modifier = Modifier.testTag("header_eco_toggle")
-                    )
-                    GlassCircleIconButton(
-                        icon = Icons.Filled.Add,
-                        contentDescription = "Import local audio or stream URL",
-                        tint = colors.accentPrimary,
-                        containerColor = colors.accentPrimary.copy(alpha = 0.16f),
-                        size = 42.dp,
-                        onClick = onOpenAddAudioDialog,
-                        modifier = Modifier.testTag("header_add_audio_button")
+                    StatusGlassBadge(
+                        isOnline = uiState.isOnline && !uiState.settings.offlineOnlyMode,
+                        offlineOnly = uiState.settings.offlineOnlyMode
                     )
                 }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = if (uiState.settings.offlineOnlyMode) {
+                        "Download List active • Zero data streaming"
+                    } else {
+                        "Old & New Hindi, Bhojpuri, Punjabi, Haryanvi & Full Songs"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary
+                )
             }
         }
 
@@ -234,7 +149,7 @@ fun DiscoverScreen(
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
-                        text = "Search any singer, Spotify song, South, BGM or Lo-Fi…",
+                        text = "Search Old/New Hindi, Bhojpuri, Punjabi, Haryanvi, BGM…",
                         style = MaterialTheme.typography.bodyLarge,
                         color = colors.textMuted,
                         maxLines = 1,
@@ -244,7 +159,7 @@ fun DiscoverScreen(
             }
         }
 
-        // Category Filter Chips (Hindi, Bollywood, South Songs, Superhit BGM, Lo-Fi Singers, Bhojpuri, Punjabi, Phonk...)
+        // Category Filter Chips (Hindi, Old Hindi, Bhojpuri, Punjabi, Haryanvi, Bollywood, South, Superhit BGM, Lo-Fi...)
         item(key = "categories") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(MusicCategory.entries, key = { it.name }) { category ->
@@ -262,6 +177,46 @@ fun DiscoverScreen(
                             color = if (selected) colors.accentPrimary else colors.textSecondary,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                         )
+                    }
+                }
+            }
+        }
+
+        // Old & New Era Filter Switcher for Hindi, Bhojpuri, Punjabi, Haryanvi, Bollywood & South
+        if (uiState.selectedCategory.supportsEraFilter && !uiState.settings.offlineOnlyMode) {
+            item(key = "song_era_filter") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SongEra.entries.forEach { era ->
+                        val selected = uiState.selectedEra == era
+                        val chipLabel = when (era) {
+                            SongEra.ALL -> "All ${uiState.selectedCategory.label}"
+                            SongEra.NEW -> "New ${uiState.selectedCategory.label}"
+                            SongEra.OLD -> "Old ${uiState.selectedCategory.label}"
+                        }
+                        GlassPanel(
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("era_chip_${era.name.lowercase()}"),
+                            shape = RoundedCornerShape(16.dp),
+                            tintColor = if (selected) colors.accentEmerald.copy(alpha = 0.22f) else colors.glassSubtle,
+                            accentBorder = if (selected) colors.accentEmerald else null,
+                            onClick = { onSelectEra(era) }
+                        ) {
+                            Text(
+                                text = chipLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) colors.accentEmerald else colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(horizontal = 8.dp, vertical = 9.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -379,7 +334,7 @@ fun DiscoverScreen(
                                 text = if (spotify.isConnected) {
                                     "Spotify Connected • ${spotify.displayName.ifBlank { "Your Library" }}"
                                 } else {
-                                    "Spotify Full Catalog Sync"
+                                    "Full-Length Spotify Alternative Active"
                                 },
                                 style = MaterialTheme.typography.titleMedium,
                                 color = colors.textPrimary,
@@ -390,7 +345,7 @@ fun DiscoverScreen(
                                 text = if (spotify.isConnected) {
                                     "${uiState.spotifySavedTracks.size} Liked Songs • ${uiState.spotifyPlaylists.size} Playlists ready"
                                 } else {
-                                    "Connect Spotify to search all Spotify songs, Liked Songs & Playlists"
+                                    "All Old/New Hindi, Bhojpuri, Punjabi, Haryanvi & Global songs active • Optional Spotify link"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.textSecondary,
@@ -399,7 +354,7 @@ fun DiscoverScreen(
                             )
                         }
                         Text(
-                            text = if (spotify.isConnected) "Play" else "Connect",
+                            text = if (spotify.isConnected) "Play" else "Link",
                             style = MaterialTheme.typography.labelLarge,
                             color = colors.accentEmerald
                         )
@@ -467,6 +422,8 @@ fun DiscoverScreen(
                             track = track,
                             isActive = isActive,
                             isPlaying = isActive && uiState.playback.showPauseButton,
+                            activePositionMs = uiState.playback.positionMs,
+                            activeDurationMs = uiState.playback.durationMs,
                             onClick = {
                                 onPlayTracks(recentPlayed, index, null, "Recently Played")
                             }
@@ -620,6 +577,8 @@ fun DiscoverScreen(
                                     track = track,
                                     isActive = isActive,
                                     isPlaying = isActive && uiState.playback.showPauseButton,
+                                    activePositionMs = uiState.playback.positionMs,
+                                    activeDurationMs = uiState.playback.durationMs,
                                     onClick = {
                                         onPlayTracks(suggested, index, null, "Suggested New • ${uiState.selectedSuggestionVibe}")
                                     }
@@ -751,44 +710,33 @@ fun DiscoverScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val eraPrefix = when {
+                    uiState.selectedCategory.supportsEraFilter && uiState.selectedEra == SongEra.NEW -> "New "
+                    uiState.selectedCategory.supportsEraFilter && uiState.selectedEra == SongEra.OLD -> "Old "
+                    else -> ""
+                }
                 Text(
                     text = if (uiState.settings.offlineOnlyMode) {
                         "Offline Ready (${tracks.size})"
                     } else {
-                        "${uiState.selectedCategory.label} Full Songs"
+                        "$eraPrefix${uiState.selectedCategory.label} Full Songs"
                     },
                     style = MaterialTheme.typography.titleLarge,
                     color = colors.textPrimary
                 )
 
-                if (uiState.isOnline) {
-                    GlassPanel(
-                        shape = RoundedCornerShape(16.dp),
-                        tintColor = colors.accentPrimary.copy(alpha = 0.14f),
-                        accentBorder = colors.accentPrimary.copy(alpha = 0.55f),
-                        onClick = onRefreshCatalog,
-                        modifier = Modifier.testTag("refresh_catalog_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Refresh,
-                                contentDescription = "Refresh fresh music",
-                                tint = colors.accentPrimary,
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .rotate(if (uiState.isLoadingCatalog) refreshRotation else 0f)
-                            )
-                            Text(
-                                text = if (uiState.isLoadingCatalog) "Loading…" else "Fresh",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.accentPrimary
-                            )
-                        }
-                    }
+                if (uiState.isLoadingCatalog) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = colors.accentPrimary,
+                        strokeWidth = 2.dp
+                    )
+                } else if (tracks.isNotEmpty()) {
+                    Text(
+                        text = "${tracks.size} songs",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.accentPrimary
+                    )
                 }
             }
         }
@@ -824,7 +772,7 @@ fun DiscoverScreen(
                             color = colors.textPrimary
                         )
                         Text(
-                            text = "Tap refresh to fetch full-length songs, search any artist, or import audio from your phone.",
+                            text = "Open Settings to refresh music or import audio, or switch category above.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.textSecondary
                         )
@@ -844,7 +792,9 @@ fun DiscoverScreen(
                     onPlayClick = { onPlayTracks(tracks, index, null, albumLabel) },
                     onDownloadClick = { onDownloadTrack(track) },
                     onAddToPlaylistClick = { onAddToPlaylistClick(track) },
-                    onToggleFavoriteClick = { onToggleFavorite(track) }
+                    onToggleFavoriteClick = { onToggleFavorite(track) },
+                    activePositionMs = uiState.playback.positionMs,
+                    activeDurationMs = uiState.playback.durationMs
                 )
             }
         }
@@ -856,9 +806,12 @@ private fun SuggestedTrackGlassCard(
     track: TrackEntity,
     isActive: Boolean,
     isPlaying: Boolean,
+    activePositionMs: Long = 0L,
+    activeDurationMs: Long = 0L,
     onClick: () -> Unit
 ) {
     val colors = AuraGlassTheme.colors
+    val effectiveDuration = if (isActive && activeDurationMs > 1_000L) activeDurationMs else track.durationMs
     GlassPanel(
         modifier = Modifier.width(148.dp),
         shape = RoundedCornerShape(20.dp),
@@ -888,9 +841,15 @@ private fun SuggestedTrackGlassCard(
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = "${track.genre} • ${formatTimeMs(track.durationMs)}",
+                        text = if (isActive) {
+                            "${formatTimeMs(activePositionMs)} / ${formatTimeMs(effectiveDuration)}"
+                        } else {
+                            "${track.genre} • ${formatTimeMs(effectiveDuration)}"
+                        },
                         style = MaterialTheme.typography.labelSmall,
-                        color = colors.accentPrimary
+                        color = colors.accentPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Box(

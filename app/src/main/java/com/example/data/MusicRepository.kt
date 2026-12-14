@@ -19,6 +19,7 @@ import com.example.data.remote.MusicAlbum
 import com.example.data.remote.MusicArtist
 import com.example.data.remote.MusicCategory
 import com.example.data.remote.OfflineDownloadManager
+import com.example.data.remote.SongEra
 import com.example.data.remote.SpotifyApi
 import com.example.data.remote.SpotifyAuthManager
 import com.example.data.remote.SpotifySessionState
@@ -87,7 +88,8 @@ class MusicRepository(private val context: Context) {
     suspend fun fetchLatestCategory(
         category: MusicCategory,
         refreshSeed: Int = 0,
-        excludeIds: Set<String> = emptySet()
+        excludeIds: Set<String> = emptySet(),
+        era: SongEra = SongEra.ALL
     ): Result<List<TrackEntity>> {
         if (category == MusicCategory.FULL_MIXES) {
             val mixes = StarterCatalog.fullLengthMixes()
@@ -96,7 +98,8 @@ class MusicRepository(private val context: Context) {
         val result = api.fetchCategoryTracks(
             category = category,
             refreshSeed = refreshSeed,
-            excludeIds = excludeIds
+            excludeIds = excludeIds,
+            era = era
         )
         result.getOrNull()?.let { fetched ->
             if (fetched.isNotEmpty()) {
@@ -109,9 +112,10 @@ class MusicRepository(private val context: Context) {
     suspend fun fetchLatestAlbums(
         category: MusicCategory,
         seedTracks: List<TrackEntity>,
-        refreshSeed: Int = 0
+        refreshSeed: Int = 0,
+        era: SongEra = SongEra.ALL
     ): Result<List<com.example.data.remote.MusicAlbum>> {
-        val result = api.fetchCategoryAlbums(category, seedTracks, refreshSeed = refreshSeed)
+        val result = api.fetchCategoryAlbums(category, seedTracks, refreshSeed = refreshSeed, era = era)
         result.getOrNull()?.forEach { album ->
             if (album.tracks.isNotEmpty()) {
                 dao.insertTracksIgnore(album.tracks)

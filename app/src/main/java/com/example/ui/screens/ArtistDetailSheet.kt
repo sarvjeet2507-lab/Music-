@@ -466,6 +466,8 @@ fun ArtistDetailOverlay(
                             isPlaying = isActive && uiState.playback.showPauseButton,
                             ecoMode = uiState.settings.ecoBatteryMode,
                             downloadProgress = uiState.downloadProgress[track.id],
+                            activePositionMs = uiState.playback.positionMs,
+                            activeDurationMs = uiState.playback.durationMs,
                             onPlayClick = { onPlayTracks(displayedTracks, index, null, sessionLabel) },
                             onDownloadClick = { onDownloadTrack(track) },
                             onAddToPlaylistClick = { onAddToPlaylistClick(track) },

@@ -57,17 +57,18 @@ import com.example.ui.theme.AuraIcons
 import com.example.ui.viewmodel.MusicUiState
 
 private val QUICK_SEARCH_TAGS = listOf(
+    "Old Hindi 90s",
+    "New Hindi Hits",
+    "Haryanvi Songs",
+    "Bhojpuri Hits",
+    "Old Punjabi",
+    "Masoom Sharma",
+    "Kishore Kumar",
     "Arijit Singh Lo-Fi",
     "Superhit BGM",
     "South Hit Songs",
-    "Anirudh BGM",
-    "KGF Pushpa BGM",
-    "Sidhu Moose Wala",
-    "Atif Aslam Lo-Fi",
-    "Shreya Ghoshal",
     "Pawan Singh",
-    "Bollywood Hits",
-    "The Weeknd"
+    "Sidhu Moose Wala"
 )
 
 @Composable
@@ -113,7 +114,7 @@ fun SearchScreen(
                     color = colors.textPrimary
                 )
                 Text(
-                    text = "Search any singer, Spotify song, South, Superhit BGM, Lo-Fi & albums",
+                    text = "Search Old & New Hindi, Bhojpuri, Punjabi, Haryanvi, South, BGM & Lo-Fi",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textSecondary
                 )
@@ -366,7 +367,9 @@ fun SearchScreen(
                         onPlayClick = { onPlayTracks(recentList, index, null, "Recently Played") },
                         onDownloadClick = { onDownloadTrack(track) },
                         onAddToPlaylistClick = { onAddToPlaylistClick(track) },
-                        onToggleFavoriteClick = { onToggleFavorite(track) }
+                        onToggleFavoriteClick = { onToggleFavorite(track) },
+                        activePositionMs = uiState.playback.positionMs,
+                        activeDurationMs = uiState.playback.durationMs
                     )
                 }
             }
@@ -525,7 +528,9 @@ fun SearchScreen(
                         onPlayClick = { onPlayTracks(tracks, index, null, "Search: ${uiState.searchQuery}") },
                         onDownloadClick = { onDownloadTrack(track) },
                         onAddToPlaylistClick = { onAddToPlaylistClick(track) },
-                        onToggleFavoriteClick = { onToggleFavorite(track) }
+                        onToggleFavoriteClick = { onToggleFavorite(track) },
+                        activePositionMs = uiState.playback.positionMs,
+                        activeDurationMs = uiState.playback.durationMs
                     )
                 }
             }

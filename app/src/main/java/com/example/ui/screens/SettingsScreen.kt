@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,25 +17,30 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.CircularProgressIndicator
 import com.example.R
 import com.example.data.local.AppThemeMode
 import com.example.player.RepeatModeState
@@ -47,6 +58,7 @@ import kotlin.math.abs
 fun SettingsScreen(
     uiState: MusicUiState,
     bottomInsetPadding: Dp,
+    onRefreshCatalog: () -> Unit,
     onSelectThemeMode: (AppThemeMode) -> Unit,
     onToggleDynamicBlur: (Boolean) -> Unit,
     onSelectSoundQuality: (SoundQualityProfile) -> Unit,
@@ -69,6 +81,19 @@ fun SettingsScreen(
     val settings = uiState.settings
     val playback = uiState.playback
     val totalOfflineMs = uiState.offlineTracks.sumOf { it.durationMs }
+    val refreshRotation = if (uiState.isLoadingCatalog) {
+        val spinTransition = rememberInfiniteTransition(label = "settingsRefreshSpin")
+        val angle by spinTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 850, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "settingsRefreshDeg"
+        )
+        angle
+    } else 0f
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -94,7 +119,7 @@ fun SettingsScreen(
                         color = colors.textPrimary
                     )
                     Text(
-                        text = "Ultra-smooth audio DSP, Spotify sync, theme & playback controls",
+                        text = "Refresh, theme, battery saver, add audio & ultra-smooth DSP",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary
                     )
@@ -105,6 +130,172 @@ fun SettingsScreen(
                     tint = colors.accentPrimary,
                     modifier = Modifier.size(30.dp)
                 )
+            }
+        }
+
+        // Quick Controls Card (Refresh, Theme, Charging/Eco Battery, Plus/Add Audio moved from Home)
+        item(key = "settings_quick_controls_card") {
+            GlassPanel(
+                shape = RoundedCornerShape(26.dp),
+                tintColor = colors.glassMedium,
+                accentBorder = colors.accentPrimary.copy(alpha = 0.65f)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Quick Controls",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.textPrimary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        // 1. Refresh Music
+                        GlassPanel(
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_refresh_music_button"),
+                            shape = RoundedCornerShape(18.dp),
+                            tintColor = colors.accentPrimary.copy(alpha = 0.16f),
+                            accentBorder = colors.accentPrimary.copy(alpha = 0.55f),
+                            onClick = onRefreshCatalog
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 12.dp, horizontal = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = "Refresh fresh music",
+                                    tint = colors.accentPrimary,
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .rotate(if (uiState.isLoadingCatalog) refreshRotation else 0f)
+                                )
+                                Text(
+                                    text = if (uiState.isLoadingCatalog) "Loading" else "Refresh",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.accentPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        // 2. Theme Cycle
+                        GlassPanel(
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_quick_theme_cycle"),
+                            shape = RoundedCornerShape(18.dp),
+                            tintColor = colors.glassSubtle,
+                            accentBorder = colors.accentPrimary.copy(alpha = 0.45f),
+                            onClick = {
+                                val modes = AppThemeMode.entries
+                                val next = modes[(modes.indexOf(settings.themeMode) + 1) % modes.size]
+                                onSelectThemeMode(next)
+                            }
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 12.dp, horizontal = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = AuraIcons.Sparkles,
+                                    contentDescription = "Switch Theme",
+                                    tint = colors.accentPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Text(
+                                    text = settings.themeMode.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        // 3. Charging / Eco Battery Saver
+                        GlassPanel(
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_quick_eco_toggle"),
+                            shape = RoundedCornerShape(18.dp),
+                            tintColor = if (settings.ecoBatteryMode) {
+                                colors.accentEmerald.copy(alpha = 0.20f)
+                            } else colors.glassSubtle,
+                            accentBorder = if (settings.ecoBatteryMode) colors.accentEmerald else null,
+                            onClick = { onToggleEcoBattery(!settings.ecoBatteryMode) }
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 12.dp, horizontal = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = AuraIcons.BatteryEco,
+                                    contentDescription = "Toggle Battery Saver",
+                                    tint = if (settings.ecoBatteryMode) colors.accentEmerald else colors.textSecondary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Text(
+                                    text = if (settings.ecoBatteryMode) "Eco On" else "Eco Off",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (settings.ecoBatteryMode) colors.accentEmerald else colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        // 4. Plus / Add Audio
+                        GlassPanel(
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_quick_add_audio"),
+                            shape = RoundedCornerShape(18.dp),
+                            tintColor = colors.accentPrimary.copy(alpha = 0.16f),
+                            accentBorder = colors.accentPrimary.copy(alpha = 0.55f),
+                            onClick = onOpenAddAudioDialog
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 12.dp, horizontal = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Add,
+                                    contentDescription = "Add local audio or stream URL",
+                                    tint = colors.accentPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Text(
+                                    text = "Add Audio",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.accentPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -204,15 +395,15 @@ fun SettingsScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Spotify Catalog Sync",
+                                text = "Spotify & Full Catalog Sync",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = colors.textPrimary
                             )
                             Text(
                                 text = when {
                                     spotify.isConnected -> "Connected as ${spotify.displayName.ifBlank { "Spotify Listener" }} • ${uiState.spotifySavedTracks.size} Liked & ${uiState.spotifyPlaylists.size} Playlists"
-                                    spotify.isConfigured -> "Sign in with Spotify OAuth to search all Spotify songs, Liked Songs & Playlists"
-                                    else -> "Set SPOTIFY_CLIENT_ID in AI Studio Secrets panel (redirect: auraplay://spotify-callback) to link Spotify"
+                                    spotify.isConfigured -> "Full-length Spotify Alternative catalog is already active! Optionally sign in to sync Spotify Liked Songs & Playlists."
+                                    else -> "Full-length Spotify Alternative catalog (Old/New Hindi, Bhojpuri, Punjabi, Haryanvi & Global) is active with zero sign-in. Optional: set SPOTIFY_CLIENT_ID in Secrets panel to link Spotify."
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.textSecondary

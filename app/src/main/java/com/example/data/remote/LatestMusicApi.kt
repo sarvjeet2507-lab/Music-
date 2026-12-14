@@ -13,20 +13,29 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
+enum class SongEra(val label: String) {
+    ALL("All Era"),
+    NEW("New Hits"),
+    OLD("Old Classics")
+}
+
 enum class MusicCategory(
     val label: String,
     val primaryQuery: String,
     val secondaryQuery: String,
     val audiusGenre: String?,
-    val fallbackArtKey: String
+    val fallbackArtKey: String,
+    val supportsEraFilter: Boolean = false
 ) {
-    HINDI("Hindi", "hindi bollywood song", "hindi", null, "solstice"),
-    BOLLYWOOD("Bollywood", "bollywood song", "bollywood hits", null, "solstice"),
-    SOUTH_SONGS("South Songs", "south indian tamil telugu hit song", "anirudh tamil telugu song", null, "aurora"),
+    HINDI("Hindi", "new hindi bollywood song", "hindi hit song", null, "solstice", supportsEraFilter = true),
+    OLD_HINDI("Old Hindi", "old hindi 90s classic song", "kishore kumar lata mangeshkar rafi", null, "horizon", supportsEraFilter = false),
+    BHOJPURI("Bhojpuri", "bhojpuri hit song", "pawan singh khesari lal bhojpuri", null, "aurora", supportsEraFilter = true),
+    PUNJABI("Punjabi", "punjabi hit song", "diljit sidhu karan aujla punjabi", null, "solstice", supportsEraFilter = true),
+    HARYANVI("Haryanvi", "haryanvi hit song", "masoom sharma sapna choudhary haryanvi", null, "velvet", supportsEraFilter = true),
+    BOLLYWOOD("Bollywood", "bollywood song", "bollywood hits", null, "solstice", supportsEraFilter = true),
+    SOUTH_SONGS("South Songs", "south indian tamil telugu hit song", "anirudh tamil telugu song", null, "aurora", supportsEraFilter = true),
     SUPERHIT_BGM("Superhit BGM", "kgf vikram leo mass bgm theme", "south movie mass bgm", null, "velvet"),
     LOFI_ALL("Lo-Fi Singers", "arijit singh lofi slowed reverb", "hindi lofi slowed reverb", null, "horizon"),
-    BHOJPURI("Bhojpuri", "bhojpuri song", "bhojpuri", null, "aurora"),
-    PUNJABI("Punjabi", "punjabi song", "punjabi hits", null, "solstice"),
     PHONK("Phonk", "phonk drift bass", "brazilian phonk", null, "velvet"),
     HIP_HOP("Hip-Hop", "hip hop rap", "desi hip hop", "Hip-Hop/Rap", "velvet"),
     LATEST_HITS("Trending", "trending hits", "new release", null, "aurora"),
@@ -69,18 +78,36 @@ class LatestMusicApi(
 
     suspend fun fetchCategoryTracks(
         category: MusicCategory,
-        limit: Int = 25,
+        limit: Int = 28,
         refreshSeed: Int = 0,
-        excludeIds: Set<String> = emptySet()
+        excludeIds: Set<String> = emptySet(),
+        era: SongEra = SongEra.ALL
     ): Result<List<TrackEntity>> = withContext(Dispatchers.IO) {
         if (category == MusicCategory.FULL_MIXES) {
             return@withContext Result.success(emptyList())
         }
 
         val collected = LinkedHashMap<String, TrackEntity>()
-        val queries = freshQueriesForCategory(category, refreshSeed)
+        val seenTitleArtist = HashSet<String>()
+        fun addUnique(tracks: List<TrackEntity>) {
+            for (t in tracks) {
+                val key = "${t.title.lowercase().trim()}|${t.artist.lowercase().substringBefore(',').trim()}"
+                if (seenTitleArtist.add(key)) {
+                    collected[t.id] = t
+                }
+            }
+        }
+
+        val effectiveEra = if (category == MusicCategory.OLD_HINDI) SongEra.OLD else era
+        val queries = freshQueriesForCategory(category, refreshSeed, effectiveEra)
         val primaryQ = queries.first
         val secondaryQ = queries.second
+        val displayGenre = when {
+            category == MusicCategory.OLD_HINDI -> "Old Hindi"
+            category.supportsEraFilter && effectiveEra == SongEra.OLD -> "Old ${category.label}"
+            category.supportsEraFilter && effectiveEra == SongEra.NEW -> "New ${category.label}"
+            else -> category.label
+        }
 
         when (category) {
             MusicCategory.LATEST_HITS -> {
@@ -89,118 +116,94 @@ class LatestMusicApi(
                     2 -> "allTime"
                     else -> "week"
                 }
-                fetchAudiusTrending(genre = null, genreLabel = category.label, fallbackArtKey = category.fallbackArtKey, limit = limit, time = timeWindow)
-                    .forEach { collected[it.id] = it }
+                addUnique(fetchAudiusTrending(genre = null, genreLabel = displayGenre, fallbackArtKey = category.fallbackArtKey, limit = limit, time = timeWindow))
                 if (refreshSeed > 0) {
-                    fetchAudiusSearch(query = primaryQ, genreLabel = category.label, fallbackArtKey = category.fallbackArtKey, limit = 15)
-                        .forEach { collected[it.id] = it }
+                    addUnique(fetchAudiusSearch(query = primaryQ, genreLabel = displayGenre, fallbackArtKey = category.fallbackArtKey, limit = 15))
                 }
             }
 
             MusicCategory.HIP_HOP -> {
                 if (refreshSeed == 0) {
-                    fetchAudiusTrending(genre = "Hip-Hop/Rap", genreLabel = "Hip-Hop", fallbackArtKey = category.fallbackArtKey, limit = 15)
-                        .forEach { collected[it.id] = it }
+                    addUnique(fetchAudiusTrending(genre = "Hip-Hop/Rap", genreLabel = "Hip-Hop", fallbackArtKey = category.fallbackArtKey, limit = 15))
                 }
-                fetchAudiusSearch(query = primaryQ, genreLabel = "Hip-Hop", fallbackArtKey = category.fallbackArtKey, limit = 18)
-                    .forEach { collected[it.id] = it }
-                fetchAudiusSearch(query = secondaryQ, genreLabel = "Hip-Hop", fallbackArtKey = category.fallbackArtKey, limit = 15)
-                    .forEach { collected[it.id] = it }
+                addUnique(fetchAudiusSearch(query = primaryQ, genreLabel = "Hip-Hop", fallbackArtKey = category.fallbackArtKey, limit = 18))
+                addUnique(fetchAudiusSearch(query = secondaryQ, genreLabel = "Hip-Hop", fallbackArtKey = category.fallbackArtKey, limit = 15))
             }
 
-            MusicCategory.PUNJABI -> {
-                fetchAudiusSearch(query = primaryQ, genreLabel = "Punjabi", fallbackArtKey = category.fallbackArtKey, limit = 18)
-                    .forEach { collected[it.id] = it }
-                if (collected.size < 14 || refreshSeed > 0) {
-                    fetchAudiusSearch(query = secondaryQ, genreLabel = "Punjabi", fallbackArtKey = category.fallbackArtKey, limit = 18)
-                        .forEach { collected[it.id] = it }
+            MusicCategory.HINDI,
+            MusicCategory.OLD_HINDI,
+            MusicCategory.BOLLYWOOD,
+            MusicCategory.BHOJPURI,
+            MusicCategory.PUNJABI,
+            MusicCategory.HARYANVI,
+            MusicCategory.SOUTH_SONGS -> {
+                coroutineScope {
+                    val saavnPrimary = async {
+                        SaavnCatalogApi.searchSongs(primaryQ, genreLabel = displayGenre, fallbackArtKey = category.fallbackArtKey, limit = 20)
+                    }
+                    val saavnSecondary = async {
+                        SaavnCatalogApi.searchSongs(secondaryQ, genreLabel = displayGenre, fallbackArtKey = category.fallbackArtKey, limit = 16)
+                    }
+                    val audiusPrimary = async {
+                        fetchAudiusSearch(query = primaryQ, genreLabel = displayGenre, fallbackArtKey = category.fallbackArtKey, limit = 12)
+                    }
+                    val spotifyDef = async {
+                        spotifyApi?.searchTracks(primaryQ, limit = 10).orEmpty()
+                    }
+
+                    // Full-length Spotify-alternative (Saavn 320kbps) + Audius full-length first
+                    addUnique(saavnPrimary.await())
+                    addUnique(saavnSecondary.await())
+                    addUnique(audiusPrimary.await())
+                    addUnique(spotifyDef.await())
                 }
                 if (collected.size < 10) {
-                    fetchInternetArchiveFullSongs(query = "punjabi song", genreLabel = "Punjabi", fallbackArtKey = category.fallbackArtKey, limit = 12)
-                        .forEach { collected[it.id] = it }
+                    addUnique(fetchAudiusSearch(query = secondaryQ, genreLabel = displayGenre, fallbackArtKey = category.fallbackArtKey, limit = 12))
+                }
+                if (collected.size < 10) {
+                    addUnique(
+                        fetchInternetArchiveFullSongs(
+                            query = primaryQ,
+                            genreLabel = displayGenre,
+                            fallbackArtKey = category.fallbackArtKey,
+                            limit = 10
+                        )
+                    )
+                }
+                if (collected.size < 8) {
+                    addUnique(SingersCatalog.searchDeezerTracks(primaryQ, genreLabel = displayGenre, fallbackArtKey = category.fallbackArtKey, limit = 10))
                 }
             }
 
             MusicCategory.PHONK -> {
-                fetchAudiusSearch(query = primaryQ, genreLabel = "Phonk", fallbackArtKey = category.fallbackArtKey, limit = 18)
-                    .forEach { collected[it.id] = it }
-                fetchAudiusSearch(query = secondaryQ, genreLabel = "Phonk", fallbackArtKey = category.fallbackArtKey, limit = 15)
-                    .forEach { collected[it.id] = it }
-            }
-
-            MusicCategory.HINDI -> {
-                fetchAudiusSearch(query = primaryQ, genreLabel = "Hindi", fallbackArtKey = category.fallbackArtKey, limit = 18)
-                    .forEach { collected[it.id] = it }
-                if (collected.size < 14 || refreshSeed > 0) {
-                    fetchAudiusSearch(query = secondaryQ, genreLabel = "Hindi", fallbackArtKey = category.fallbackArtKey, limit = 18)
-                        .forEach { collected[it.id] = it }
-                }
-                if (collected.size < 10) {
-                    fetchInternetArchiveFullSongs(query = "hindi song", genreLabel = "Hindi", fallbackArtKey = category.fallbackArtKey, limit = 12)
-                        .forEach { collected[it.id] = it }
-                }
-            }
-
-            MusicCategory.BOLLYWOOD -> {
-                fetchAudiusSearch(query = primaryQ, genreLabel = "Bollywood", fallbackArtKey = category.fallbackArtKey, limit = 18)
-                    .forEach { collected[it.id] = it }
-                if (collected.size < 14 || refreshSeed > 0) {
-                    fetchAudiusSearch(query = secondaryQ, genreLabel = "Bollywood", fallbackArtKey = category.fallbackArtKey, limit = 18)
-                        .forEach { collected[it.id] = it }
-                }
-                if (collected.size < 10) {
-                    fetchInternetArchiveFullSongs(query = "bollywood song", genreLabel = "Bollywood", fallbackArtKey = category.fallbackArtKey, limit = 12)
-                        .forEach { collected[it.id] = it }
-                }
-            }
-
-            MusicCategory.SOUTH_SONGS -> {
-                fetchAudiusSearch(query = primaryQ, genreLabel = "South", fallbackArtKey = category.fallbackArtKey, limit = 16)
-                    .forEach { collected[it.id] = it }
-                fetchAudiusSearch(query = secondaryQ, genreLabel = "South", fallbackArtKey = category.fallbackArtKey, limit = 14)
-                    .forEach { collected[it.id] = it }
-                SingersCatalog.searchDeezerTracks(primaryQ, genreLabel = "South", fallbackArtKey = category.fallbackArtKey, limit = 12)
-                    .forEach { collected.putIfAbsent(it.id, it) }
-                if (collected.size < 12) {
-                    SingersCatalog.searchItunesTracks(secondaryQ, genreLabel = "South", fallbackArtKey = category.fallbackArtKey, limit = 10)
-                        .forEach { collected.putIfAbsent(it.id, it) }
-                }
+                addUnique(fetchAudiusSearch(query = primaryQ, genreLabel = "Phonk", fallbackArtKey = category.fallbackArtKey, limit = 18))
+                addUnique(fetchAudiusSearch(query = secondaryQ, genreLabel = "Phonk", fallbackArtKey = category.fallbackArtKey, limit = 15))
             }
 
             MusicCategory.SUPERHIT_BGM -> {
-                fetchAudiusSearch(query = primaryQ, genreLabel = "Superhit BGM", fallbackArtKey = category.fallbackArtKey, limit = 18)
-                    .forEach { collected[it.id] = it }
-                fetchAudiusSearch(query = secondaryQ, genreLabel = "Superhit BGM", fallbackArtKey = category.fallbackArtKey, limit = 16)
-                    .forEach { collected[it.id] = it }
-                SingersCatalog.searchDeezerTracks(primaryQ, genreLabel = "Superhit BGM", fallbackArtKey = category.fallbackArtKey, limit = 10)
-                    .forEach { collected.putIfAbsent(it.id, it) }
+                coroutineScope {
+                    val s1 = async { SaavnCatalogApi.searchSongs(primaryQ, genreLabel = "Superhit BGM", fallbackArtKey = category.fallbackArtKey, limit = 16) }
+                    val a1 = async { fetchAudiusSearch(query = primaryQ, genreLabel = "Superhit BGM", fallbackArtKey = category.fallbackArtKey, limit = 16) }
+                    val a2 = async { fetchAudiusSearch(query = secondaryQ, genreLabel = "Superhit BGM", fallbackArtKey = category.fallbackArtKey, limit = 14) }
+                    addUnique(s1.await())
+                    addUnique(a1.await())
+                    addUnique(a2.await())
+                }
             }
 
             MusicCategory.LOFI_ALL -> {
-                fetchAudiusSearch(query = primaryQ, genreLabel = "Lo-Fi", fallbackArtKey = category.fallbackArtKey, limit = 18)
-                    .forEach { collected[it.id] = it }
-                fetchAudiusSearch(query = secondaryQ, genreLabel = "Lo-Fi", fallbackArtKey = category.fallbackArtKey, limit = 16)
-                    .forEach { collected[it.id] = it }
-                SingersCatalog.searchDeezerTracks(primaryQ, genreLabel = "Lo-Fi", fallbackArtKey = category.fallbackArtKey, limit = 10)
-                    .forEach { collected.putIfAbsent(it.id, it) }
-            }
-
-            MusicCategory.BHOJPURI -> {
-                fetchAudiusSearch(query = primaryQ, genreLabel = "Bhojpuri", fallbackArtKey = category.fallbackArtKey, limit = 18)
-                    .forEach { collected[it.id] = it }
-                if (collected.size < 14 || refreshSeed > 0) {
-                    fetchAudiusSearch(query = secondaryQ, genreLabel = "Bhojpuri", fallbackArtKey = category.fallbackArtKey, limit = 18)
-                        .forEach { collected[it.id] = it }
-                }
-                if (collected.size < 12) {
-                    fetchInternetArchiveFullSongs(query = "bhojpuri song", genreLabel = "Bhojpuri", fallbackArtKey = category.fallbackArtKey, limit = 15)
-                        .forEach { collected[it.id] = it }
+                coroutineScope {
+                    val s1 = async { SaavnCatalogApi.searchSongs(primaryQ, genreLabel = "Lo-Fi", fallbackArtKey = category.fallbackArtKey, limit = 16) }
+                    val a1 = async { fetchAudiusSearch(query = primaryQ, genreLabel = "Lo-Fi", fallbackArtKey = category.fallbackArtKey, limit = 16) }
+                    val a2 = async { fetchAudiusSearch(query = secondaryQ, genreLabel = "Lo-Fi", fallbackArtKey = category.fallbackArtKey, limit = 14) }
+                    addUnique(s1.await())
+                    addUnique(a1.await())
+                    addUnique(a2.await())
                 }
             }
 
             else -> {
-                fetchAudiusSearch(query = primaryQ, genreLabel = category.label, fallbackArtKey = category.fallbackArtKey, limit = limit)
-                    .forEach { collected[it.id] = it }
+                addUnique(fetchAudiusSearch(query = primaryQ, genreLabel = category.label, fallbackArtKey = category.fallbackArtKey, limit = limit))
             }
         }
 
@@ -221,29 +224,140 @@ class LatestMusicApi(
         }
     }
 
-    private fun freshQueriesForCategory(category: MusicCategory, seed: Int): Pair<String, String> {
+    private fun freshQueriesForCategory(
+        category: MusicCategory,
+        seed: Int,
+        era: SongEra = SongEra.ALL
+    ): Pair<String, String> {
         val pool: List<Pair<String, String>> = when (category) {
-            MusicCategory.HINDI -> listOf(
-                "hindi bollywood song" to "hindi",
-                "new hindi song" to "bollywood hits",
-                "hindi romantic song" to "bollywood remix",
-                "hindi lofi song" to "indian pop hindi",
-                "bollywood party song" to "hindi mashup"
+            MusicCategory.HINDI -> when (era) {
+                SongEra.NEW -> listOf(
+                    "new hindi song 2025" to "arijit singh new bollywood hit",
+                    "latest hindi bollywood 2024 2025" to "vishal mishra jubin nautiyal hindi",
+                    "new hindi romantic song" to "trending hindi bollywood hits",
+                    "new hindi party song" to "shreya ghoshal darshan raval hindi"
+                )
+                SongEra.OLD -> listOf(
+                    "old hindi classic song" to "kishore kumar lata mangeshkar hits",
+                    "90s hindi romantic song" to "kumar sanu alka yagnik udit narayan",
+                    "evergreen old bollywood hits" to "mohammed rafi mukesh old hindi",
+                    "80s 90s classic hindi song" to "asha bhosle jagjit singh classic"
+                )
+                SongEra.ALL -> listOf(
+                    "new hindi bollywood hit song" to "old hindi 90s classic kishore kumar",
+                    "arijit singh hindi hit" to "kumar sanu udit narayan 90s hindi",
+                    "hindi romantic song" to "evergreen old bollywood hits",
+                    "new hindi song 2025" to "lata mangeshkar mohammed rafi classic",
+                    "hindi lofi bollywood hits" to "shreya ghoshal sonu nigam hindi"
+                )
+            }
+
+            MusicCategory.OLD_HINDI -> listOf(
+                "old hindi classic song" to "kishore kumar lata mangeshkar hits",
+                "90s hindi bollywood romantic" to "kumar sanu udit narayan alka yagnik",
+                "evergreen old hindi hits" to "mohammed rafi mukesh asha bhosle",
+                "old hindi retro gold" to "jagjit singh sonu nigam 90s classic",
+                "70s 80s 90s bollywood classic" to "kishore kumar rafi evergreen"
             )
-            MusicCategory.BOLLYWOOD -> listOf(
-                "bollywood song" to "bollywood hits",
-                "bollywood new song" to "bollywood romantic",
-                "bollywood party song" to "bollywood dance",
-                "bollywood movie song" to "bollywood classics",
-                "bollywood lofi" to "bollywood mashup"
-            )
-            MusicCategory.SOUTH_SONGS -> listOf(
-                "anirudh tamil hit song" to "telugu superhit song",
-                "sid sriram tamil telugu" to "pushpa rrr south song",
-                "tamil romantic hit song" to "malayalam kannada hit song",
-                "devi sri prasad telugu hits" to "thaman south superhit",
-                "yuvan shankar raja hits" to "south mass dance song"
-            )
+
+            MusicCategory.BHOJPURI -> when (era) {
+                SongEra.NEW -> listOf(
+                    "new bhojpuri song 2025" to "pawan singh khesari lal new bhojpuri",
+                    "latest bhojpuri hit song" to "neelkamal singh shilpi raj bhojpuri",
+                    "new bhojpuri dj party" to "ritesh pandey new bhojpuri hit",
+                    "trending bhojpuri song" to "khesari lal yadav latest bhojpuri"
+                )
+                SongEra.OLD -> listOf(
+                    "old bhojpuri classic song" to "manoj tiwari old bhojpuri hit",
+                    "evergreen bhojpuri folk song" to "sharda sinha bhojpuri classic",
+                    "old bhojpuri hit song" to "nirahua kalpana patowary bhojpuri",
+                    "classic bhojpuri geet" to "bharat sharma vyas old bhojpuri"
+                )
+                SongEra.ALL -> listOf(
+                    "pawan singh khesari lal bhojpuri" to "manoj tiwari old bhojpuri hit",
+                    "new bhojpuri hit song" to "sharda sinha classic bhojpuri",
+                    "neelkamal singh shilpi raj bhojpuri" to "bhojpuri superhit dj song",
+                    "bhojpuri romantic song" to "nirahua ritesh pandey bhojpuri"
+                )
+            }
+
+            MusicCategory.PUNJABI -> when (era) {
+                SongEra.NEW -> listOf(
+                    "new punjabi song 2025" to "diljit dosanjh karan aujla punjabi",
+                    "latest punjabi hit song" to "sidhu moose wala shubh punjabi",
+                    "new punjabi hip hop" to "ap dhillon arjan dhillon punjabi",
+                    "trending punjabi party song" to "guru randhawa new punjabi hits"
+                )
+                SongEra.OLD -> listOf(
+                    "old punjabi classic song" to "gurdas maan babbu maan punjabi",
+                    "evergreen old punjabi hits" to "amar singh chamkila old punjabi",
+                    "90s punjabi bhangra classic" to "jazzy b surjit bindrakhia punjabi",
+                    "old punjabi folk hits" to "kuldeep manak hans raj hans punjabi"
+                )
+                SongEra.ALL -> listOf(
+                    "diljit dosanjh karan aujla punjabi" to "gurdas maan babbu maan punjabi",
+                    "sidhu moose wala punjabi hit" to "old punjabi classic bhangra",
+                    "new punjabi song 2025" to "amrinder gill ap dhillon punjabi",
+                    "punjabi bass party hits" to "jazzy b chamkila classic punjabi"
+                )
+            }
+
+            MusicCategory.HARYANVI -> when (era) {
+                SongEra.NEW -> listOf(
+                    "new haryanvi song 2025" to "masoom sharma dhanda nyoliwala haryanvi",
+                    "latest haryanvi hit song" to "khasa aala chahar renuka panwar haryanvi",
+                    "new haryanvi dj bass" to "gulzaar chhaniwala sumit goswami haryanvi",
+                    "trending haryanvi song" to "sapna choudhary pranjal dahiya haryanvi"
+                )
+                SongEra.OLD -> listOf(
+                    "old haryanvi classic song" to "haryanvi ragni folk classic",
+                    "evergreen haryanvi hits" to "gajender phogat raju punjabi old haryanvi",
+                    "old haryanvi folk geet" to "ajay hooda sapna choudhary classic haryanvi",
+                    "classic haryanvi dj song" to "lakhmi chand haryanvi folk"
+                )
+                SongEra.ALL -> listOf(
+                    "masoom sharma haryanvi hit song" to "sapna choudhary raju punjabi haryanvi",
+                    "new haryanvi song 2025" to "renuka panwar khasa aala chahar haryanvi",
+                    "dhanda nyoliwala haryanvi" to "old haryanvi folk ragni hits",
+                    "gulzaar chhaniwala sumit goswami" to "ajay hooda haryanvi dj song"
+                )
+            }
+
+            MusicCategory.BOLLYWOOD -> when (era) {
+                SongEra.NEW -> listOf(
+                    "new bollywood song 2025" to "latest bollywood movie hits",
+                    "bollywood trending hits" to "arijit singh pritam bollywood"
+                )
+                SongEra.OLD -> listOf(
+                    "old bollywood 90s classic" to "retro bollywood evergreen hits",
+                    "80s 90s bollywood movie song" to "kishore kumar alka yagnik bollywood"
+                )
+                SongEra.ALL -> listOf(
+                    "bollywood song" to "bollywood hits",
+                    "bollywood new song" to "bollywood 90s classic",
+                    "bollywood party song" to "bollywood romantic",
+                    "bollywood movie song" to "bollywood lofi"
+                )
+            }
+
+            MusicCategory.SOUTH_SONGS -> when (era) {
+                SongEra.NEW -> listOf(
+                    "new south tamil telugu hit 2025" to "anirudh ravichander latest hits",
+                    "pushpa leo jailer south song" to "devi sri prasad thaman new hits"
+                )
+                SongEra.OLD -> listOf(
+                    "old tamil telugu classic song" to "ilayaraja sp balasubrahmanyam classic",
+                    "90s south melody classic" to "a r rahman harris jayaraj tamil classic"
+                )
+                SongEra.ALL -> listOf(
+                    "anirudh tamil hit song" to "telugu superhit song",
+                    "sid sriram tamil telugu" to "pushpa rrr south song",
+                    "tamil romantic hit song" to "malayalam kannada hit song",
+                    "devi sri prasad telugu hits" to "thaman south superhit",
+                    "yuvan shankar raja hits" to "south mass dance song"
+                )
+            }
+
             MusicCategory.SUPERHIT_BGM -> listOf(
                 "kgf bgm theme" to "vikram leo anirudh bgm",
                 "salaar bgm mass" to "jailer hukum bgm theme",
@@ -256,19 +370,7 @@ class LatestMusicApi(
                 "atif aslam lofi slowed" to "punjabi lofi slowed reverb",
                 "shreya ghoshal lofi" to "kishore kumar lofi chill",
                 "sidhu moose wala lofi" to "jubin nautiyal lofi slowed",
-                "hindi romantic lofi slowed" to "bhojpuri lofi chill"
-            )
-            MusicCategory.BHOJPURI -> listOf(
-                "bhojpuri song" to "bhojpuri",
-                "bhojpuri new song" to "bhojpuri dj",
-                "bhojpuri hits" to "bhojpuri party",
-                "bhojpuri remix" to "bhojpuri album"
-            )
-            MusicCategory.PUNJABI -> listOf(
-                "punjabi song" to "punjabi hits",
-                "punjabi new song" to "punjabi bass",
-                "punjabi hip hop" to "punjabi remix",
-                "punjabi party" to "punjabi pop"
+                "hindi romantic lofi slowed" to "haryanvi bhojpuri lofi chill"
             )
             MusicCategory.PHONK -> listOf(
                 "phonk drift bass" to "brazilian phonk",
@@ -301,10 +403,12 @@ class LatestMusicApi(
         category: MusicCategory,
         seedTracks: List<TrackEntity> = emptyList(),
         limit: Int = 10,
-        refreshSeed: Int = 0
+        refreshSeed: Int = 0,
+        era: SongEra = SongEra.ALL
     ): Result<List<MusicAlbum>> = withContext(Dispatchers.IO) {
         val collected = LinkedHashMap<String, MusicAlbum>()
-        val queries = freshQueriesForCategory(category, refreshSeed)
+        val effectiveEra = if (category == MusicCategory.OLD_HINDI) SongEra.OLD else era
+        val queries = freshQueriesForCategory(category, refreshSeed, effectiveEra)
 
         when (category) {
             MusicCategory.FULL_MIXES -> {
@@ -327,15 +431,26 @@ class LatestMusicApi(
             }
 
             else -> {
-                fetchAudiusSearchAlbums(queries.first, category.label, category.fallbackArtKey, limit)
-                    .forEach { collected[it.id] = it }
+                coroutineScope {
+                    val saavnDef = async { SaavnCatalogApi.searchAlbums(queries.first, category.label, category.fallbackArtKey, limit) }
+                    val audiusDef = async { fetchAudiusSearchAlbums(queries.first, category.label, category.fallbackArtKey, limit) }
+                    val spotifyDef = async { spotifyApi?.searchAlbums(queries.first, limit = 5).orEmpty() }
+
+                    saavnDef.await().forEach { collected.putIfAbsent(it.id, it) }
+                    audiusDef.await().forEach { collected.putIfAbsent(it.id, it) }
+                    spotifyDef.await().forEach { collected.putIfAbsent(it.id, it) }
+                }
+                if (collected.size < 4) {
+                    SaavnCatalogApi.searchAlbums(queries.second, category.label, category.fallbackArtKey, 6)
+                        .forEach { collected.putIfAbsent(it.id, it) }
+                }
                 if (collected.size < 4) {
                     fetchAudiusSearchAlbums(queries.second, category.label, category.fallbackArtKey, limit)
-                        .forEach { collected[it.id] = it }
+                        .forEach { collected.putIfAbsent(it.id, it) }
                 }
-                if (collected.size < 3 && (category == MusicCategory.HINDI || category == MusicCategory.BOLLYWOOD || category == MusicCategory.BHOJPURI || category == MusicCategory.PUNJABI)) {
+                if (collected.size < 3 && (category == MusicCategory.HINDI || category == MusicCategory.OLD_HINDI || category == MusicCategory.BOLLYWOOD || category == MusicCategory.BHOJPURI || category == MusicCategory.PUNJABI || category == MusicCategory.HARYANVI)) {
                     fetchInternetArchiveAlbums(queries.second, category.label, category.fallbackArtKey, 4)
-                        .forEach { collected[it.id] = it }
+                        .forEach { collected.putIfAbsent(it.id, it) }
                 }
             }
         }
@@ -391,10 +506,12 @@ class LatestMusicApi(
 
         val collected = LinkedHashMap<String, MusicAlbum>()
         coroutineScope {
+            val saavnDef = async { SaavnCatalogApi.searchAlbums(trimmed, "Album", fallbackArtKey, limit) }
             val audiusDef = async { fetchAudiusSearchAlbums(trimmed, "Album", fallbackArtKey, limit) }
-            val deezerDef = async { SingersCatalog.searchDeezerAlbums(trimmed, fallbackArtKey, 6) }
             val spotifyDef = async { spotifyApi?.searchAlbums(trimmed, limit = 6).orEmpty() }
+            val deezerDef = async { SingersCatalog.searchDeezerAlbums(trimmed, fallbackArtKey, 4) }
 
+            saavnDef.await().forEach { collected.putIfAbsent(it.id, it) }
             spotifyDef.await().forEach { collected.putIfAbsent(it.id, it) }
             audiusDef.await().forEach { collected.putIfAbsent(it.id, it) }
             deezerDef.await().forEach { collected.putIfAbsent(it.id, it) }
@@ -413,6 +530,17 @@ class LatestMusicApi(
             return@withContext Result.success(album.tracks)
         }
         when {
+            album.id.startsWith("saavn_album_") -> {
+                val rawId = album.id.removePrefix("saavn_album_")
+                val tracks = SaavnCatalogApi.fetchAlbumTracks(
+                    saavnAlbumId = rawId,
+                    albumTitle = album.title,
+                    fallbackArtKey = album.localArtworkKey
+                )
+                return@withContext if (tracks.isNotEmpty()) Result.success(tracks)
+                else Result.failure(IllegalStateException("Album tracks unavailable right now."))
+            }
+
             album.id.startsWith("audius_album_") -> {
                 val rawId = album.id.removePrefix("audius_album_")
                 val endpoint = "$AUDIUS_BASE/playlists/$rawId/tracks?app_name=$APP_NAME"
@@ -477,39 +605,53 @@ class LatestMusicApi(
         }
 
         coroutineScope {
+            val saavnDef = async {
+                SaavnCatalogApi.searchSongs(
+                    query = trimmed,
+                    genreLabel = genreTag ?: "Full Song",
+                    fallbackArtKey = fallbackArtKey,
+                    limit = 22
+                )
+            }
             val audiusDef = async {
                 fetchAudiusSearch(
                     query = trimmed,
                     genreLabel = genreTag,
                     fallbackArtKey = fallbackArtKey,
-                    limit = 18
-                )
-            }
-            val spotifyDef = async {
-                spotifyApi?.searchTracks(trimmed, limit = 16).orEmpty()
-            }
-            val deezerDef = async {
-                SingersCatalog.searchDeezerTracks(
-                    query = trimmed,
-                    genreLabel = genreTag ?: "Singer Hits",
-                    fallbackArtKey = fallbackArtKey,
                     limit = 16
                 )
             }
-            val itunesDef = async {
-                SingersCatalog.searchItunesTracks(
-                    query = trimmed,
-                    genreLabel = genreTag ?: "Singer Hits",
-                    fallbackArtKey = fallbackArtKey,
-                    limit = 12
-                )
+            val spotifyDef = async {
+                spotifyApi?.searchTracks(trimmed, limit = 14).orEmpty()
             }
 
-            // Full-length Audius tracks first, then Spotify catalog, then Deezer & iTunes for 100% singer coverage
+            // Full-length Spotify alternative (Saavn) + Audius first, then Spotify catalog
+            addUnique(saavnDef.await())
             addUnique(audiusDef.await())
             addUnique(spotifyDef.await())
-            addUnique(deezerDef.await())
-            addUnique(itunesDef.await())
+        }
+
+        if (collected.size < 10) {
+            coroutineScope {
+                val dzDef = async {
+                    SingersCatalog.searchDeezerTracks(
+                        query = trimmed,
+                        genreLabel = genreTag ?: "Singer Hits",
+                        fallbackArtKey = fallbackArtKey,
+                        limit = 12
+                    )
+                }
+                val itDef = async {
+                    SingersCatalog.searchItunesTracks(
+                        query = trimmed,
+                        genreLabel = genreTag ?: "Singer Hits",
+                        fallbackArtKey = fallbackArtKey,
+                        limit = 10
+                    )
+                }
+                addUnique(dzDef.await())
+                addUnique(itDef.await())
+            }
         }
 
         if (collected.size < 8) {
@@ -528,7 +670,7 @@ class LatestMusicApi(
 
     /**
      * Searches ANY singer/artist worldwide across featured Indian/Global singers,
-     * Spotify Web API (when connected), and Deezer Public API (real artist portraits).
+     * Saavn full catalog, Spotify Web API (when connected), and Deezer Public API (portraits).
      */
     suspend fun searchArtists(query: String, limit: Int = 14): Result<List<MusicArtist>> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
@@ -551,6 +693,7 @@ class LatestMusicApi(
         }
 
         coroutineScope {
+            val saavnDef = async { SaavnCatalogApi.searchArtists(trimmed, limit = 10) }
             val spotifyDef = async { spotifyApi?.searchArtists(trimmed, limit = 10).orEmpty() }
             val deezerDef = async { SingersCatalog.searchDeezerArtists(trimmed, limit = 12) }
 
@@ -558,6 +701,7 @@ class LatestMusicApi(
                 .filter { it.name.contains(trimmed, ignoreCase = true) || it.category.contains(trimmed, ignoreCase = true) }
                 .forEach { addArtist(it) }
 
+            saavnDef.await().forEach { addArtist(it) }
             spotifyDef.await().forEach { addArtist(it) }
             deezerDef.await().forEach { addArtist(it) }
         }
@@ -566,7 +710,7 @@ class LatestMusicApi(
     }
 
     /**
-     * Loads a complete singer profile: portrait, All Songs (Audius full-length + Spotify + Deezer + iTunes),
+     * Loads a complete singer profile: portrait, full-length All Songs (Saavn 320kbps + Audius + Spotify),
      * Lo-Fi / Slowed+Reverb songs specifically for this singer, and Albums.
      */
     suspend fun fetchArtistProfile(artist: MusicArtist): Result<MusicArtist> = withContext(Dispatchers.IO) {
@@ -586,12 +730,16 @@ class LatestMusicApi(
         }
 
         coroutineScope {
-            val audiusAllDef = async { fetchAudiusSearch(name, artist.category.substringBefore("•").trim(), artist.localArtworkKey, 16) }
+            val saavnAllDef = async {
+                SaavnCatalogApi.searchSongs(name, artist.category.substringBefore("•").trim(), artist.localArtworkKey, 24)
+            }
+            val saavnLofiDef = async {
+                SaavnCatalogApi.searchSongs("$name lofi", "Lo-Fi", "horizon", 16)
+            }
+            val audiusAllDef = async { fetchAudiusSearch(name, artist.category.substringBefore("•").trim(), artist.localArtworkKey, 14) }
             val audiusLofiDef = async { fetchAudiusSearch("$name lofi slowed reverb", "Lo-Fi", "horizon", 16) }
             val audiusLofiAltDef = async { fetchAudiusSearch("$name lofi", "Lo-Fi", "horizon", 12) }
-            val deezerArtistDef = async { SingersCatalog.fetchDeezerArtistTopTracks(artist, 25) }
-            val deezerLofiDef = async { SingersCatalog.searchDeezerTracks("$name lofi", "Lo-Fi", "horizon", 12) }
-            val itunesDef = async { SingersCatalog.searchItunesTracks(name, artist.category.substringBefore("•").trim(), artist.localArtworkKey, 12) }
+            val deezerArtistDef = async { SingersCatalog.fetchDeezerArtistTopTracks(artist, 15) }
             val spotifyAllDef = async { spotifyApi?.fetchArtistTopTracks(name, artist.spotifyArtistId, lofiOnly = false).orEmpty() }
             val spotifyLofiDef = async { spotifyApi?.fetchArtistTopTracks(name, artist.spotifyArtistId, lofiOnly = true).orEmpty() }
             val albumsDef = async { searchAlbums(name, artist.localArtworkKey, 8).getOrDefault(emptyList()) }
@@ -599,17 +747,19 @@ class LatestMusicApi(
             val (dzArtist, dzTopTracks) = deezerArtistDef.await()
             enrichedArtist = dzArtist
 
-            // All Songs: Full-length Audius + Spotify + Official Deezer top hits + iTunes India
+            // All Songs: Full-length Saavn (Spotify Alternative) + Audius first, then Spotify/Deezer fallback
+            mergeUnique(allTracks, saavnAllDef.await())
             mergeUnique(allTracks, audiusAllDef.await())
             mergeUnique(allTracks, spotifyAllDef.await())
-            mergeUnique(allTracks, dzTopTracks)
-            mergeUnique(allTracks, itunesDef.await())
+            if (allTracks.size < 12) {
+                mergeUnique(allTracks, dzTopTracks)
+            }
 
             // Lo-Fi Songs for this exact singer
+            mergeUnique(lofiTracks, saavnLofiDef.await())
             mergeUnique(lofiTracks, audiusLofiDef.await())
             mergeUnique(lofiTracks, audiusLofiAltDef.await())
             mergeUnique(lofiTracks, spotifyLofiDef.await())
-            mergeUnique(lofiTracks, deezerLofiDef.await())
 
             albumsDef.await().forEach { albums.putIfAbsent(it.id, it) }
         }
@@ -623,21 +773,33 @@ class LatestMusicApi(
     }
 
     /**
-     * Resolves a real playable HTTPS audio stream for Spotify catalog tracks that don't carry
-     * a direct Spotify preview_url (Spotify DRM-locks full audio), prioritizing full-length
-     * Audius streams first and falling back to Deezer/iTunes.
+     * Resolves a real full-length HTTPS audio stream for Spotify tracks or 30s preview entries
+     * (dz_ / itunes_) using the full-length Spotify Alternative (Saavn) first, then Audius,
+     * ensuring every single song plays its full complete duration.
      */
     suspend fun resolvePlayableStreamForTrack(track: TrackEntity): TrackEntity = withContext(Dispatchers.IO) {
-        if (track.isOfflineAvailable || track.streamUrl.startsWith("https://")) {
+        val isShortPreviewSource = track.id.startsWith("dz_") || track.id.startsWith("itunes_") || track.id.startsWith("spotify_")
+        if (track.isOfflineAvailable || (!isShortPreviewSource && track.streamUrl.startsWith("https://"))) {
             return@withContext track
         }
         val query = "${track.title} ${track.artist.substringBefore(',').trim()}"
+        val saavnMatch = SaavnCatalogApi.searchSongs(query, track.genre, track.localArtworkKey, limit = 5).firstOrNull()
+        if (saavnMatch != null && saavnMatch.streamUrl.startsWith("https://")) {
+            return@withContext track.copy(
+                streamUrl = saavnMatch.streamUrl,
+                durationMs = saavnMatch.durationMs.coerceAtLeast(45_000L),
+                artworkUrl = track.artworkUrl.ifBlank { saavnMatch.artworkUrl }
+            )
+        }
         val audiusMatch = fetchAudiusSearch(query, track.genre, track.localArtworkKey, limit = 5).firstOrNull()
         if (audiusMatch != null && audiusMatch.streamUrl.startsWith("https://")) {
             return@withContext track.copy(
                 streamUrl = audiusMatch.streamUrl,
                 durationMs = audiusMatch.durationMs.coerceAtLeast(track.durationMs)
             )
+        }
+        if (track.streamUrl.startsWith("https://")) {
+            return@withContext track
         }
         val deezerMatch = SingersCatalog.searchDeezerTracks(query, track.genre, track.localArtworkKey, limit = 3).firstOrNull()
         if (deezerMatch != null && deezerMatch.streamUrl.startsWith("https://")) {
@@ -661,37 +823,39 @@ class LatestMusicApi(
     ): Result<List<TrackEntity>> = withContext(Dispatchers.IO) {
         val rotationPools = listOf(
             listOf(
-                Triple("new hindi bollywood", "Hindi", "solstice"),
+                Triple("new hindi bollywood hit", "New Hindi", "solstice"),
+                Triple("old hindi 90s classic kishore kumar", "Old Hindi", "horizon"),
                 Triple("punjabi latest hits", "Punjabi", "solstice"),
-                Triple("drift phonk 2025", "Phonk", "velvet"),
-                Triple("bhojpuri new song", "Bhojpuri", "aurora"),
-                Triple("indian hip hop rap", "Hip-Hop", "velvet")
+                Triple("haryanvi hit song masoom sharma", "Haryanvi", "velvet"),
+                Triple("bhojpuri new song pawan singh", "Bhojpuri", "aurora")
             ),
             listOf(
                 Triple("hindi lofi romantic", "Hindi", "horizon"),
-                Triple("brazilian phonk bass", "Phonk", "velvet"),
-                Triple("punjabi hip hop", "Punjabi", "solstice"),
-                Triple("bhojpuri party", "Bhojpuri", "aurora"),
-                Triple("trap hip hop beats", "Hip-Hop", "velvet")
+                Triple("gurdas maan babbu maan punjabi", "Old Punjabi", "aurora"),
+                Triple("sapna choudhary haryanvi hit", "Haryanvi", "velvet"),
+                Triple("bhojpuri party khesari lal", "Bhojpuri", "aurora"),
+                Triple("kumar sanu alka yagnik 90s", "Old Hindi", "solstice")
             ),
             listOf(
-                Triple("bollywood club mashup", "Hindi", "solstice"),
-                Triple("aggressive phonk", "Phonk", "velvet"),
+                Triple("bollywood club mashup", "New Hindi", "solstice"),
+                Triple("dhanda nyoliwala haryanvi", "Haryanvi", "velvet"),
                 Triple("punjabi car bass", "Punjabi", "solstice"),
-                Triple("bhojpuri hits", "Bhojpuri", "aurora"),
-                Triple("underground rap", "Hip-Hop", "velvet")
+                Triple("manoj tiwari bhojpuri classic", "Old Bhojpuri", "aurora"),
+                Triple("kgf vikram leo bgm", "Superhit BGM", "velvet")
             )
         )
 
         val queries = if (!vibeFilter.isNullOrBlank() && vibeFilter != "All Mix") {
             when (vibeFilter) {
-                "Bollywood" -> listOf(Triple("bollywood new song", "Bollywood", "solstice"), Triple("bollywood hits", "Bollywood", "solstice"))
+                "New Hindi" -> listOf(Triple("new hindi song 2025", "New Hindi", "solstice"), Triple("arijit singh new bollywood", "New Hindi", "solstice"))
+                "Old Hindi" -> listOf(Triple("old hindi 90s classic", "Old Hindi", "horizon"), Triple("kishore kumar mohammed rafi classic", "Old Hindi", "horizon"))
+                "Bhojpuri" -> listOf(Triple("pawan singh khesari lal bhojpuri", "Bhojpuri", "aurora"), Triple("manoj tiwari bhojpuri hits", "Bhojpuri", "aurora"))
+                "Punjabi" -> listOf(Triple("diljit karan aujla punjabi", "Punjabi", "solstice"), Triple("gurdas maan sidhu punjabi", "Punjabi", "solstice"))
+                "Haryanvi" -> listOf(Triple("masoom sharma haryanvi hit", "Haryanvi", "velvet"), Triple("sapna choudhary renuka panwar haryanvi", "Haryanvi", "velvet"))
+                "Bollywood" -> listOf(Triple("bollywood new song", "Bollywood", "solstice"), Triple("bollywood 90s hits", "Bollywood", "solstice"))
                 "South" -> listOf(Triple("anirudh tamil telugu hits", "South", "aurora"), Triple("sid sriram south hits", "South", "aurora"))
                 "Superhit BGM" -> listOf(Triple("kgf vikram leo bgm", "Superhit BGM", "velvet"), Triple("mass south movie bgm", "Superhit BGM", "velvet"))
                 "Lo-Fi" -> listOf(Triple("arijit singh lofi slowed", "Lo-Fi", "horizon"), Triple("hindi bollywood lofi slowed", "Lo-Fi", "horizon"))
-                "Hindi" -> listOf(Triple("hindi new song", "Hindi", "solstice"), Triple("bollywood hits", "Hindi", "solstice"))
-                "Bhojpuri" -> listOf(Triple("bhojpuri song", "Bhojpuri", "aurora"), Triple("bhojpuri dj", "Bhojpuri", "aurora"))
-                "Punjabi" -> listOf(Triple("punjabi song", "Punjabi", "solstice"), Triple("punjabi bass", "Punjabi", "solstice"))
                 "Phonk" -> listOf(Triple("phonk drift", "Phonk", "velvet"), Triple("phonk bass", "Phonk", "velvet"))
                 "Hip-Hop" -> listOf(Triple("desi hip hop", "Hip-Hop", "velvet"), Triple("hip hop rap", "Hip-Hop", "velvet"))
                 else -> listOf(Triple(vibeFilter, vibeFilter, "aurora"))
@@ -701,9 +865,17 @@ class LatestMusicApi(
         }
 
         val collected = LinkedHashMap<String, TrackEntity>()
-        val buckets = queries.map { (q, genre, art) ->
-            fetchAudiusSearch(q, genre, art, limit = 6)
-                .filterNot { it.id in excludeIds }
+        val buckets = coroutineScope {
+            queries.map { (q, genre, art) ->
+                async {
+                    val saavn = SaavnCatalogApi.searchSongs(q, genre, art, limit = 6)
+                    val audius = if (saavn.size < 4) fetchAudiusSearch(q, genre, art, limit = 5) else emptyList()
+                    val backup = if (saavn.size + audius.size < 3) {
+                        SingersCatalog.searchDeezerTracks(q, genre, art, limit = 4)
+                    } else emptyList()
+                    (saavn + audius + backup).filterNot { it.id in excludeIds }
+                }
+            }.awaitAll()
         }
         val maxLen = buckets.maxOfOrNull { it.size } ?: 0
         for (i in 0 until maxLen) {
@@ -715,7 +887,10 @@ class LatestMusicApi(
         if (collected.isEmpty()) {
             // Fallback without exclude filter if user already browsed everything
             queries.forEach { (q, genre, art) ->
-                fetchAudiusSearch(q, genre, art, limit = 5).forEach { collected[it.id] = it }
+                SaavnCatalogApi.searchSongs(q, genre, art, limit = 5).forEach { collected.putIfAbsent(it.id, it) }
+                if (collected.size < 6) {
+                    fetchAudiusSearch(q, genre, art, limit = 5).forEach { collected.putIfAbsent(it.id, it) }
+                }
             }
         }
         Result.success(collected.values.toList())
