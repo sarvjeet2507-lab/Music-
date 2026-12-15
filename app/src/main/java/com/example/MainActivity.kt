@@ -398,6 +398,7 @@ private fun AuraPlayRootApp(
                                 onOpenPlaylist = viewModel::openPlaylist,
                                 onClosePlaylist = viewModel::closePlaylistDetail,
                                 onDeletePlaylist = viewModel::deletePlaylist,
+                                onDeletePlaylists = viewModel::deletePlaylists,
                                 onPlayTracks = { list, index, shuffle ->
                                     ensureNotificationPermissionForPlayback()
                                     val title = uiState.selectedPlaylist?.playlist?.name ?: "Playlist"
@@ -406,7 +407,10 @@ private fun AuraPlayRootApp(
                                 onDownloadPlaylistOffline = viewModel::downloadPlaylistForOffline,
                                 onDownloadTrack = viewModel::downloadTrackForOffline,
                                 onToggleFavorite = viewModel::toggleFavorite,
-                                onRemoveTrackFromPlaylist = viewModel::removeTrackFromPlaylist
+                                onAddTracksToPlaylist = viewModel::addTracksToPlaylist,
+                                onRemoveTrackFromPlaylist = viewModel::removeTrackFromPlaylist,
+                                onRemoveTracksFromPlaylist = viewModel::removeTracksFromPlaylist,
+                                onSearchSongsOnline = viewModel::searchSongsForPlaylistPicker
                             )
 
                             MainTab.SETTINGS -> SettingsScreen(

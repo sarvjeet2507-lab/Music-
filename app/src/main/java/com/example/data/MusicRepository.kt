@@ -471,13 +471,40 @@ class MusicRepository(private val context: Context) {
         dao.deletePlaylistById(playlistId)
     }
 
+    suspend fun deletePlaylists(playlistIds: Collection<Long>) {
+        for (id in playlistIds) {
+            dao.deletePlaylistById(id)
+        }
+    }
+
     suspend fun addTrackToPlaylist(playlistId: Long, track: TrackEntity) {
         dao.insertTracksIgnore(listOf(track))
         dao.addTrackToPlaylist(PlaylistTrackCrossRef(playlistId = playlistId, trackId = track.id))
     }
 
+    suspend fun addTracksToPlaylist(playlistId: Long, tracks: List<TrackEntity>) {
+        if (tracks.isEmpty()) return
+        dao.insertTracksIgnore(tracks)
+        val baseTime = System.currentTimeMillis()
+        tracks.forEachIndexed { index, track ->
+            dao.addTrackToPlaylist(
+                PlaylistTrackCrossRef(
+                    playlistId = playlistId,
+                    trackId = track.id,
+                    addedAt = baseTime + index
+                )
+            )
+        }
+    }
+
     suspend fun removeTrackFromPlaylist(playlistId: Long, trackId: String) {
         dao.removeTrackFromPlaylist(playlistId, trackId)
+    }
+
+    suspend fun removeTracksFromPlaylist(playlistId: Long, trackIds: Collection<String>) {
+        for (trackId in trackIds) {
+            dao.removeTrackFromPlaylist(playlistId, trackId)
+        }
     }
 
     fun getOfflineStorageBytes(): Long = downloadManager.calculateTotalOfflineBytes()

@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,16 +24,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,16 +68,19 @@ fun PlaylistsScreen(
     onOpenPlaylist: (Long) -> Unit,
     onClosePlaylist: () -> Unit,
     onDeletePlaylist: (Long) -> Unit,
+    onDeletePlaylists: (Collection<Long>) -> Unit,
     onPlayTracks: (List<TrackEntity>, Int, Boolean?) -> Unit,
     onDownloadPlaylistOffline: (PlaylistWithTracks) -> Unit,
     onDownloadTrack: (TrackEntity) -> Unit,
     onToggleFavorite: (TrackEntity) -> Unit,
+    onAddTracksToPlaylist: (Long, String, List<TrackEntity>) -> Unit,
     onRemoveTrackFromPlaylist: (Long, String) -> Unit,
+    onRemoveTracksFromPlaylist: (Long, Collection<String>) -> Unit,
+    onSearchSongsOnline: suspend (String) -> List<TrackEntity>,
     modifier: Modifier = Modifier
 ) {
     val activePlaylist = uiState.selectedPlaylist
     if (activePlaylist != null) {
-        BackHandler(onBack = onClosePlaylist)
         PlaylistDetailContent(
             playlistWithTracks = activePlaylist,
             uiState = uiState,
@@ -81,7 +93,12 @@ fun PlaylistsScreen(
             onPlayTrackAt = { idx -> onPlayTracks(activePlaylist.tracks, idx, null) },
             onDownloadTrack = onDownloadTrack,
             onToggleFavorite = onToggleFavorite,
+            onAddTracks = { tracks ->
+                onAddTracksToPlaylist(activePlaylist.playlist.id, activePlaylist.playlist.name, tracks)
+            },
             onRemoveTrack = { trackId -> onRemoveTrackFromPlaylist(activePlaylist.playlist.id, trackId) },
+            onRemoveTracks = { trackIds -> onRemoveTracksFromPlaylist(activePlaylist.playlist.id, trackIds) },
+            onSearchSongsOnline = onSearchSongsOnline,
             modifier = modifier
         )
     } else {
@@ -91,6 +108,7 @@ fun PlaylistsScreen(
             bottomInsetPadding = bottomInsetPadding,
             onCreatePlaylistClick = onCreatePlaylistClick,
             onOpenPlaylist = onOpenPlaylist,
+            onDeletePlaylists = onDeletePlaylists,
             onPlayTracks = onPlayTracks,
             modifier = modifier
         )
@@ -104,10 +122,28 @@ private fun PlaylistsListContent(
     bottomInsetPadding: Dp,
     onCreatePlaylistClick: () -> Unit,
     onOpenPlaylist: (Long) -> Unit,
+    onDeletePlaylists: (Collection<Long>) -> Unit,
     onPlayTracks: (List<TrackEntity>, Int, Boolean?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = AuraGlassTheme.colors
+    var isSelectMode by remember { mutableStateOf(false) }
+    var selectedPlaylistIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+
+    LaunchedEffect(playlists.size) {
+        val validIds = playlists.map { it.playlist.id }.toSet()
+        selectedPlaylistIds = selectedPlaylistIds.intersect(validIds)
+        if (playlists.isEmpty()) isSelectMode = false
+    }
+
+    if (isSelectMode) {
+        BackHandler {
+            isSelectMode = false
+            selectedPlaylistIds = emptySet()
+        }
+    }
+
+    val allSelected = playlists.isNotEmpty() && selectedPlaylistIds.size == playlists.size
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -132,41 +168,155 @@ private fun PlaylistsListContent(
                         color = colors.textPrimary
                     )
                     Text(
-                        text = "Mix online streams & offline downloads seamlessly",
+                        text = "Add, select & manage your playlists",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary
                     )
                 }
 
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Brush.horizontalGradient(listOf(colors.accentPrimary, colors.accentEmerald)))
-                        .clickable(onClick = onCreatePlaylistClick)
-                        .padding(horizontal = 14.dp, vertical = 11.dp)
-                        .testTag("create_playlist_button")
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    if (playlists.isNotEmpty()) {
+                        GlassPanel(
+                            modifier = Modifier.testTag("playlists_select_mode_button"),
+                            shape = RoundedCornerShape(16.dp),
+                            tintColor = if (isSelectMode) {
+                                colors.accentCoral.copy(alpha = 0.20f)
+                            } else {
+                                colors.glassMedium
+                            },
+                            accentBorder = if (isSelectMode) {
+                                colors.accentCoral.copy(alpha = 0.65f)
+                            } else {
+                                colors.accentPrimary.copy(alpha = 0.40f)
+                            },
+                            onClick = {
+                                isSelectMode = !isSelectMode
+                                selectedPlaylistIds = emptySet()
+                            }
+                        ) {
+                            Text(
+                                text = if (isSelectMode) "Cancel" else "Select",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (isSelectMode) colors.accentCoral else colors.textPrimary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Brush.horizontalGradient(listOf(colors.accentPrimary, colors.accentEmerald)))
+                            .clickable(onClick = onCreatePlaylistClick)
+                            .padding(horizontal = 14.dp, vertical = 11.dp)
+                            .testTag("create_playlist_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Add,
-                            contentDescription = null,
-                            tint = colors.onAccent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "New",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.onAccent
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = null,
+                                tint = colors.onAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "New",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.onAccent
+                            )
+                        }
                     }
                 }
             }
         }
 
-        if (favoriteTracks.isNotEmpty()) {
+        if (isSelectMode && playlists.isNotEmpty()) {
+            item(key = "playlists_selection_bar") {
+                GlassPanel(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    tintColor = colors.accentCoral.copy(alpha = if (colors.isDark) 0.14f else 0.11f),
+                    accentBorder = colors.accentCoral.copy(alpha = 0.55f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${selectedPlaylistIds.size} selected",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.textPrimary
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            GlassPanel(
+                                modifier = Modifier.testTag("playlists_select_all_button"),
+                                shape = CircleShape,
+                                tintColor = colors.glassMedium,
+                                onClick = {
+                                    selectedPlaylistIds = if (allSelected) {
+                                        emptySet()
+                                    } else {
+                                        playlists.map { it.playlist.id }.toSet()
+                                    }
+                                }
+                            ) {
+                                Text(
+                                    text = if (allSelected) "Clear" else "Select All",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.textPrimary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (selectedPlaylistIds.isNotEmpty()) colors.accentCoral else colors.glassSubtle
+                                    )
+                                    .clickable(enabled = selectedPlaylistIds.isNotEmpty()) {
+                                        onDeletePlaylists(selectedPlaylistIds)
+                                        selectedPlaylistIds = emptySet()
+                                        isSelectMode = false
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    .testTag("playlists_delete_selected_button")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Delete,
+                                        contentDescription = null,
+                                        tint = if (selectedPlaylistIds.isNotEmpty()) colors.onAccent else colors.textMuted,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "Delete",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (selectedPlaylistIds.isNotEmpty()) colors.onAccent else colors.textMuted
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (favoriteTracks.isNotEmpty() && !isSelectMode) {
             item(key = "favorites_banner") {
                 GlassPanel(
                     shape = RoundedCornerShape(24.dp),
@@ -258,12 +408,31 @@ private fun PlaylistsListContent(
                 val palette = auraPaletteForKey(item.playlist.accentKey, isDark = colors.isDark)
                 val offlineCount = item.tracks.count { it.isOfflineAvailable }
                 val coverTrack = item.tracks.firstOrNull()
+                val isSelected = item.playlist.id in selectedPlaylistIds
 
                 GlassPanel(
                     shape = RoundedCornerShape(24.dp),
-                    tintColor = colors.glassMedium,
-                    accentBorder = colors.accentPrimary.copy(alpha = 0.45f),
-                    onClick = { onOpenPlaylist(item.playlist.id) },
+                    tintColor = if (isSelectMode && isSelected) {
+                        colors.accentCoral.copy(alpha = if (colors.isDark) 0.16f else 0.12f)
+                    } else {
+                        colors.glassMedium
+                    },
+                    accentBorder = if (isSelectMode && isSelected) {
+                        colors.accentCoral.copy(alpha = 0.72f)
+                    } else {
+                        colors.accentPrimary.copy(alpha = 0.45f)
+                    },
+                    onClick = {
+                        if (isSelectMode) {
+                            selectedPlaylistIds = if (isSelected) {
+                                selectedPlaylistIds - item.playlist.id
+                            } else {
+                                selectedPlaylistIds + item.playlist.id
+                            }
+                        } else {
+                            onOpenPlaylist(item.playlist.id)
+                        }
+                    },
                     modifier = Modifier.testTag("playlist_card_${item.playlist.id}")
                 ) {
                     Row(
@@ -272,6 +441,31 @@ private fun PlaylistsListContent(
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (isSelectMode) {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isSelected) colors.accentCoral else Color.Transparent)
+                                    .border(
+                                        width = 1.6.dp,
+                                        color = if (isSelected) colors.accentCoral else colors.textMuted.copy(alpha = 0.65f),
+                                        shape = CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Check,
+                                        contentDescription = "Selected playlist",
+                                        tint = colors.onAccent,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                        }
+
                         Box(
                             modifier = Modifier
                                 .size(66.dp)
@@ -325,7 +519,7 @@ private fun PlaylistsListContent(
                             }
                         }
 
-                        if (item.tracks.isNotEmpty()) {
+                        if (!isSelectMode && item.tracks.isNotEmpty()) {
                             Box(
                                 modifier = Modifier
                                     .size(44.dp)
@@ -366,11 +560,63 @@ private fun PlaylistDetailContent(
     onPlayTrackAt: (Int) -> Unit,
     onDownloadTrack: (TrackEntity) -> Unit,
     onToggleFavorite: (TrackEntity) -> Unit,
+    onAddTracks: (List<TrackEntity>) -> Unit,
     onRemoveTrack: (String) -> Unit,
+    onRemoveTracks: (Collection<String>) -> Unit,
+    onSearchSongsOnline: suspend (String) -> List<TrackEntity>,
     modifier: Modifier = Modifier
 ) {
     val colors = AuraGlassTheme.colors
     val coverTrack = playlistWithTracks.tracks.firstOrNull()
+    var showAddSongsDialog by remember(playlistWithTracks.playlist.id) { mutableStateOf(false) }
+    var isSelectMode by remember(playlistWithTracks.playlist.id) { mutableStateOf(false) }
+    var selectedTrackIds by remember(playlistWithTracks.playlist.id) { mutableStateOf<Set<String>>(emptySet()) }
+
+    LaunchedEffect(playlistWithTracks.tracks.size) {
+        val validIds = playlistWithTracks.tracks.map { it.id }.toSet()
+        selectedTrackIds = selectedTrackIds.intersect(validIds)
+        if (playlistWithTracks.tracks.isEmpty()) isSelectMode = false
+    }
+
+    BackHandler {
+        if (isSelectMode) {
+            isSelectMode = false
+            selectedTrackIds = emptySet()
+        } else {
+            onBack()
+        }
+    }
+
+    val allTracksSelected = playlistWithTracks.tracks.isNotEmpty() &&
+        selectedTrackIds.size == playlistWithTracks.tracks.size
+
+    if (showAddSongsDialog) {
+        val existingIds = remember(playlistWithTracks.tracks) {
+            playlistWithTracks.tracks.map { it.id }.toSet()
+        }
+        val candidatePool = remember(
+            uiState.displayedHomeTracks,
+            uiState.recentlyPlayedTracks,
+            uiState.offlineTracks,
+            uiState.allLibraryTracks,
+            uiState.searchResults
+        ) {
+            (uiState.displayedHomeTracks +
+                uiState.recentlyPlayedTracks +
+                uiState.offlineTracks +
+                uiState.allLibraryTracks +
+                uiState.searchResults).distinctBy { it.id }
+        }
+        PlaylistAddSongsDialog(
+            playlistName = playlistWithTracks.playlist.name,
+            existingTrackIds = existingIds,
+            candidateTracks = candidatePool,
+            isOnlineAvailable = uiState.isOnline && !uiState.settings.offlineOnlyMode,
+            onSearchOnline = onSearchSongsOnline,
+            onConfirmAdd = onAddTracks,
+            onDismiss = { showAddSongsDialog = false }
+        )
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -389,20 +635,89 @@ private fun PlaylistDetailContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 GlassCircleIconButton(
-                    icon = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back to playlists",
-                    onClick = onBack,
+                    icon = if (isSelectMode) Icons.Filled.Close else Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = if (isSelectMode) "Exit select mode" else "Back to playlists",
+                    onClick = {
+                        if (isSelectMode) {
+                            isSelectMode = false
+                            selectedTrackIds = emptySet()
+                        } else {
+                            onBack()
+                        }
+                    },
                     modifier = Modifier.testTag("playlist_back_button")
                 )
-                IconButton(
-                    onClick = onDeletePlaylist,
-                    modifier = Modifier.testTag("delete_playlist_button")
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Delete,
-                        contentDescription = "Delete playlist",
-                        tint = colors.accentCoral
-                    )
+                    GlassPanel(
+                        modifier = Modifier.testTag("playlist_add_songs_button"),
+                        shape = CircleShape,
+                        tintColor = colors.accentEmerald.copy(alpha = if (colors.isDark) 0.16f else 0.14f),
+                        accentBorder = colors.accentEmerald.copy(alpha = 0.55f),
+                        onClick = { showAddSongsDialog = true }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = null,
+                                tint = colors.accentEmerald,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Add Songs",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.accentEmerald
+                            )
+                        }
+                    }
+
+                    if (playlistWithTracks.tracks.isNotEmpty()) {
+                        GlassPanel(
+                            modifier = Modifier.testTag("playlist_select_mode_button"),
+                            shape = CircleShape,
+                            tintColor = if (isSelectMode) {
+                                colors.accentCoral.copy(alpha = 0.22f)
+                            } else {
+                                colors.glassMedium
+                            },
+                            accentBorder = if (isSelectMode) {
+                                colors.accentCoral.copy(alpha = 0.65f)
+                            } else {
+                                colors.accentPrimary.copy(alpha = 0.40f)
+                            },
+                            onClick = {
+                                isSelectMode = !isSelectMode
+                                selectedTrackIds = emptySet()
+                            }
+                        ) {
+                            Text(
+                                text = if (isSelectMode) "Done" else "Select",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isSelectMode) colors.accentCoral else colors.textPrimary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+
+                    if (!isSelectMode) {
+                        IconButton(
+                            onClick = onDeletePlaylist,
+                            modifier = Modifier.testTag("delete_playlist_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Delete,
+                                contentDescription = "Delete playlist",
+                                tint = colors.accentCoral
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -417,7 +732,7 @@ private fun PlaylistDetailContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TrackArtwork(
@@ -425,7 +740,7 @@ private fun PlaylistDetailContent(
                             localKey = coverTrack?.localArtworkKey ?: playlistWithTracks.playlist.accentKey,
                             contentDescription = "${playlistWithTracks.playlist.name} artwork",
                             modifier = Modifier
-                                .size(86.dp)
+                                .size(82.dp)
                                 .clip(RoundedCornerShape(20.dp))
                         )
                         Spacer(modifier = Modifier.width(16.dp))
@@ -505,38 +820,258 @@ private fun PlaylistDetailContent(
                             size = 44.dp
                         )
                     }
+
+                    // Quick Add Songs & Select-to-Delete Song Row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GlassPanel(
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("playlist_hero_add_songs_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            tintColor = colors.accentEmerald.copy(alpha = if (colors.isDark) 0.14f else 0.11f),
+                            accentBorder = colors.accentEmerald.copy(alpha = 0.50f),
+                            onClick = { showAddSongsDialog = true }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Add,
+                                    contentDescription = null,
+                                    tint = colors.accentEmerald,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = "Add Songs",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.accentEmerald
+                                )
+                            }
+                        }
+
+                        GlassPanel(
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("playlist_hero_select_delete_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            tintColor = if (isSelectMode) {
+                                colors.accentCoral.copy(alpha = 0.22f)
+                            } else {
+                                colors.glassSubtle
+                            },
+                            accentBorder = if (playlistWithTracks.tracks.isNotEmpty()) {
+                                colors.accentCoral.copy(alpha = if (isSelectMode) 0.72f else 0.35f)
+                            } else {
+                                null
+                            },
+                            onClick = if (playlistWithTracks.tracks.isNotEmpty()) {
+                                {
+                                    isSelectMode = !isSelectMode
+                                    selectedTrackIds = emptySet()
+                                }
+                            } else {
+                                null
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Delete,
+                                    contentDescription = null,
+                                    tint = if (playlistWithTracks.tracks.isNotEmpty()) colors.accentCoral else colors.textMuted,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = if (isSelectMode) "Cancel Select" else "Select Delete",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (playlistWithTracks.tracks.isNotEmpty()) colors.accentCoral else colors.textMuted
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (isSelectMode && playlistWithTracks.tracks.isNotEmpty()) {
+            item(key = "detail_selection_bar") {
+                GlassPanel(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    tintColor = colors.accentCoral.copy(alpha = if (colors.isDark) 0.14f else 0.11f),
+                    accentBorder = colors.accentCoral.copy(alpha = 0.60f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${selectedTrackIds.size} of ${playlistWithTracks.tracks.size} selected",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.textPrimary
+                        )
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            GlassPanel(
+                                modifier = Modifier.testTag("playlist_songs_select_all_button"),
+                                shape = CircleShape,
+                                tintColor = colors.glassMedium,
+                                onClick = {
+                                    selectedTrackIds = if (allTracksSelected) {
+                                        emptySet()
+                                    } else {
+                                        playlistWithTracks.tracks.map { it.id }.toSet()
+                                    }
+                                }
+                            ) {
+                                Text(
+                                    text = if (allTracksSelected) "Clear" else "Select All",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.textPrimary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (selectedTrackIds.isNotEmpty()) colors.accentCoral else colors.glassSubtle
+                                    )
+                                    .clickable(enabled = selectedTrackIds.isNotEmpty()) {
+                                        onRemoveTracks(selectedTrackIds)
+                                        selectedTrackIds = emptySet()
+                                        isSelectMode = false
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    .testTag("playlist_songs_delete_selected_button")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Delete,
+                                        contentDescription = null,
+                                        tint = if (selectedTrackIds.isNotEmpty()) colors.onAccent else colors.textMuted,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "Delete (${selectedTrackIds.size})",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (selectedTrackIds.isNotEmpty()) colors.onAccent else colors.textMuted
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
 
         if (playlistWithTracks.tracks.isEmpty()) {
             item(key = "detail_empty") {
-                GlassPanel(shape = RoundedCornerShape(22.dp), tintColor = colors.glassSubtle) {
-                    Text(
-                        text = "Tap the + Playlist icon on any track in Discover to add it here.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textSecondary,
-                        modifier = Modifier.padding(20.dp)
-                    )
+                GlassPanel(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    tintColor = colors.glassSubtle
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "No songs in this playlist yet. Select songs right now to add them!",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textSecondary
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(
+                                    Brush.horizontalGradient(listOf(colors.accentPrimary, colors.accentEmerald))
+                                )
+                                .clickable { showAddSongsDialog = true }
+                                .padding(horizontal = 18.dp, vertical = 11.dp)
+                                .testTag("playlist_empty_add_songs_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Add,
+                                    contentDescription = null,
+                                    tint = colors.onAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Select & Add Songs",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.onAccent
+                                )
+                            }
+                        }
+                    }
                 }
             }
         } else {
             itemsIndexed(playlistWithTracks.tracks, key = { _, t -> t.id }) { index, track ->
-                val isActive = uiState.playback.currentTrack?.id == track.id
-                GlassTrackRow(
-                    track = track,
-                    isActive = isActive,
-                    isPlaying = isActive && uiState.playback.showPauseButton,
-                    ecoMode = uiState.settings.ecoBatteryMode,
-                    downloadProgress = uiState.downloadProgress[track.id],
-                    activePositionMs = uiState.playback.positionMs,
-                    activeDurationMs = uiState.playback.durationMs,
-                    onPlayClick = { onPlayTrackAt(index) },
-                    onDownloadClick = { onDownloadTrack(track) },
-                    onAddToPlaylistClick = {},
-                    onToggleFavoriteClick = { onToggleFavorite(track) },
-                    onRemoveClick = { onRemoveTrack(track.id) }
-                )
+                if (isSelectMode) {
+                    val isSelected = track.id in selectedTrackIds
+                    SelectablePlaylistTrackRow(
+                        track = track,
+                        isSelected = isSelected,
+                        accentColor = colors.accentCoral,
+                        onToggleSelect = {
+                            selectedTrackIds = if (isSelected) {
+                                selectedTrackIds - track.id
+                            } else {
+                                selectedTrackIds + track.id
+                            }
+                        },
+                        modifier = Modifier.testTag("playlist_select_track_${track.id}")
+                    )
+                } else {
+                    val isActive = uiState.playback.currentTrack?.id == track.id
+                    GlassTrackRow(
+                        track = track,
+                        isActive = isActive,
+                        isPlaying = isActive && uiState.playback.showPauseButton,
+                        ecoMode = uiState.settings.ecoBatteryMode,
+                        downloadProgress = uiState.downloadProgress[track.id],
+                        activePositionMs = uiState.playback.positionMs,
+                        activeDurationMs = uiState.playback.durationMs,
+                        onPlayClick = { onPlayTrackAt(index) },
+                        onDownloadClick = { onDownloadTrack(track) },
+                        onAddToPlaylistClick = {},
+                        onToggleFavoriteClick = { onToggleFavorite(track) },
+                        onRemoveClick = { onRemoveTrack(track.id) }
+                    )
+                }
             }
         }
     }

@@ -1503,6 +1503,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun deletePlaylists(playlistIds: Collection<Long>) {
+        if (playlistIds.isEmpty()) return
+        viewModelScope.launch {
+            if (_selectedPlaylistId.value in playlistIds) {
+                _selectedPlaylistId.value = null
+            }
+            repository.deletePlaylists(playlistIds)
+            _snackbarMessages.tryEmit("Deleted ${playlistIds.size} playlist(s)")
+        }
+    }
+
     fun addTrackToPlaylist(playlistId: Long, playlistName: String, track: TrackEntity) {
         viewModelScope.launch {
             repository.addTrackToPlaylist(playlistId, track)
@@ -1510,10 +1521,35 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun addTracksToPlaylist(playlistId: Long, playlistName: String, tracks: List<TrackEntity>) {
+        if (tracks.isEmpty()) return
+        viewModelScope.launch {
+            repository.addTracksToPlaylist(playlistId, tracks)
+            _snackbarMessages.tryEmit("Added ${tracks.size} song(s) to \"$playlistName\"")
+        }
+    }
+
     fun removeTrackFromPlaylist(playlistId: Long, trackId: String) {
         viewModelScope.launch {
             repository.removeTrackFromPlaylist(playlistId, trackId)
+            _snackbarMessages.tryEmit("Removed from playlist")
         }
+    }
+
+    fun removeTracksFromPlaylist(playlistId: Long, trackIds: Collection<String>) {
+        if (trackIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.removeTracksFromPlaylist(playlistId, trackIds)
+            _snackbarMessages.tryEmit("Removed ${trackIds.size} song(s) from playlist")
+        }
+    }
+
+    suspend fun searchSongsForPlaylistPicker(query: String): List<TrackEntity> {
+        val trimmed = query.trim()
+        if (trimmed.length < 2 || uiState.value.settings.offlineOnlyMode || !_isOnline.value) {
+            return emptyList()
+        }
+        return repository.searchLiveMusic(trimmed).getOrDefault(emptyList())
     }
 
     fun setEcoBatteryMode(enabled: Boolean) {
