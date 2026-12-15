@@ -654,7 +654,7 @@ fun GlassAlbumCard(
                     .clip(RoundedCornerShape(18.dp))
                     .border(
                         width = 0.85.dp,
-                        color = Color.White.copy(alpha = if (colors.isDark) 0.28f else 0.72f),
+                        color = if (colors.isDark) colors.accentPrimary.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.72f),
                         shape = RoundedCornerShape(18.dp)
                     )
             ) {
@@ -687,7 +687,7 @@ fun GlassAlbumCard(
                         .background(colors.elevated.copy(alpha = 0.88f))
                         .border(
                             width = 0.75.dp,
-                            color = Color.White.copy(alpha = 0.55f),
+                            color = if (colors.isDark) colors.accentPrimary.copy(alpha = 0.36f) else Color.White.copy(alpha = 0.55f),
                             shape = CircleShape
                         )
                         .padding(horizontal = 8.dp, vertical = 3.5.dp)
@@ -713,7 +713,7 @@ fun GlassAlbumCard(
                         .background(Brush.linearGradient(listOf(colors.accentPrimary, colors.accentEmerald)))
                         .border(
                             width = 1.dp,
-                            color = Color.White.copy(alpha = 0.65f),
+                            color = if (colors.isDark) colors.accentPrimary.copy(alpha = 0.48f) else Color.White.copy(alpha = 0.65f),
                             shape = CircleShape
                         )
                         .clickable(onClick = onPlayAlbum)

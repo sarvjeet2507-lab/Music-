@@ -89,7 +89,7 @@ fun ArtistAvatarCard(
                     width = 1.6.dp,
                     brush = Brush.linearGradient(
                         listOf(
-                            Color.White.copy(alpha = if (colors.isDark) 0.72f else 0.95f),
+                            if (colors.isDark) colors.accentPrimary.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.95f),
                             colors.accentPrimary,
                             colors.accentEmerald
                         )
@@ -142,7 +142,7 @@ fun ArtistDetailOverlay(
     val colors = AuraGlassTheme.colors
     val lofiOnly = uiState.artistLofiFilterEnabled
     val displayedTracks = if (lofiOnly) artist.lofiTracks else artist.tracks
-    val sessionLabel = if (lofiOnly) "${artist.name} • Lo-Fi" else "${artist.name} • New & Trending"
+    val sessionLabel = if (lofiOnly) "${artist.name} • All Lo-Fi" else "${artist.name} • New & Trending"
     val listState = rememberLazyListState()
     val pullRefreshState = rememberPullToRefreshState()
 
@@ -155,8 +155,7 @@ fun ArtistDetailOverlay(
         uiState.settings.offlineOnlyMode
     ) {
         derivedStateOf {
-            if (lofiOnly ||
-                uiState.settings.offlineOnlyMode ||
+            if (uiState.settings.offlineOnlyMode ||
                 uiState.isLoadingArtist ||
                 isLoadingMoreArtist ||
                 !hasMoreArtistSongs ||
@@ -172,7 +171,7 @@ fun ArtistDetailOverlay(
         }
     }
 
-    LaunchedEffect(shouldAutoLoadMore, displayedTracks.size) {
+    LaunchedEffect(shouldAutoLoadMore, displayedTracks.size, lofiOnly) {
         if (shouldAutoLoadMore) {
             onLoadMoreArtistSongs()
         }
@@ -243,13 +242,13 @@ fun ArtistDetailOverlay(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
-                                imageVector = AuraIcons.ArtistMic,
+                                imageVector = if (lofiOnly) AuraIcons.SoundWave else AuraIcons.ArtistMic,
                                 contentDescription = null,
-                                tint = colors.accentPrimary,
+                                tint = if (lofiOnly) colors.accentEmerald else colors.accentPrimary,
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
-                                text = if (lofiOnly) "SINGER • LO-FI MODE" else "NEW & TRENDING • ALL SONGS",
+                                text = if (lofiOnly) "ALL LO-FI SONGS" else "NEW & TRENDING • ALL SONGS",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.textPrimary
                             )
@@ -343,12 +342,14 @@ fun ArtistDetailOverlay(
                                 onClick = { onToggleLofiFilter(false) }
                             ) {
                                 Text(
-                                    text = "New & Trending (${artist.tracks.size})",
+                                    text = "All Songs (${artist.tracks.size})",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = if (!lofiOnly) colors.accentPrimary else colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
                                         .align(Alignment.Center)
-                                        .padding(vertical = 10.dp)
+                                        .padding(vertical = 10.dp, horizontal = 8.dp)
                                 )
                             }
 
@@ -362,12 +363,14 @@ fun ArtistDetailOverlay(
                                 onClick = { onToggleLofiFilter(true) }
                             ) {
                                 Text(
-                                    text = "Lo-Fi Songs (${artist.lofiTracks.size})",
+                                    text = "All Lo-Fi (${artist.lofiTracks.size})",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = if (lofiOnly) colors.accentEmerald else colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
                                         .align(Alignment.Center)
-                                        .padding(vertical = 10.dp)
+                                        .padding(vertical = 10.dp, horizontal = 8.dp)
                                 )
                             }
                         }
@@ -469,6 +472,148 @@ fun ArtistDetailOverlay(
                     }
                 }
             } else {
+                // Dedicated "All Lo-Fi Songs" section directly inside every Singer / Artist Profile
+                if (!lofiOnly && artist.lofiTracks.isNotEmpty()) {
+                    item(key = "artist_lofi_section_header") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = AuraIcons.SoundWave,
+                                    contentDescription = null,
+                                    tint = colors.accentEmerald,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "All Lo-Fi Songs",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                GlassPanel(
+                                    shape = CircleShape,
+                                    tintColor = colors.accentEmerald.copy(alpha = if (colors.isDark) 0.16f else 0.14f),
+                                    accentBorder = colors.accentEmerald.copy(alpha = 0.45f)
+                                ) {
+                                    Text(
+                                        text = "${artist.lofiTracks.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.accentEmerald,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+
+                            GlassPanel(
+                                modifier = Modifier.testTag("artist_lofi_see_all_button"),
+                                shape = CircleShape,
+                                tintColor = colors.glassMedium,
+                                accentBorder = colors.accentEmerald.copy(alpha = 0.55f),
+                                onClick = { onToggleLofiFilter(true) }
+                            ) {
+                                Text(
+                                    text = "See All",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.accentEmerald,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    item(key = "artist_lofi_section_row") {
+                        val previewLofi = remember(artist.lofiTracks) { artist.lofiTracks.take(15) }
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.testTag("artist_lofi_horizontal_row")
+                        ) {
+                            itemsIndexed(
+                                items = previewLofi,
+                                key = { idx, t -> "lofi_preview_${t.id}_$idx" }
+                            ) { idx, track ->
+                                val isActive = uiState.playback.currentTrack?.id == track.id
+                                ArtistLofiSongCard(
+                                    track = track,
+                                    isActive = isActive,
+                                    isPlaying = isActive && uiState.playback.showPauseButton,
+                                    onClick = {
+                                        onPlayTracks(
+                                            artist.lofiTracks,
+                                            idx,
+                                            false,
+                                            "${artist.name} • All Lo-Fi"
+                                        )
+                                    }
+                                )
+                            }
+
+                            item(key = "artist_lofi_view_all_card") {
+                                GlassPanel(
+                                    modifier = Modifier
+                                        .width(126.dp)
+                                        .height(176.dp)
+                                        .testTag("artist_lofi_view_all_card"),
+                                    shape = RoundedCornerShape(20.dp),
+                                    tintColor = colors.accentEmerald.copy(alpha = if (colors.isDark) 0.12f else 0.10f),
+                                    accentBorder = colors.accentEmerald.copy(alpha = 0.55f),
+                                    onClick = { onToggleLofiFilter(true) }
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(14.dp),
+                                        verticalArrangement = Arrangement.Center,
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    Brush.linearGradient(
+                                                        listOf(colors.accentEmerald, colors.accentPrimary)
+                                                    )
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = AuraIcons.SoundWave,
+                                                contentDescription = "See all Lo-Fi songs",
+                                                tint = colors.onAccent,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Text(
+                                            text = "All Lo-Fi",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = colors.textPrimary,
+                                            textAlign = TextAlign.Center
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = "${artist.lofiTracks.size}+ songs",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.accentEmerald,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Singer Albums Row
                 if (artist.albums.isNotEmpty() && !lofiOnly) {
                     item(key = "artist_albums_header") {
@@ -498,7 +643,7 @@ fun ArtistDetailOverlay(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (lofiOnly) "${artist.name} — Lo-Fi & Slowed" else "New & Trending • All Songs",
+                            text = if (lofiOnly) "${artist.name} — All Lo-Fi Songs" else "New & Trending • All Songs",
                             style = MaterialTheme.typography.titleLarge,
                             color = colors.textPrimary,
                             maxLines = 1,
@@ -513,7 +658,7 @@ fun ArtistDetailOverlay(
                                 Text(
                                     text = "${displayedTracks.size} songs",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = colors.accentPrimary,
+                                    color = if (lofiOnly) colors.accentEmerald else colors.accentPrimary,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                 )
                             }
@@ -530,7 +675,7 @@ fun ArtistDetailOverlay(
                         ) {
                             Text(
                                 text = if (lofiOnly) {
-                                    "No Lo-Fi versions found for ${artist.name} right now. Switch to New & Trending or try Lo-Fi Warm sound quality in Settings!"
+                                    "No Lo-Fi versions found for ${artist.name} right now. Pull down to refresh or switch to All Songs."
                                 } else {
                                     "No songs loaded yet for ${artist.name}. Pull down to refresh or check your internet connection."
                                 },
@@ -558,20 +703,21 @@ fun ArtistDetailOverlay(
                         )
                     }
 
-                    if (!lofiOnly && !uiState.settings.offlineOnlyMode) {
+                    if (!uiState.settings.offlineOnlyMode) {
                         item(key = "artist_load_more_footer") {
+                            val footerAccent = if (lofiOnly) colors.accentEmerald else colors.accentPrimary
                             GlassPanel(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("artist_load_more_footer"),
                                 shape = RoundedCornerShape(20.dp),
                                 tintColor = if (isLoadingMoreArtist) {
-                                    colors.accentPrimary.copy(alpha = if (colors.isDark) 0.16f else 0.11f)
+                                    footerAccent.copy(alpha = if (colors.isDark) 0.16f else 0.11f)
                                 } else {
                                     colors.glassSubtle
                                 },
                                 borderWidth = 1.dp,
-                                accentBorder = if (isLoadingMoreArtist) colors.accentPrimary.copy(alpha = 0.55f) else null
+                                accentBorder = if (isLoadingMoreArtist) footerAccent.copy(alpha = 0.55f) else null
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -583,24 +729,36 @@ fun ArtistDetailOverlay(
                                     if (isLoadingMoreArtist) {
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(16.dp),
-                                            color = colors.accentPrimary,
+                                            color = footerAccent,
                                             strokeWidth = 2.dp
                                         )
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Text(
-                                            text = "Loading more ${artist.name} songs…",
+                                            text = if (lofiOnly) {
+                                                "Loading more ${artist.name} Lo-Fi songs…"
+                                            } else {
+                                                "Loading more ${artist.name} songs…"
+                                            },
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = colors.accentPrimary
+                                            color = footerAccent
                                         )
                                     } else if (!hasMoreArtistSongs) {
                                         Text(
-                                            text = "Showing all ${displayedTracks.size} New & Trending songs",
+                                            text = if (lofiOnly) {
+                                                "Showing all ${displayedTracks.size} Lo-Fi songs"
+                                            } else {
+                                                "Showing all ${displayedTracks.size} New & Trending songs"
+                                            },
                                             style = MaterialTheme.typography.labelMedium,
                                             color = colors.textSecondary
                                         )
                                     } else {
                                         Text(
-                                            text = "Scroll up to load more ${artist.name} songs",
+                                            text = if (lofiOnly) {
+                                                "Scroll up to load more ${artist.name} Lo-Fi songs"
+                                            } else {
+                                                "Scroll up to load more ${artist.name} songs"
+                                            },
                                             style = MaterialTheme.typography.labelMedium,
                                             color = colors.textSecondary
                                         )
@@ -612,6 +770,135 @@ fun ArtistDetailOverlay(
                 }
             }
         }
+        }
+    }
+}
+
+@Composable
+private fun ArtistLofiSongCard(
+    track: TrackEntity,
+    isActive: Boolean,
+    isPlaying: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = AuraGlassTheme.colors
+    GlassPanel(
+        modifier = Modifier
+            .width(138.dp)
+            .height(176.dp)
+            .testTag("artist_lofi_card_${track.id}"),
+        shape = RoundedCornerShape(20.dp),
+        tintColor = if (isActive) {
+            colors.accentEmerald.copy(alpha = if (colors.isDark) 0.18f else 0.14f)
+        } else {
+            colors.glassMedium
+        },
+        accentBorder = if (isActive) {
+            colors.accentEmerald.copy(alpha = 0.78f)
+        } else {
+            colors.accentEmerald.copy(alpha = 0.28f)
+        },
+        onClick = onClick
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(8.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(110.dp)
+                    .clip(RoundedCornerShape(14.dp))
+            ) {
+                TrackArtwork(
+                    artworkUrl = track.artworkUrl,
+                    localKey = track.localArtworkKey,
+                    contentDescription = track.title,
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                // Soft bottom scrim for icon contrast
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.58f))
+                            )
+                        )
+                )
+
+                // Subtle Lo-Fi badge
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "LO-FI",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.accentEmerald
+                    )
+                }
+
+                // Play / Pause circle button
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isActive) {
+                                Brush.linearGradient(listOf(colors.accentEmerald, colors.accentPrimary))
+                            } else {
+                                Brush.linearGradient(
+                                    listOf(
+                                        colors.accentEmerald.copy(alpha = 0.90f),
+                                        colors.accentEmerald.copy(alpha = 0.72f)
+                                    )
+                                )
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) AuraIcons.Pause else AuraIcons.Play,
+                        contentDescription = if (isPlaying) "Pause Lo-Fi track" else "Play Lo-Fi track",
+                        tint = colors.onAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (isActive) colors.accentEmerald else colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = track.artist,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

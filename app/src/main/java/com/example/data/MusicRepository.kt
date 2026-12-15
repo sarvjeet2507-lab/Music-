@@ -195,6 +195,26 @@ class MusicRepository(private val context: Context) {
         return result
     }
 
+    suspend fun fetchMoreArtistLofiTracks(
+        artist: MusicArtist,
+        page: Int,
+        excludeIds: Set<String> = emptySet(),
+        excludeTitleKeys: Set<String> = emptySet()
+    ): Result<List<TrackEntity>> {
+        val result = api.fetchMoreArtistLofiTracks(
+            artist = artist,
+            page = page,
+            excludeIds = excludeIds,
+            excludeTitleKeys = excludeTitleKeys
+        )
+        result.getOrNull()?.let { extra ->
+            if (extra.isNotEmpty()) {
+                dao.insertTracksIgnore(extra)
+            }
+        }
+        return result
+    }
+
     suspend fun resolvePlayableTrack(track: TrackEntity): TrackEntity {
         val resolved = api.resolvePlayableStreamForTrack(track)
         if (resolved.streamUrl.startsWith("https://") && resolved.streamUrl != track.streamUrl) {

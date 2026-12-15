@@ -256,12 +256,24 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _isLoadingMoreArtist = MutableStateFlow(false)
     val isLoadingMoreArtist: StateFlow<Boolean> = _isLoadingMoreArtist.asStateFlow()
 
-    private val _hasMoreArtistSongs = MutableStateFlow(true)
-    val hasMoreArtistSongs: StateFlow<Boolean> = _hasMoreArtistSongs.asStateFlow()
+    private val _hasMoreArtistAllSongs = MutableStateFlow(true)
+    private val _hasMoreArtistLofiSongs = MutableStateFlow(true)
+    val hasMoreArtistSongs: StateFlow<Boolean> = combine(
+        _artistLofiFilterEnabled,
+        _hasMoreArtistAllSongs,
+        _hasMoreArtistLofiSongs
+    ) { lofiMode, allMore, lofiMore ->
+        if (lofiMode) lofiMore else allMore
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = true
+    )
 
     private var suggestionSeed = 0
     private var currentCatalogPage = 1
     private var currentArtistPage = 3
+    private var currentArtistLofiPage = 2
     private val seenSuggestedIds = mutableSetOf<String>()
     private val seenSuggestedTitles = mutableSetOf<String>()
     private val categoryRefreshSeeds = mutableMapOf<MusicCategory, Int>()
@@ -645,7 +657,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _selectedArtist.value = artist
         _artistLofiFilterEnabled.value = initialLofi
         currentArtistPage = 3
-        _hasMoreArtistSongs.value = true
+        currentArtistLofiPage = 2
+        _hasMoreArtistAllSongs.value = true
+        _hasMoreArtistLofiSongs.value = true
         _isLoadingMoreArtist.value = false
         _isRefreshingArtist.value = false
         artistJob = viewModelScope.launch {
@@ -654,7 +668,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 .onSuccess { enriched ->
                     if (_selectedArtist.value?.id == artist.id || _selectedArtist.value?.name == artist.name) {
                         _selectedArtist.value = enriched
-                        _hasMoreArtistSongs.value = enriched.tracks.isNotEmpty()
+                        _hasMoreArtistAllSongs.value = enriched.tracks.isNotEmpty()
+                        _hasMoreArtistLofiSongs.value = enriched.lofiTracks.isNotEmpty()
                     }
                 }
                 .onFailure {
@@ -670,7 +685,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         artistJob?.cancel()
         artistLoadMoreJob?.cancel()
         currentArtistPage = 3
-        _hasMoreArtistSongs.value = true
+        currentArtistLofiPage = 2
+        _hasMoreArtistAllSongs.value = true
+        _hasMoreArtistLofiSongs.value = true
         _isLoadingMoreArtist.value = false
         artistJob = viewModelScope.launch {
             _isRefreshingArtist.value = true
@@ -678,7 +695,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 .onSuccess { enriched ->
                     if (_selectedArtist.value?.id == current.id || _selectedArtist.value?.name == current.name) {
                         _selectedArtist.value = enriched
-                        _snackbarMessages.tryEmit("Refreshed ${enriched.name} • ${enriched.tracks.size} New & Trending songs")
+                        _hasMoreArtistAllSongs.value = enriched.tracks.isNotEmpty()
+                        _hasMoreArtistLofiSongs.value = enriched.lofiTracks.isNotEmpty()
+                        _snackbarMessages.tryEmit(
+                            "Refreshed ${enriched.name} • ${enriched.tracks.size} songs & ${enriched.lofiTracks.size} Lo-Fi"
+                        )
                     }
                 }
                 .onFailure {
@@ -690,33 +711,61 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadMoreArtistTracks() {
         val current = _selectedArtist.value ?: return
-        if (_isLoadingArtist.value || _isLoadingMoreArtist.value || !_hasMoreArtistSongs.value) return
+        val lofiMode = _artistLofiFilterEnabled.value
+        val hasMoreForTab = if (lofiMode) _hasMoreArtistLofiSongs.value else _hasMoreArtistAllSongs.value
+        if (_isLoadingArtist.value || _isLoadingMoreArtist.value || !hasMoreForTab) return
         if (uiState.value.settings.offlineOnlyMode || !_isOnline.value) return
-        if (_artistLofiFilterEnabled.value) return
 
-        val nextPage = currentArtistPage + 1
         artistLoadMoreJob = viewModelScope.launch {
             _isLoadingMoreArtist.value = true
-            val existingIds = current.tracks.map { it.id }.toSet()
-            val existingTitles = TrackDeduplicator.titleKeysOf(current.tracks)
-            repository.fetchMoreArtistTracks(
-                artist = current,
-                page = nextPage,
-                excludeIds = existingIds,
-                excludeTitleKeys = existingTitles
-            ).onSuccess { extra ->
-                val active = _selectedArtist.value
-                if (active != null && (active.id == current.id || active.name == current.name)) {
-                    currentArtistPage = nextPage
-                    val brandNew = TrackDeduplicator.deduplicate(
-                        tracks = extra,
-                        excludeIds = active.tracks.map { it.id }.toSet(),
-                        excludeTitleKeys = TrackDeduplicator.titleKeysOf(active.tracks)
-                    )
-                    if (brandNew.isNotEmpty()) {
-                        _selectedArtist.value = active.copy(tracks = active.tracks + brandNew)
-                    } else {
-                        _hasMoreArtistSongs.value = false
+            if (lofiMode) {
+                val nextLofiPage = currentArtistLofiPage + 1
+                val existingIds = current.lofiTracks.map { it.id }.toSet()
+                val existingTitles = TrackDeduplicator.titleKeysOf(current.lofiTracks)
+                repository.fetchMoreArtistLofiTracks(
+                    artist = current,
+                    page = nextLofiPage,
+                    excludeIds = existingIds,
+                    excludeTitleKeys = existingTitles
+                ).onSuccess { extra ->
+                    val active = _selectedArtist.value
+                    if (active != null && (active.id == current.id || active.name == current.name)) {
+                        currentArtistLofiPage = nextLofiPage
+                        val brandNew = TrackDeduplicator.deduplicate(
+                            tracks = extra,
+                            excludeIds = active.lofiTracks.map { it.id }.toSet(),
+                            excludeTitleKeys = TrackDeduplicator.titleKeysOf(active.lofiTracks)
+                        )
+                        if (brandNew.isNotEmpty()) {
+                            _selectedArtist.value = active.copy(lofiTracks = active.lofiTracks + brandNew)
+                        } else {
+                            _hasMoreArtistLofiSongs.value = false
+                        }
+                    }
+                }
+            } else {
+                val nextPage = currentArtistPage + 1
+                val existingIds = current.tracks.map { it.id }.toSet()
+                val existingTitles = TrackDeduplicator.titleKeysOf(current.tracks)
+                repository.fetchMoreArtistTracks(
+                    artist = current,
+                    page = nextPage,
+                    excludeIds = existingIds,
+                    excludeTitleKeys = existingTitles
+                ).onSuccess { extra ->
+                    val active = _selectedArtist.value
+                    if (active != null && (active.id == current.id || active.name == current.name)) {
+                        currentArtistPage = nextPage
+                        val brandNew = TrackDeduplicator.deduplicate(
+                            tracks = extra,
+                            excludeIds = active.tracks.map { it.id }.toSet(),
+                            excludeTitleKeys = TrackDeduplicator.titleKeysOf(active.tracks)
+                        )
+                        if (brandNew.isNotEmpty()) {
+                            _selectedArtist.value = active.copy(tracks = active.tracks + brandNew)
+                        } else {
+                            _hasMoreArtistAllSongs.value = false
+                        }
                     }
                 }
             }
@@ -734,7 +783,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setArtistLofiFilter(enabled: Boolean) {
-        _artistLofiFilterEnabled.value = enabled
+        if (_artistLofiFilterEnabled.value != enabled) {
+            artistLoadMoreJob?.cancel()
+            _isLoadingMoreArtist.value = false
+            _artistLofiFilterEnabled.value = enabled
+        }
     }
 
     suspend fun buildSpotifyAuthorizeIntent(): Result<Intent> {

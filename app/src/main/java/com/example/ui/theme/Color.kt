@@ -27,18 +27,18 @@ val CrystalCoral = Color(0xFFDC3660)
 val CrystalAmber = Color(0xFFD47206)
 val CrystalIndigo = Color(0xFF3958D6)
 
-// Frosted Pure Water Liquid Glass Tokens (Pure Dark Defaults)
+// Frosted Pure Water Liquid Glass Tokens (Pure Dark Defaults - Zero White Glare)
 val GlassFillSubtle = Color(0xFF000000)
-val GlassFillMedium = Color(0xFF040404)
-val GlassFillStrong = Color(0xFF080808)
-val GlassBorderTop = Color(0x3DFFFFFF)
-val GlassBorderBottom = Color(0x1CFFFFFF)
-val GlassHighlight = Color(0x1EFFFFFF)
+val GlassFillMedium = Color(0xFF04070A)
+val GlassFillStrong = Color(0xFF070C10)
+val GlassBorderTop = Color(0x45266885)
+val GlassBorderBottom = Color(0x26113040)
+val GlassHighlight = Color(0x221C5873)
 
 // Typography Tokens (Pure Dark Defaults - High-Contrast Crisp Readability)
-val TextPrimary = Color(0xFFFFFFFF)
-val TextSecondary = Color(0xFFE2E6EE)
-val TextMuted = Color(0xFFBCC4D0)
+val TextPrimary = Color(0xFFEAF4FA)
+val TextSecondary = Color(0xFFB5C9D8)
+val TextMuted = Color(0xFF7F99AD)
 
 data class AuraGlassColors(
     val isDark: Boolean,
@@ -74,16 +74,16 @@ val DarkAuraGlassColors = AuraGlassColors(
     accentAmber = SolsticeAmber,
     onAccent = ObsidianDeep,
     glassSubtle = Color(0xFF000000),
-    glassMedium = Color(0xFF040404),
-    glassStrong = Color(0xFF080808),
-    glassBorderTop = Color(0x3DFFFFFF),
-    glassBorderBottom = Color(0x1AFFFFFF),
-    glassMeniscus = Color(0x16FFFFFF),
+    glassMedium = Color(0xFF04070A),
+    glassStrong = Color(0xFF070C10),
+    glassBorderTop = Color(0x45266885),
+    glassBorderBottom = Color(0x24113040),
+    glassMeniscus = Color(0x1E1B5670),
     glassBottomDepth = Color(0xFF000000),
-    textPrimary = Color(0xFFFFFFFF),
-    textSecondary = Color(0xFFE2E6EE),
-    textMuted = Color(0xFFBCC4D0),
-    trackInactive = Color(0x33FFFFFF)
+    textPrimary = Color(0xFFEAF4FA),
+    textSecondary = Color(0xFFB5C9D8),
+    textMuted = Color(0xFF7F99AD),
+    trackInactive = Color(0x3B1A3C50)
 )
 
 val LightAuraGlassColors = AuraGlassColors(

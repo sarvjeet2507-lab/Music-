@@ -81,8 +81,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -677,10 +679,10 @@ private fun LiquidGlassFloatingDock(
             )
             .testTag("liquid_glass_dock"),
         shape = RoundedCornerShape(36.dp),
-        tintColor = if (colors.isDark) Color(0xFF040608) else Color(0xCCFFFFFF),
+        tintColor = if (colors.isDark) Color(0xFF03070B) else Color(0xCCFFFFFF),
         borderWidth = 1.35.dp,
-        accentBorder = if (colors.isDark) Color(0xFFEAF7FF).copy(alpha = 0.56f) else Color.White,
-        waterTextureIntensity = if (colors.isDark) 0.40f else 0.38f
+        accentBorder = if (colors.isDark) Color(0xFF2889AD).copy(alpha = 0.44f) else Color.White,
+        waterTextureIntensity = if (colors.isDark) 0.32f else 0.38f
     ) {
         // Ultra HD Photorealistic Clean Water Liquid Glass Texture inside the Dock
         if (liquidGlass) {
@@ -688,10 +690,13 @@ private fun LiquidGlassFloatingDock(
                 painter = painterResource(id = R.drawable.img_dock_water_glass_1797272288577),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                colorFilter = if (colors.isDark) {
+                    ColorFilter.tint(Color(0xFF155775), BlendMode.Multiply)
+                } else null,
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(RoundedCornerShape(36.dp))
-                    .alpha(if (colors.isDark) 0.34f else 0.56f)
+                    .alpha(if (colors.isDark) 0.48f else 0.56f)
             )
             Box(
                 modifier = Modifier
@@ -701,9 +706,9 @@ private fun LiquidGlassFloatingDock(
                         Brush.verticalGradient(
                             colors = if (colors.isDark) {
                                 listOf(
-                                    Color.Black.copy(alpha = 0.38f),
-                                    Color.Black.copy(alpha = 0.22f),
-                                    Color.Black.copy(alpha = 0.46f)
+                                    Color(0xFF03080D).copy(alpha = 0.56f),
+                                    Color(0xFF040D14).copy(alpha = 0.34f),
+                                    Color(0xFF020508).copy(alpha = 0.64f)
                                 )
                             } else {
                                 listOf(
@@ -898,13 +903,13 @@ private fun Dock3DIcon(
                 Brush.radialGradient(
                     colors = if (isActive) {
                         listOf(
-                            Color.White.copy(alpha = if (colors.isDark) 0.30f else 0.72f),
-                            colors.accentPrimary.copy(alpha = if (colors.isDark) 0.24f else 0.16f),
+                            if (colors.isDark) colors.accentPrimary.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.72f),
+                            colors.accentPrimary.copy(alpha = if (colors.isDark) 0.14f else 0.16f),
                             Color.Transparent
                         )
                     } else {
                         listOf(
-                            Color.White.copy(alpha = if (colors.isDark) 0.12f else 0.42f),
+                            if (colors.isDark) Color(0xFF194B63).copy(alpha = 0.18f) else Color.White.copy(alpha = 0.42f),
                             Color.Transparent
                         )
                     },
@@ -915,9 +920,13 @@ private fun Dock3DIcon(
                 width = if (isActive) 0.9.dp else 0.6.dp,
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (isActive) 0.78f else 0.36f),
+                        if (colors.isDark) {
+                            colors.accentPrimary.copy(alpha = if (isActive) 0.52f else 0.22f)
+                        } else {
+                            Color.White.copy(alpha = if (isActive) 0.78f else 0.36f)
+                        },
                         Color.Transparent,
-                        Color.Black.copy(alpha = if (colors.isDark) 0.35f else 0.16f)
+                        Color.Black.copy(alpha = if (colors.isDark) 0.45f else 0.16f)
                     )
                 ),
                 shape = CircleShape
@@ -949,11 +958,15 @@ private fun Dock3DIcon(
             tint = primaryColor,
             modifier = Modifier.size(size)
         )
-        // Layer 4: Top-left 3D specular gloss edge highlight
+        // Layer 4: Top-left 3D specular gloss edge highlight (aqua crystal in Dark Mode)
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = Color.White.copy(alpha = if (isActive) 0.44f else 0.24f),
+            tint = if (colors.isDark) {
+                colors.accentPrimary.copy(alpha = if (isActive) 0.32f else 0.14f)
+            } else {
+                Color.White.copy(alpha = if (isActive) 0.44f else 0.24f)
+            },
             modifier = Modifier
                 .size(size)
                 .offset(x = (-0.5).dp, y = (-0.65).dp)

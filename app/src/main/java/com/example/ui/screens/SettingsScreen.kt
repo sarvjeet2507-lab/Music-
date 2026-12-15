@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,16 +37,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -757,7 +763,6 @@ private fun LiquidWaterThemeSwitcher(
     onSelectThemeMode: (AppThemeMode) -> Unit
 ) {
     val colors = AuraGlassTheme.colors
-    val liquidGlass = AuraGlassTheme.liquidGlassEnabled
     val modes = AppThemeMode.entries
     val selectedIndex = modes.indexOf(selectedMode).coerceAtLeast(0)
     val animatedIndex by animateFloatAsState(
@@ -770,11 +775,51 @@ private fun LiquidWaterThemeSwitcher(
     GlassPanel(
         modifier = Modifier
             .fillMaxWidth()
-            .height(50.dp),
-        shape = RoundedCornerShape(25.dp),
-        tintColor = colors.glassMedium,
-        borderWidth = 1.2.dp
+            .height(52.dp),
+        shape = RoundedCornerShape(26.dp),
+        tintColor = if (colors.isDark) Color(0xFF030B12) else Color(0x360C9BC4),
+        borderWidth = 1.25.dp,
+        accentBorder = colors.accentPrimary.copy(alpha = 0.56f),
+        waterTextureIntensity = 0.28f
     ) {
+        // Ultra HD Crystal Liquid Water Glass Texture inside the Theme Switcher (zero white wash/dot)
+        Image(
+            painter = painterResource(id = R.drawable.img_dock_water_glass_1797272288577),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            colorFilter = if (colors.isDark) {
+                ColorFilter.tint(Color(0xFF155E7D), BlendMode.Multiply)
+            } else {
+                ColorFilter.tint(Color(0xFF42C8E8), BlendMode.Modulate)
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(26.dp))
+                .alpha(if (colors.isDark) 0.58f else 0.52f)
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(26.dp))
+                .background(
+                    Brush.verticalGradient(
+                        colors = if (colors.isDark) {
+                            listOf(
+                                Color(0xFF04121C).copy(alpha = 0.44f),
+                                Color(0xFF061B29).copy(alpha = 0.22f),
+                                Color(0xFF020A10).copy(alpha = 0.52f)
+                            )
+                        } else {
+                            listOf(
+                                Color(0xFF0EA3CC).copy(alpha = 0.16f),
+                                Color(0xFF0A85AB).copy(alpha = 0.08f),
+                                Color(0xFF0C98C2).copy(alpha = 0.18f)
+                            )
+                        }
+                    )
+                )
+        )
+
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -783,7 +828,7 @@ private fun LiquidWaterThemeSwitcher(
             val slotWidth = maxWidth / modes.size
             val slotWidthPx = with(density) { slotWidth.toPx() }
 
-            // Sculpted 100% Pure Crystal-Clear Liquid Water Droplet sliding across Light / AMOLED / System
+            // 400% Pure Crystal-Aqua Liquid Water Droplet Lens sliding across Light / Dark / System (zero white color/dot)
             PureWaterLiquidDroplet(
                 modifier = Modifier
                     .width(slotWidth)
@@ -791,9 +836,11 @@ private fun LiquidWaterThemeSwitcher(
                     .graphicsLayer {
                         translationX = animatedIndex * slotWidthPx
                     },
-                shape = RoundedCornerShape(21.dp),
+                shape = RoundedCornerShape(22.dp),
                 motionPhase = animatedIndex,
-                animateAmbientRipple = true
+                animateAmbientRipple = true,
+                textureIntensity = 4.0f,
+                pureAquaLens = true
             )
 
             Row(
@@ -806,7 +853,7 @@ private fun LiquidWaterThemeSwitcher(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(21.dp))
+                            .clip(RoundedCornerShape(22.dp))
                             .clickable { onSelectThemeMode(mode) }
                             .testTag("settings_theme_${mode.name.lowercase()}"),
                         contentAlignment = Alignment.Center
@@ -815,9 +862,9 @@ private fun LiquidWaterThemeSwitcher(
                             text = mode.label,
                             style = MaterialTheme.typography.labelLarge,
                             color = if (selected) {
-                                if (colors.isDark) Color.White else colors.accentPrimary
+                                if (colors.isDark) colors.accentPrimary else Color(0xFF00455E)
                             } else {
-                                colors.textSecondary
+                                if (colors.isDark) colors.textSecondary else Color(0xFF214A63)
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -864,10 +911,12 @@ private fun SettingsSwitchRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = colors.onAccent,
-                checkedTrackColor = accentColor,
-                uncheckedThumbColor = colors.textSecondary,
-                uncheckedTrackColor = colors.trackInactive
+                checkedThumbColor = if (colors.isDark) Color(0xFF041C29) else Color(0xFF004963),
+                checkedTrackColor = accentColor.copy(alpha = if (colors.isDark) 0.88f else 0.78f),
+                checkedBorderColor = accentColor,
+                uncheckedThumbColor = if (colors.isDark) Color(0xFF2C607A) else Color(0xFF457891),
+                uncheckedTrackColor = colors.trackInactive,
+                uncheckedBorderColor = if (colors.isDark) Color(0xFF1F4B61) else Color(0xFF7DA8BF)
             ),
             modifier = Modifier.testTag(testTag)
         )

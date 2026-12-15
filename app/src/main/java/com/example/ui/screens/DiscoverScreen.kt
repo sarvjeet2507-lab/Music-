@@ -787,7 +787,7 @@ private fun CompactRecentPlayCard(
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
                         .height(2.dp)
-                        .background(Color.White.copy(alpha = 0.22f))
+                        .background(colors.trackInactive)
                 ) {
                     Box(
                         modifier = Modifier

@@ -86,7 +86,7 @@ fun GlassTrackRow(
                         .clip(RoundedCornerShape(16.dp))
                         .border(
                             width = 0.85.dp,
-                            color = Color.White.copy(alpha = if (colors.isDark) 0.28f else 0.72f),
+                            color = if (colors.isDark) colors.accentPrimary.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.72f),
                             shape = RoundedCornerShape(16.dp)
                         )
                 ) {
@@ -172,7 +172,7 @@ fun GlassTrackRow(
                     .border(
                         width = 0.9.dp,
                         color = if (isActive && isPlaying) {
-                            Color.White.copy(alpha = 0.65f)
+                            if (colors.isDark) colors.accentPrimary.copy(alpha = 0.48f) else Color.White.copy(alpha = 0.65f)
                         } else {
                             colors.glassBorderTop.copy(alpha = 0.65f)
                         },
@@ -410,7 +410,7 @@ fun FloatingGlassMiniPlayer(
                         .background(Brush.linearGradient(listOf(colors.accentPrimary, colors.accentEmerald)))
                         .border(
                             width = 1.dp,
-                            color = Color.White.copy(alpha = 0.65f),
+                            color = if (colors.isDark) colors.accentPrimary.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.65f),
                             shape = CircleShape
                         )
                         .clickable(onClick = onTogglePlayPause)
