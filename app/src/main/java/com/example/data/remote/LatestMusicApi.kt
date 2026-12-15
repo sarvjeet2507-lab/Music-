@@ -1403,11 +1403,13 @@ class LatestMusicApi(
      * ensuring every single song plays its full complete duration.
      */
     suspend fun resolvePlayableStreamForTrack(track: TrackEntity): TrackEntity = withContext(Dispatchers.IO) {
-        val isShortPreviewSource = track.id.startsWith("dz_") || track.id.startsWith("itunes_") || track.id.startsWith("spotify_")
+        val rawId = track.id.removePrefix(LOFI_VERSION_ID_PREFIX)
+        val isShortPreviewSource = rawId.startsWith("dz_") || rawId.startsWith("itunes_") || rawId.startsWith("spotify_")
         if (track.isOfflineAvailable || (!isShortPreviewSource && track.streamUrl.startsWith("https://"))) {
             return@withContext track
         }
-        val query = "${track.title} ${track.artist.substringBefore(',').trim()}"
+        val cleanTitle = track.title.replace("(Lo-Fi Version)", "", ignoreCase = true).trim()
+        val query = "$cleanTitle ${track.artist.substringBefore(',').trim()}"
         val saavnMatch = SaavnCatalogApi.searchSongs(query, track.genre, track.localArtworkKey, limit = 5).firstOrNull()
         if (saavnMatch != null && saavnMatch.streamUrl.startsWith("https://")) {
             return@withContext track.copy(

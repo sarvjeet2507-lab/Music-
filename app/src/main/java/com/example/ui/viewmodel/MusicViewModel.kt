@@ -1234,11 +1234,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (tracks.isEmpty()) return
         val offlineOnly = uiState.value.settings.offlineOnlyMode
         val target = tracks.getOrNull(startIndex) ?: tracks.first()
+        val rawTargetId = target.id.removePrefix(com.example.data.remote.LatestMusicApi.LOFI_VERSION_ID_PREFIX)
         val needsFullStreamResolve = !target.isOfflineAvailable && (
             !target.streamUrl.startsWith("https://") ||
-                target.id.startsWith("dz_") ||
-                target.id.startsWith("itunes_") ||
-                target.id.startsWith("spotify_")
+                rawTargetId.startsWith("dz_") ||
+                rawTargetId.startsWith("itunes_") ||
+                rawTargetId.startsWith("spotify_")
             )
         if (!offlineOnly && needsFullStreamResolve) {
             viewModelScope.launch {

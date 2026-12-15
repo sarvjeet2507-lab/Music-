@@ -419,8 +419,10 @@ class AuraPlayerController(
         } else {
             buildSafePlaybackParameters(userSelectedSpeed, 1.0f)
         }
-        if (controller.playbackParameters != targetParams) {
-            controller.playbackParameters = targetParams
+        runCatching {
+            if (controller.playbackParameters != targetParams) {
+                controller.playbackParameters = targetParams
+            }
         }
         val targetProfile = if (lofiVersion) SoundQualityProfile.LOFI_WARM else soundQualityProfile
         dispatchSoundProfileToService(targetProfile)
@@ -447,22 +449,24 @@ class AuraPlayerController(
 
     private fun applyAudioOffload(enabled: Boolean) {
         val controller = mediaController ?: return
-        val allowOffload = enabled &&
-            controller.playbackParameters.speed == 1.0f &&
-            soundQualityProfile == SoundQualityProfile.FLAT
-        val mode = if (allowOffload) {
-            TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
-        } else {
-            TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+        runCatching {
+            val allowOffload = enabled &&
+                controller.playbackParameters.speed == 1.0f &&
+                soundQualityProfile == SoundQualityProfile.FLAT
+            val mode = if (allowOffload) {
+                TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+            } else {
+                TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+            }
+            val prefs = TrackSelectionParameters.AudioOffloadPreferences.Builder()
+                .setAudioOffloadMode(mode)
+                .build()
+            controller.trackSelectionParameters = controller.trackSelectionParameters
+                .buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+                .setAudioOffloadPreferences(prefs)
+                .build()
         }
-        val prefs = TrackSelectionParameters.AudioOffloadPreferences.Builder()
-            .setAudioOffloadMode(mode)
-            .build()
-        controller.trackSelectionParameters = controller.trackSelectionParameters
-            .buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
-            .setAudioOffloadPreferences(prefs)
-            .build()
     }
 
     private fun fadeInAndPlay(controller: MediaController) {
@@ -647,8 +651,11 @@ class AuraPlayerController(
                             val idx = _playbackState.value.currentIndex.coerceIn(0, currentQueue.lastIndex)
                             val savedPos = _playbackState.value.positionMs.coerceAtLeast(0L)
                             ready.setMediaItems(currentQueue.map { buildMediaItem(it) }, idx, savedPos)
+                            applyTrackAudioProfile(ready, currentQueue.getOrNull(idx))
                             ready.prepare()
                             pendingRestore = null
+                        } else {
+                            applyTrackAudioProfile(ready, currentTrackForController(ready))
                         }
                         fadeInAndPlay(ready)
                         syncFromPlayer()
