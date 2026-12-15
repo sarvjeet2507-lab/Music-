@@ -175,6 +175,26 @@ class MusicRepository(private val context: Context) {
         return result
     }
 
+    suspend fun fetchMoreArtistTracks(
+        artist: MusicArtist,
+        page: Int,
+        excludeIds: Set<String> = emptySet(),
+        excludeTitleKeys: Set<String> = emptySet()
+    ): Result<List<TrackEntity>> {
+        val result = api.fetchMoreArtistTracks(
+            artist = artist,
+            page = page,
+            excludeIds = excludeIds,
+            excludeTitleKeys = excludeTitleKeys
+        )
+        result.getOrNull()?.let { extra ->
+            if (extra.isNotEmpty()) {
+                dao.insertTracksIgnore(extra)
+            }
+        }
+        return result
+    }
+
     suspend fun resolvePlayableTrack(track: TrackEntity): TrackEntity {
         val resolved = api.resolvePlayableStreamForTrack(track)
         if (resolved.streamUrl.startsWith("https://") && resolved.streamUrl != track.streamUrl) {
@@ -212,6 +232,82 @@ class MusicRepository(private val context: Context) {
 
     suspend fun saveTrackToLibrary(track: TrackEntity) {
         dao.insertTracksIgnore(listOf(track))
+    }
+
+    suspend fun saveTracksToLibrary(tracks: List<TrackEntity>) {
+        if (tracks.isNotEmpty()) {
+            dao.insertTracksIgnore(tracks)
+        }
+    }
+
+    data class RestoredPlaybackSession(
+        val queue: List<TrackEntity>,
+        val startIndex: Int,
+        val positionMs: Long,
+        val albumTitle: String?
+    )
+
+    suspend fun saveLastPlaybackSnapshot(
+        track: TrackEntity,
+        queue: List<TrackEntity>,
+        positionMs: Long,
+        albumTitle: String?
+    ) {
+        runCatching {
+            val activeIdx = queue.indexOfFirst { it.id == track.id }
+            val compactQueue = if (activeIdx >= 0) {
+                val windowStart = (activeIdx - 10).coerceAtLeast(0)
+                val sliced = queue.drop(windowStart).take(40)
+                if (sliced.any { it.id == track.id }) sliced else (listOf(track) + sliced).distinctBy { it.id }.take(40)
+            } else {
+                (listOf(track) + queue).distinctBy { it.id }.take(40)
+            }
+            dao.insertTracksIgnore(compactQueue)
+            preferences.saveLastPlayback(
+                trackId = track.id,
+                queueIds = compactQueue.map { it.id },
+                positionMs = positionMs,
+                albumTitle = albumTitle
+            )
+        }
+    }
+
+    suspend fun loadLastPlaybackSnapshot(): RestoredPlaybackSession? {
+        return runCatching {
+            val snapshot = preferences.getLastPlaybackSnapshot()
+            if (snapshot != null) {
+                val allIds = (listOf(snapshot.trackId) + snapshot.queueIds).distinct().take(40)
+                val fetchedById = if (allIds.isNotEmpty()) {
+                    dao.getTracksByIds(allIds).associateBy { it.id }
+                } else {
+                    emptyMap()
+                }
+                val orderedQueue = snapshot.queueIds.mapNotNull { fetchedById[it] }.ifEmpty {
+                    listOfNotNull(fetchedById[snapshot.trackId])
+                }
+                val ensuredQueue = if (orderedQueue.any { it.id == snapshot.trackId }) {
+                    orderedQueue
+                } else {
+                    listOfNotNull(fetchedById[snapshot.trackId]) + orderedQueue
+                }
+                if (ensuredQueue.isNotEmpty()) {
+                    val idx = ensuredQueue.indexOfFirst { it.id == snapshot.trackId }.coerceAtLeast(0)
+                    return@runCatching RestoredPlaybackSession(
+                        queue = ensuredQueue,
+                        startIndex = idx,
+                        positionMs = snapshot.positionMs,
+                        albumTitle = snapshot.albumTitle
+                    )
+                }
+            }
+            val fallbackRecent = dao.getMostRecentlyPlayedTrack() ?: return@runCatching null
+            RestoredPlaybackSession(
+                queue = listOf(fallbackRecent),
+                startIndex = 0,
+                positionMs = 0L,
+                albumTitle = fallbackRecent.album
+            )
+        }.getOrNull()
     }
 
     suspend fun recordTrackPlayed(track: TrackEntity) {

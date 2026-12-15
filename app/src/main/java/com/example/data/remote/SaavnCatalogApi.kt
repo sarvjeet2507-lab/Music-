@@ -21,13 +21,33 @@ object SaavnCatalogApi {
     private const val WEB_API_BASE = "https://www.jiosaavn.com/api.php"
     private const val DES_KEY = "38346591"
 
+    data class SaavnTrackWithMeta(
+        val track: TrackEntity,
+        val year: Int = 0,
+        val playCount: Long = 0L
+    )
+
     fun searchSongs(
         query: String,
         genreLabel: String = "Music",
         fallbackArtKey: String = "solstice",
         limit: Int = 35,
         page: Int = 1
-    ): List<TrackEntity> {
+    ): List<TrackEntity> = searchSongsWithMeta(
+        query = query,
+        genreLabel = genreLabel,
+        fallbackArtKey = fallbackArtKey,
+        limit = limit,
+        page = page
+    ).map { it.track }
+
+    fun searchSongsWithMeta(
+        query: String,
+        genreLabel: String = "Music",
+        fallbackArtKey: String = "solstice",
+        limit: Int = 35,
+        page: Int = 1
+    ): List<SaavnTrackWithMeta> {
         val cleanQuery = query.trim()
         if (cleanQuery.isEmpty()) return emptyList()
         val encoded = URLEncoder.encode(cleanQuery, "UTF-8")
@@ -38,7 +58,7 @@ object SaavnCatalogApi {
         return runCatching {
             val root = JSONObject(body)
             val results = root.optJSONArray("results") ?: return@runCatching emptyList()
-            parseSongArray(results, genreLabel, fallbackArtKey)
+            parseSongArrayWithMeta(results, genreLabel, fallbackArtKey)
         }.getOrDefault(emptyList())
     }
 
@@ -159,11 +179,23 @@ object SaavnCatalogApi {
         genreLabel: String,
         fallbackArtKey: String,
         forcedAlbum: String? = null
-    ): List<TrackEntity> {
+    ): List<TrackEntity> = parseSongArrayWithMeta(
+        results = results,
+        genreLabel = genreLabel,
+        fallbackArtKey = fallbackArtKey,
+        forcedAlbum = forcedAlbum
+    ).map { it.track }
+
+    private fun parseSongArrayWithMeta(
+        results: JSONArray,
+        genreLabel: String,
+        fallbackArtKey: String,
+        forcedAlbum: String? = null
+    ): List<SaavnTrackWithMeta> {
         val artKeys = listOf("solstice", "aurora", "velvet", "horizon")
         val baseIdx = artKeys.indexOf(fallbackArtKey).coerceAtLeast(0)
         val now = System.currentTimeMillis()
-        val tracks = ArrayList<TrackEntity>(results.length())
+        val tracks = ArrayList<SaavnTrackWithMeta>(results.length())
 
         for (i in 0 until results.length()) {
             val obj = results.optJSONObject(i) ?: continue
@@ -211,6 +243,12 @@ object SaavnCatalogApi {
                 genreLabel.ifBlank { language.ifBlank { "Music" } }
             }
             val artUrl = upgradeArtworkUrl(obj.optString("image", ""))
+            val year = obj.optString("year", "").trim().take(4).toIntOrNull()
+                ?: moreInfo?.optString("release_date", "")?.trim()?.take(4)?.toIntOrNull()
+                ?: 0
+            val playCount = obj.optString("play_count", "").trim().replace(",", "").toLongOrNull()
+                ?: moreInfo?.optString("play_count", "")?.trim()?.replace(",", "")?.toLongOrNull()
+                ?: obj.optLong("play_count", 0L)
 
             val candidate = TrackEntity(
                 id = "saavn_$id",
@@ -226,7 +264,7 @@ object SaavnCatalogApi {
                 addedAt = now - i
             )
             if (!TrackCategoryMatcher.isBhaktiTrack(candidate)) {
-                tracks.add(candidate)
+                tracks.add(SaavnTrackWithMeta(track = candidate, year = year, playCount = playCount))
             }
         }
         return tracks

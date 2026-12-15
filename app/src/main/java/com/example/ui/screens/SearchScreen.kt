@@ -33,19 +33,29 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import com.example.R
 import com.example.data.local.TrackEntity
 import com.example.data.remote.MusicAlbum
@@ -95,6 +105,8 @@ fun SearchScreen(
     onDownloadTrack: (TrackEntity) -> Unit,
     onToggleFavorite: (TrackEntity) -> Unit,
     onAddToPlaylistClick: (TrackEntity) -> Unit,
+    autoFocusSearch: Boolean = false,
+    onAutoFocusConsumed: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = AuraGlassTheme.colors
@@ -103,6 +115,19 @@ fun SearchScreen(
     val matchedArtists = uiState.searchArtists
     val searchHistory = uiState.searchHistory
     val recentlyPlayed = uiState.recentlyPlayedTracks
+    val searchFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var isSearchFocused by remember { mutableStateOf(false) }
+
+    LaunchedEffect(autoFocusSearch) {
+        if (autoFocusSearch) {
+            delay(180L)
+            runCatching { searchFocusRequester.requestFocus() }
+            delay(60L)
+            keyboardController?.show()
+            onAutoFocusConsumed()
+        }
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -130,7 +155,11 @@ fun SearchScreen(
                     .height(56.dp),
                 shape = RoundedCornerShape(28.dp),
                 tintColor = colors.glassStrong,
-                accentBorder = if (uiState.searchQuery.isNotBlank()) colors.accentPrimary else colors.glassBorderTop
+                accentBorder = if (isSearchFocused || uiState.searchQuery.isNotBlank()) colors.accentPrimary else colors.glassBorderTop,
+                onClick = {
+                    runCatching { searchFocusRequester.requestFocus() }
+                    keyboardController?.show()
+                }
             ) {
                 Row(
                     modifier = Modifier
@@ -161,12 +190,17 @@ fun SearchScreen(
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(
-                                onSearch = { onSubmitSearch(uiState.searchQuery) }
+                                onSearch = {
+                                    onSubmitSearch(uiState.searchQuery)
+                                    keyboardController?.hide()
+                                }
                             ),
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
                             cursorBrush = SolidColor(colors.accentPrimary),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .focusRequester(searchFocusRequester)
+                                .onFocusChanged { isSearchFocused = it.isFocused }
                                 .testTag("search_screen_input")
                         )
                     }

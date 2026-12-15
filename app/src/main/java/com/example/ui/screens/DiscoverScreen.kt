@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,13 +59,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.local.TrackEntity
 import com.example.data.remote.MusicCategory
@@ -182,59 +188,15 @@ fun DiscoverScreen(
                     horizontalArrangement = Arrangement.spacedBy(11.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    // Liquid water-prism emblem droplet
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .shadow(
-                                elevation = if (colors.isDark) 14.dp else 8.dp,
-                                shape = CircleShape,
-                                ambientColor = colors.accentPrimary.copy(alpha = 0.40f),
-                                spotColor = colors.accentEmerald.copy(alpha = 0.35f)
-                            )
-                            .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(colors.accentPrimary, colors.accentEmerald)
-                                )
-                            )
-                            .drawWithContent {
-                                drawContent()
-                                drawCircle(
-                                    brush = Brush.verticalGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = 0.55f),
-                                            Color.Transparent
-                                        ),
-                                        startY = 0f,
-                                        endY = size.height * 0.55f
-                                    ),
-                                    radius = size.minDimension * 0.42f,
-                                    center = Offset(size.width * 0.5f, size.height * 0.28f)
-                                )
-                            }
-                            .border(
-                                width = 1.dp,
-                                color = Color.White.copy(alpha = 0.65f),
-                                shape = CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = AuraIcons.MusicNote,
-                            contentDescription = null,
-                            tint = colors.onAccent,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
+                    // Sculpted 3D spherical water-prism emblem & extruded 3D music icon
+                    AuraPlay3DMusicIcon(
+                        modifier = Modifier.testTag("home_auraplay_3d_music_icon")
+                    )
 
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
+                        AuraPlay3DTitle(
                             text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            modifier = Modifier.testTag("home_auraplay_3d_title")
                         )
                         if (uiState.settings.offlineOnlyMode) {
                             Text(
@@ -886,6 +848,241 @@ private fun StatusGlassBadge(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = dotColor
+            )
+        }
+    }
+}
+
+/**
+ * Sleek, subtle 10%-depth 3D wordmark exclusively for the Home screen "AuraPlay" title:
+ * tight soft cast shadow + ultra-shallow 2-step micro-bevel wall + crisp high-contrast
+ * crystal-gradient front face.
+ */
+@Composable
+private fun AuraPlay3DTitle(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    val colors = AuraGlassTheme.colors
+    val baseStyle = MaterialTheme.typography.headlineMedium.copy(
+        fontSize = 28.sp,
+        lineHeight = 33.sp,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = (-0.5).sp
+    )
+
+    val extrudeFar = if (colors.isDark) Color(0xFF0A3A5C) else Color(0xFF0E456B)
+    val extrudeNear = if (colors.isDark) Color(0xFF1584B8) else Color(0xFF167CB3)
+
+    val frontFaceBrush = if (colors.isDark) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White,
+                Color(0xFFE0FAFF),
+                Color(0xFF66E8FF)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFF0B2540),
+                Color(0xFF006D9E),
+                Color(0xFF00B4D8)
+            )
+        )
+    }
+
+    Box(
+        modifier = modifier.padding(bottom = 1.dp, end = 1.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        // Subtle 10%-depth tight cast shadow
+        Text(
+            text = text,
+            style = baseStyle.copy(
+                color = if (colors.isDark) Color(0xFF00D4FF).copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.12f),
+                shadow = Shadow(
+                    color = if (colors.isDark) Color(0xFF00D4FF).copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.18f),
+                    offset = Offset(1f, 1.5f),
+                    blurRadius = 3.5f
+                )
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .offset(x = 0.45.dp, y = 0.55.dp)
+                .clearAndSetSemantics {}
+        )
+        // Ultra-shallow 10% 3D micro-bevel wall
+        val extrudeSteps = listOf(
+            Triple(0.36.dp, 0.44.dp, extrudeFar),
+            Triple(0.18.dp, 0.22.dp, extrudeNear)
+        )
+        extrudeSteps.forEach { (dx, dy, col) ->
+            Text(
+                text = text,
+                style = baseStyle,
+                color = col,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .offset(x = dx, y = dy)
+                    .clearAndSetSemantics {}
+            )
+        }
+        // Crisp pixel-aligned high-contrast 3D front face
+        Text(
+            text = text,
+            style = baseStyle.copy(brush = frontFaceBrush),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * Tactile sculpted 3D music icon sphere beside the Home screen "AuraPlay" title:
+ * extruded 3D cylinder base + multi-stop 3D spherical lighting orb + top-left glass meniscus gloss +
+ * multi-layered extruded 3D music note glyph inside.
+ */
+@Composable
+private fun AuraPlay3DMusicIcon(
+    modifier: Modifier = Modifier
+) {
+    val colors = AuraGlassTheme.colors
+    val density = LocalDensity.current
+    val baseExtrudeColor = lerp(colors.accentPrimary, Color(0xFF041426), if (colors.isDark) 0.72f else 0.62f)
+    val midSphereDeep = lerp(colors.accentEmerald, Color(0xFF06253A), 0.55f)
+    val noteDeepExtrude = lerp(colors.accentPrimary, Color(0xFF031424), 0.78f)
+    val noteMidExtrude = lerp(colors.accentPrimary, Color(0xFF082E4A), 0.55f)
+
+    Box(
+        modifier = modifier
+            .size(46.dp)
+            .graphicsLayer {
+                rotationX = 9f
+                rotationY = -7f
+                cameraDistance = 14f * density.density
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        // 1. Extruded 3D pedestal base underneath sphere
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .offset(x = 1.5.dp, y = 2.6.dp)
+                .clip(CircleShape)
+                .background(baseExtrudeColor)
+        )
+
+        // 2. Sculpted 3D glossy crystal sphere body
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .shadow(
+                    elevation = if (colors.isDark) 16.dp else 10.dp,
+                    shape = CircleShape,
+                    ambientColor = colors.accentPrimary.copy(alpha = 0.55f),
+                    spotColor = colors.accentEmerald.copy(alpha = 0.45f)
+                )
+                .clip(CircleShape)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.92f),
+                            colors.accentPrimary,
+                            colors.accentEmerald,
+                            midSphereDeep
+                        ),
+                        center = Offset(24f, 18f),
+                        radius = 128f
+                    )
+                )
+                .drawWithContent {
+                    drawContent()
+                    // Curved upper-left convex 3D specular gloss dome
+                    drawOval(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.68f),
+                                Color.White.copy(alpha = 0.14f),
+                                Color.Transparent
+                            ),
+                            startY = 0f,
+                            endY = size.height * 0.48f
+                        ),
+                        topLeft = Offset(size.width * 0.16f, size.height * 0.06f),
+                        size = Size(size.width * 0.68f, size.height * 0.36f)
+                    )
+                    // Bottom-right subtle reflected caustic bounce light
+                    drawOval(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color(0xFFE0FAFF).copy(alpha = 0.34f)
+                            ),
+                            startY = size.height * 0.72f,
+                            endY = size.height
+                        ),
+                        topLeft = Offset(size.width * 0.24f, size.height * 0.76f),
+                        size = Size(size.width * 0.52f, size.height * 0.18f)
+                    )
+                }
+                .border(
+                    width = 1.25.dp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.92f),
+                            colors.accentPrimary.copy(alpha = 0.55f),
+                            Color.Black.copy(alpha = 0.35f)
+                        )
+                    ),
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            // 3A. Music note cast shadow
+            Icon(
+                imageVector = AuraIcons.MusicNote,
+                contentDescription = null,
+                tint = Color.Black.copy(alpha = 0.45f),
+                modifier = Modifier
+                    .size(22.dp)
+                    .offset(x = 1.4.dp, y = 2.6.dp)
+            )
+            // 3B. Deep 3D extruded bevel
+            Icon(
+                imageVector = AuraIcons.MusicNote,
+                contentDescription = null,
+                tint = noteDeepExtrude,
+                modifier = Modifier
+                    .size(22.dp)
+                    .offset(x = 0.9.dp, y = 1.65.dp)
+            )
+            // 3C. Mid 3D extruded bevel
+            Icon(
+                imageVector = AuraIcons.MusicNote,
+                contentDescription = null,
+                tint = noteMidExtrude,
+                modifier = Modifier
+                    .size(22.dp)
+                    .offset(x = 0.45.dp, y = 0.85.dp)
+            )
+            // 3D. Front sculpted glossy white face
+            Icon(
+                imageVector = AuraIcons.MusicNote,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(22.dp)
+            )
+            // 3E. Top-left 3D specular rim glint
+            Icon(
+                imageVector = AuraIcons.MusicNote,
+                contentDescription = null,
+                tint = Color(0xFFE8FDFF).copy(alpha = 0.65f),
+                modifier = Modifier
+                    .size(22.dp)
+                    .offset(x = (-0.45).dp, y = (-0.55).dp)
             )
         }
     }

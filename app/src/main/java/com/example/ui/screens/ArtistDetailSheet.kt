@@ -22,15 +22,24 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -110,12 +119,18 @@ fun ArtistAvatarCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ArtistDetailOverlay(
     artist: MusicArtist,
     uiState: MusicUiState,
     bottomInsetPadding: Dp,
+    isRefreshingArtist: Boolean,
+    isLoadingMoreArtist: Boolean,
+    hasMoreArtistSongs: Boolean,
     onDismiss: () -> Unit,
+    onRefreshArtist: () -> Unit,
+    onLoadMoreArtistSongs: () -> Unit,
     onToggleLofiFilter: (Boolean) -> Unit,
     onOpenAlbum: (MusicAlbum) -> Unit,
     onPlayAlbum: (MusicAlbum) -> Unit,
@@ -127,7 +142,41 @@ fun ArtistDetailOverlay(
     val colors = AuraGlassTheme.colors
     val lofiOnly = uiState.artistLofiFilterEnabled
     val displayedTracks = if (lofiOnly) artist.lofiTracks else artist.tracks
-    val sessionLabel = if (lofiOnly) "${artist.name} • Lo-Fi" else artist.name
+    val sessionLabel = if (lofiOnly) "${artist.name} • Lo-Fi" else "${artist.name} • New & Trending"
+    val listState = rememberLazyListState()
+    val pullRefreshState = rememberPullToRefreshState()
+
+    val shouldAutoLoadMore by remember(
+        displayedTracks.size,
+        uiState.isLoadingArtist,
+        isLoadingMoreArtist,
+        hasMoreArtistSongs,
+        lofiOnly,
+        uiState.settings.offlineOnlyMode
+    ) {
+        derivedStateOf {
+            if (lofiOnly ||
+                uiState.settings.offlineOnlyMode ||
+                uiState.isLoadingArtist ||
+                isLoadingMoreArtist ||
+                !hasMoreArtistSongs ||
+                displayedTracks.isEmpty()
+            ) {
+                false
+            } else {
+                val layoutInfo = listState.layoutInfo
+                val totalItems = layoutInfo.totalItemsCount
+                val lastVisibleIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                totalItems > 0 && lastVisibleIndex >= totalItems - 5
+            }
+        }
+    }
+
+    LaunchedEffect(shouldAutoLoadMore, displayedTracks.size) {
+        if (shouldAutoLoadMore) {
+            onLoadMoreArtistSongs()
+        }
+    }
 
     BackHandler(onBack = onDismiss)
 
@@ -140,10 +189,27 @@ fun ArtistDetailOverlay(
             isPlaying = uiState.playback.isPlaying
         )
 
-        LazyColumn(
+        PullToRefreshBox(
+            isRefreshing = isRefreshingArtist,
+            onRefresh = onRefreshArtist,
+            state = pullRefreshState,
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
+                .testTag("artist_pull_to_refresh"),
+            indicator = {
+                PullToRefreshDefaults.Indicator(
+                    state = pullRefreshState,
+                    isRefreshing = isRefreshingArtist,
+                    containerColor = colors.elevated,
+                    color = colors.accentPrimary,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            }
+        ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
                 .navigationBarsPadding(),
             contentPadding = PaddingValues(
                 start = 16.dp,
@@ -183,7 +249,7 @@ fun ArtistDetailOverlay(
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
-                                text = if (lofiOnly) "SINGER • LO-FI MODE" else "SINGER CATALOG",
+                                text = if (lofiOnly) "SINGER • LO-FI MODE" else "NEW & TRENDING • ALL SONGS",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.textPrimary
                             )
@@ -255,14 +321,14 @@ fun ArtistDetailOverlay(
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "${artist.tracks.size} hits • ${artist.lofiTracks.size} Lo-Fi mixes",
+                                    text = "${artist.tracks.size} New & Trending songs • ${artist.lofiTracks.size} Lo-Fi",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = colors.accentEmerald
                                 )
                             }
                         }
 
-                        // All Songs vs Lo-Fi Songs Pill Switcher
+                        // New & Trending All Songs vs Lo-Fi Songs Pill Switcher
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -277,7 +343,7 @@ fun ArtistDetailOverlay(
                                 onClick = { onToggleLofiFilter(false) }
                             ) {
                                 Text(
-                                    text = "All Songs (${artist.tracks.size})",
+                                    text = "New & Trending (${artist.tracks.size})",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = if (!lofiOnly) colors.accentPrimary else colors.textSecondary,
                                     modifier = Modifier
@@ -426,11 +492,33 @@ fun ArtistDetailOverlay(
                 }
 
                 item(key = "artist_tracks_header") {
-                    Text(
-                        text = if (lofiOnly) "${artist.name} — Lo-Fi & Slowed" else "Popular Songs",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = colors.textPrimary
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (lofiOnly) "${artist.name} — Lo-Fi & Slowed" else "New & Trending • All Songs",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (displayedTracks.isNotEmpty()) {
+                            GlassPanel(
+                                shape = CircleShape,
+                                tintColor = colors.glassMedium
+                            ) {
+                                Text(
+                                    text = "${displayedTracks.size} songs",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.accentPrimary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
                 }
 
                 if (displayedTracks.isEmpty()) {
@@ -442,9 +530,9 @@ fun ArtistDetailOverlay(
                         ) {
                             Text(
                                 text = if (lofiOnly) {
-                                    "No Lo-Fi versions found for ${artist.name} right now. Switch to All Songs or try Lo-Fi Warm sound quality in Settings!"
+                                    "No Lo-Fi versions found for ${artist.name} right now. Switch to New & Trending or try Lo-Fi Warm sound quality in Settings!"
                                 } else {
-                                    "No songs loaded yet for ${artist.name}. Check your internet connection."
+                                    "No songs loaded yet for ${artist.name}. Pull down to refresh or check your internet connection."
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.textSecondary,
@@ -469,8 +557,61 @@ fun ArtistDetailOverlay(
                             onToggleFavoriteClick = { onToggleFavorite(track) }
                         )
                     }
+
+                    if (!lofiOnly && !uiState.settings.offlineOnlyMode) {
+                        item(key = "artist_load_more_footer") {
+                            GlassPanel(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("artist_load_more_footer"),
+                                shape = RoundedCornerShape(20.dp),
+                                tintColor = if (isLoadingMoreArtist) {
+                                    colors.accentPrimary.copy(alpha = if (colors.isDark) 0.16f else 0.11f)
+                                } else {
+                                    colors.glassSubtle
+                                },
+                                borderWidth = 1.dp,
+                                accentBorder = if (isLoadingMoreArtist) colors.accentPrimary.copy(alpha = 0.55f) else null
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 12.dp, horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (isLoadingMoreArtist) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            color = colors.accentPrimary,
+                                            strokeWidth = 2.dp
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Text(
+                                            text = "Loading more ${artist.name} songs…",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = colors.accentPrimary
+                                        )
+                                    } else if (!hasMoreArtistSongs) {
+                                        Text(
+                                            text = "Showing all ${displayedTracks.size} New & Trending songs",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = colors.textSecondary
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "Scroll up to load more ${artist.name} songs",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = colors.textSecondary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
+        }
         }
     }
 }

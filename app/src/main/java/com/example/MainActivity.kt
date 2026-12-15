@@ -191,6 +191,10 @@ private fun AuraPlayRootApp(
     viewModel: MusicViewModel
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val searchFocusNonce by viewModel.searchFocusNonce.collectAsStateWithLifecycle()
+    val isRefreshingArtist by viewModel.isRefreshingArtist.collectAsStateWithLifecycle()
+    val isLoadingMoreArtist by viewModel.isLoadingMoreArtist.collectAsStateWithLifecycle()
+    val hasMoreArtistSongs by viewModel.hasMoreArtistSongs.collectAsStateWithLifecycle()
     val colors = AuraGlassTheme.colors
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -322,7 +326,7 @@ private fun AuraPlayRootApp(
                             MainTab.HOME -> DiscoverScreen(
                                 uiState = uiState,
                                 bottomInsetPadding = bottomContentPadding,
-                                onOpenSearchTab = { viewModel.selectTab(MainTab.SEARCH) },
+                                onOpenSearchTab = viewModel::openSearchFromHome,
                                 onSelectCategory = viewModel::selectCategory,
                                 onRefreshCategorySection = viewModel::refreshCategorySection,
                                 onSelectEra = viewModel::selectEra,
@@ -367,7 +371,9 @@ private fun AuraPlayRootApp(
                                 },
                                 onDownloadTrack = viewModel::downloadTrackForOffline,
                                 onToggleFavorite = viewModel::toggleFavorite,
-                                onAddToPlaylistClick = { trackPendingPlaylist = it }
+                                onAddToPlaylistClick = { trackPendingPlaylist = it },
+                                autoFocusSearch = searchFocusNonce > 0,
+                                onAutoFocusConsumed = viewModel::consumeSearchFocusRequest
                             )
 
                             MainTab.DOWNLOADS -> OfflineVaultScreen(
@@ -421,7 +427,7 @@ private fun AuraPlayRootApp(
                         }
                     }
 
-                    // Singer / Artist Profile Overlay (All Songs + Lo-Fi Songs + Albums)
+                    // Singer / Artist Profile Overlay (New & Trending All Songs + Lo-Fi Songs + Albums)
                     val activeArtist = uiState.displayedSelectedArtist
                     androidx.compose.animation.AnimatedVisibility(
                         visible = activeArtist != null && uiState.displayedSelectedAlbum == null,
@@ -433,7 +439,12 @@ private fun AuraPlayRootApp(
                                 artist = artist,
                                 uiState = uiState,
                                 bottomInsetPadding = bottomContentPadding,
+                                isRefreshingArtist = isRefreshingArtist,
+                                isLoadingMoreArtist = isLoadingMoreArtist,
+                                hasMoreArtistSongs = hasMoreArtistSongs,
                                 onDismiss = viewModel::closeArtist,
+                                onRefreshArtist = viewModel::refreshSelectedArtist,
+                                onLoadMoreArtistSongs = viewModel::loadMoreArtistTracks,
                                 onToggleLofiFilter = viewModel::setArtistLofiFilter,
                                 onOpenAlbum = viewModel::openAlbum,
                                 onPlayAlbum = { album ->
@@ -442,7 +453,7 @@ private fun AuraPlayRootApp(
                                 },
                                 onPlayTracks = { list, index, shuffle, albumTitle ->
                                     ensureNotificationPermissionForPlayback()
-                                    viewModel.playTracks(list, index, shuffle, albumTitle)
+                                    viewModel.playTracks(list, index, shuffle, albumTitle, matchTrackCategory = false)
                                 },
                                 onDownloadTrack = viewModel::downloadTrackForOffline,
                                 onToggleFavorite = viewModel::toggleFavorite,

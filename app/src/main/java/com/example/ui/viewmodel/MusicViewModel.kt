@@ -30,7 +30,10 @@ import com.example.player.AuraPlayerController
 import com.example.player.PlaybackState
 import com.example.player.RepeatModeState
 import com.example.player.SoundQualityProfile
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -39,6 +42,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -188,6 +192,7 @@ data class MusicUiState(
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = MusicRepository(application)
+    private val persistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val playerController = AuraPlayerController(
         context = application,
         onActualDurationResolved = { trackId, actualMs ->
@@ -198,6 +203,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         onTrackStarted = { track ->
             viewModelScope.launch {
                 repository.recordTrackPlayed(track)
+            }
+        },
+        onPlaybackSnapshotChanged = { track, queue, posMs, albumTitle ->
+            persistenceScope.launch {
+                repository.saveLastPlaybackSnapshot(track, queue, posMs, albumTitle)
             }
         }
     )
@@ -237,13 +247,27 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
 
+    private val _searchFocusNonce = MutableStateFlow(0)
+    val searchFocusNonce: StateFlow<Int> = _searchFocusNonce.asStateFlow()
+
+    private val _isRefreshingArtist = MutableStateFlow(false)
+    val isRefreshingArtist: StateFlow<Boolean> = _isRefreshingArtist.asStateFlow()
+
+    private val _isLoadingMoreArtist = MutableStateFlow(false)
+    val isLoadingMoreArtist: StateFlow<Boolean> = _isLoadingMoreArtist.asStateFlow()
+
+    private val _hasMoreArtistSongs = MutableStateFlow(true)
+    val hasMoreArtistSongs: StateFlow<Boolean> = _hasMoreArtistSongs.asStateFlow()
+
     private var suggestionSeed = 0
     private var currentCatalogPage = 1
+    private var currentArtistPage = 3
     private val seenSuggestedIds = mutableSetOf<String>()
     private val seenSuggestedTitles = mutableSetOf<String>()
     private val categoryRefreshSeeds = mutableMapOf<MusicCategory, Int>()
     private var searchJob: Job? = null
     private var artistJob: Job? = null
+    private var artistLoadMoreJob: Job? = null
     private var catalogLoadJob: Job? = null
     private var sameCategoryQueueJob: Job? = null
     private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
@@ -470,6 +494,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             repository.ensureStarterData()
+            repository.loadLastPlaybackSnapshot()?.let { restored ->
+                playerController.restoreLastPlayedQueue(
+                    tracks = restored.queue,
+                    startIndex = restored.startIndex,
+                    positionMs = restored.positionMs,
+                    albumTitle = restored.albumTitle
+                )
+            }
             refreshStorageUsage()
             if (hasAutoRefreshedHomeInProcess.compareAndSet(false, true)) {
                 val launchSeed = ((System.currentTimeMillis() / 1000L) % 97L).toInt() + 1
@@ -522,6 +554,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (isForeground) {
             val powerSaverOn = isSystemPowerSaveMode(getApplication())
             playerController.applyEcoBatteryMode(uiState.value.settings.ecoBatteryMode || powerSaverOn)
+        } else {
+            playerController.persistCurrentSnapshotNow()
         }
     }
 
@@ -539,6 +573,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (tab != MainTab.PLAYLISTS) {
             _selectedPlaylistId.value = null
         }
+    }
+
+    fun openSearchFromHome() {
+        _selectedAlbum.value = null
+        _selectedArtist.value = null
+        _selectedPlaylistId.value = null
+        _selectedTab.value = MainTab.SEARCH
+        _searchFocusNonce.value = _searchFocusNonce.value + 1
+    }
+
+    fun consumeSearchFocusRequest() {
+        _searchFocusNonce.value = 0
     }
 
     fun openFullPlayer() {
@@ -594,15 +640,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openArtist(artist: MusicArtist, initialLofi: Boolean = false) {
         artistJob?.cancel()
+        artistLoadMoreJob?.cancel()
         _selectedAlbum.value = null
         _selectedArtist.value = artist
         _artistLofiFilterEnabled.value = initialLofi
+        currentArtistPage = 3
+        _hasMoreArtistSongs.value = true
+        _isLoadingMoreArtist.value = false
+        _isRefreshingArtist.value = false
         artistJob = viewModelScope.launch {
             _isLoadingArtist.value = true
             repository.fetchArtistProfile(artist)
                 .onSuccess { enriched ->
                     if (_selectedArtist.value?.id == artist.id || _selectedArtist.value?.name == artist.name) {
                         _selectedArtist.value = enriched
+                        _hasMoreArtistSongs.value = enriched.tracks.isNotEmpty()
                     }
                 }
                 .onFailure {
@@ -612,10 +664,73 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun refreshSelectedArtist() {
+        val current = _selectedArtist.value ?: return
+        if (_isRefreshingArtist.value) return
+        artistJob?.cancel()
+        artistLoadMoreJob?.cancel()
+        currentArtistPage = 3
+        _hasMoreArtistSongs.value = true
+        _isLoadingMoreArtist.value = false
+        artistJob = viewModelScope.launch {
+            _isRefreshingArtist.value = true
+            repository.fetchArtistProfile(current)
+                .onSuccess { enriched ->
+                    if (_selectedArtist.value?.id == current.id || _selectedArtist.value?.name == current.name) {
+                        _selectedArtist.value = enriched
+                        _snackbarMessages.tryEmit("Refreshed ${enriched.name} • ${enriched.tracks.size} New & Trending songs")
+                    }
+                }
+                .onFailure {
+                    _snackbarMessages.tryEmit("Could not refresh ${current.name} right now")
+                }
+            _isRefreshingArtist.value = false
+        }
+    }
+
+    fun loadMoreArtistTracks() {
+        val current = _selectedArtist.value ?: return
+        if (_isLoadingArtist.value || _isLoadingMoreArtist.value || !_hasMoreArtistSongs.value) return
+        if (uiState.value.settings.offlineOnlyMode || !_isOnline.value) return
+        if (_artistLofiFilterEnabled.value) return
+
+        val nextPage = currentArtistPage + 1
+        artistLoadMoreJob = viewModelScope.launch {
+            _isLoadingMoreArtist.value = true
+            val existingIds = current.tracks.map { it.id }.toSet()
+            val existingTitles = TrackDeduplicator.titleKeysOf(current.tracks)
+            repository.fetchMoreArtistTracks(
+                artist = current,
+                page = nextPage,
+                excludeIds = existingIds,
+                excludeTitleKeys = existingTitles
+            ).onSuccess { extra ->
+                val active = _selectedArtist.value
+                if (active != null && (active.id == current.id || active.name == current.name)) {
+                    currentArtistPage = nextPage
+                    val brandNew = TrackDeduplicator.deduplicate(
+                        tracks = extra,
+                        excludeIds = active.tracks.map { it.id }.toSet(),
+                        excludeTitleKeys = TrackDeduplicator.titleKeysOf(active.tracks)
+                    )
+                    if (brandNew.isNotEmpty()) {
+                        _selectedArtist.value = active.copy(tracks = active.tracks + brandNew)
+                    } else {
+                        _hasMoreArtistSongs.value = false
+                    }
+                }
+            }
+            _isLoadingMoreArtist.value = false
+        }
+    }
+
     fun closeArtist() {
         artistJob?.cancel()
+        artistLoadMoreJob?.cancel()
         _selectedArtist.value = null
         _isLoadingArtist.value = false
+        _isRefreshingArtist.value = false
+        _isLoadingMoreArtist.value = false
     }
 
     fun setArtistLofiFilter(enabled: Boolean) {
@@ -1131,7 +1246,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         )
         if (started) {
             viewModelScope.launch {
-                repository.saveTrackToLibrary(selectedTrack)
+                repository.saveTracksToLibrary(queueToPlay.take(40))
+                repository.saveLastPlaybackSnapshot(selectedTrack, queueToPlay, 0L, resolvedTitle)
             }
             // If same-category queue has fewer than 20 tracks (e.g. played from All Songs/Search/Recent),
             // automatically fetch and append more songs from that exact same category!
@@ -1432,6 +1548,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        playerController.persistCurrentSnapshotNow()
         connectivityCallback?.let { cb ->
             runCatching {
                 val cm = getApplication<Application>()

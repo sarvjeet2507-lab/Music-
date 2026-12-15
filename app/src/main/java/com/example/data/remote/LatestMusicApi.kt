@@ -1014,62 +1014,218 @@ class LatestMusicApi(
     }
 
     /**
-     * Loads a complete singer profile: portrait, full-length All Songs (Saavn 320kbps + Audius + Spotify),
-     * Lo-Fi / Slowed+Reverb songs specifically for this singer, and Albums.
+     * Loads a complete singer profile: portrait, ALL songs of the tapped singer ranked with
+     * New & Trending (2025–2026 & top viral hits) first followed by their complete catalog,
+     * Lo-Fi / Slowed+Reverb songs, and Albums.
      */
     suspend fun fetchArtistProfile(artist: MusicArtist): Result<MusicArtist> = withContext(Dispatchers.IO) {
-        val name = artist.name
-        val rawAllTracks = ArrayList<TrackEntity>(80)
+        val name = artist.name.trim()
+        val genreLabel = artist.category.substringBefore("•").trim().ifBlank { "New & Trending" }
         val rawLofiTracks = ArrayList<TrackEntity>(40)
         val albums = LinkedHashMap<String, MusicAlbum>()
         var enrichedArtist = artist
 
+        data class RankedArtistCandidate(
+            val track: TrackEntity,
+            val isDirectArtistMatch: Boolean,
+            val isFromNewTrendingQuery: Boolean,
+            val year: Int,
+            val playCount: Long,
+            val orderIndex: Int
+        )
+
+        val candidates = ArrayList<RankedArtistCandidate>(220)
+
         coroutineScope {
+            val saavnNew2026 = async {
+                SaavnCatalogApi.searchSongsWithMeta("$name new song 2026", genreLabel, artist.localArtworkKey, limit = 40, page = 1)
+            }
+            val saavnTrending = async {
+                SaavnCatalogApi.searchSongsWithMeta("$name trending hit song 2025 2026", genreLabel, artist.localArtworkKey, limit = 40, page = 1)
+            }
+            val saavnLatest = async {
+                SaavnCatalogApi.searchSongsWithMeta("$name latest song", genreLabel, artist.localArtworkKey, limit = 35, page = 1)
+            }
             val saavnAllP1 = async {
-                SaavnCatalogApi.searchSongs(name, artist.category.substringBefore("•").trim(), artist.localArtworkKey, limit = 35, page = 1)
+                SaavnCatalogApi.searchSongsWithMeta(name, genreLabel, artist.localArtworkKey, limit = 40, page = 1)
             }
             val saavnAllP2 = async {
-                SaavnCatalogApi.searchSongs("$name best hits", artist.category.substringBefore("•").trim(), artist.localArtworkKey, limit = 30, page = 2)
+                SaavnCatalogApi.searchSongsWithMeta(name, genreLabel, artist.localArtworkKey, limit = 40, page = 2)
+            }
+            val saavnAllP3 = async {
+                SaavnCatalogApi.searchSongsWithMeta(name, genreLabel, artist.localArtworkKey, limit = 35, page = 3)
+            }
+            val saavnArtistLookup = async {
+                SaavnCatalogApi.searchArtists(name, limit = 3)
             }
             val saavnLofiP1 = async {
-                SaavnCatalogApi.searchSongs("$name lofi", "Lo-Fi", "horizon", limit = 24, page = 1)
+                SaavnCatalogApi.searchSongs("$name lofi slowed", "Lo-Fi", "horizon", limit = 26, page = 1)
             }
-            val audiusAllDef = async { fetchAudiusSearch(name, artist.category.substringBefore("•").trim(), artist.localArtworkKey, 18) }
-            val audiusLofiDef = async { fetchAudiusSearch("$name lofi slowed reverb", "Lo-Fi", "horizon", 18) }
-            val audiusLofiAltDef = async { fetchAudiusSearch("$name lofi", "Lo-Fi", "horizon", 14) }
-            val deezerArtistDef = async { SingersCatalog.fetchDeezerArtistTopTracks(artist, 18) }
+            val audiusAllDef = async { fetchAudiusSearch("$name 2026", genreLabel, artist.localArtworkKey, 16) }
+            val audiusLofiDef = async { fetchAudiusSearch("$name lofi slowed reverb", "Lo-Fi", "horizon", 16) }
+            val deezerArtistDef = async { SingersCatalog.fetchDeezerArtistTopTracks(artist, 20) }
             val spotifyAllDef = async { spotifyApi?.fetchArtistTopTracks(name, artist.spotifyArtistId, lofiOnly = false).orEmpty() }
             val spotifyLofiDef = async { spotifyApi?.fetchArtistTopTracks(name, artist.spotifyArtistId, lofiOnly = true).orEmpty() }
             val albumsDef = async { searchAlbums(name, artist.localArtworkKey, 10).getOrDefault(emptyList()) }
 
             val (dzArtist, dzTopTracks) = deezerArtistDef.await()
-            enrichedArtist = dzArtist
+            val saavnArtistMatch = saavnArtistLookup.await()
+                .firstOrNull { it.name.equals(name, ignoreCase = true) }
+                ?: saavnArtistLookup.await().firstOrNull()
 
-            rawAllTracks.addAll(saavnAllP1.await())
-            rawAllTracks.addAll(saavnAllP2.await())
-            rawAllTracks.addAll(audiusAllDef.await())
-            rawAllTracks.addAll(spotifyAllDef.await())
-            if (rawAllTracks.size < 16) {
-                rawAllTracks.addAll(dzTopTracks)
+            enrichedArtist = dzArtist.copy(
+                imageUrl = dzArtist.imageUrl.ifBlank { saavnArtistMatch?.imageUrl.orEmpty() }
+            )
+
+            var seq = 0
+            fun addMetaList(list: List<SaavnCatalogApi.SaavnTrackWithMeta>, fromNewTrending: Boolean) {
+                for (item in list) {
+                    candidates.add(
+                        RankedArtistCandidate(
+                            track = item.track,
+                            isDirectArtistMatch = artistMatchesTrack(item.track.artist, name),
+                            isFromNewTrendingQuery = fromNewTrending,
+                            year = item.year,
+                            playCount = item.playCount,
+                            orderIndex = seq++
+                        )
+                    )
+                }
+            }
+
+            fun addPlainList(list: List<TrackEntity>, fromNewTrending: Boolean) {
+                for (t in list) {
+                    candidates.add(
+                        RankedArtistCandidate(
+                            track = t,
+                            isDirectArtistMatch = artistMatchesTrack(t.artist, name),
+                            isFromNewTrendingQuery = fromNewTrending,
+                            year = 0,
+                            playCount = 0L,
+                            orderIndex = seq++
+                        )
+                    )
+                }
+            }
+
+            // New & Trending queries first, then complete multi-page catalog
+            addMetaList(saavnNew2026.await(), fromNewTrending = true)
+            addMetaList(saavnTrending.await(), fromNewTrending = true)
+            addMetaList(saavnLatest.await(), fromNewTrending = true)
+            addMetaList(saavnAllP1.await(), fromNewTrending = false)
+            addMetaList(saavnAllP2.await(), fromNewTrending = false)
+            addMetaList(saavnAllP3.await(), fromNewTrending = false)
+            addPlainList(spotifyAllDef.await(), fromNewTrending = false)
+            addPlainList(audiusAllDef.await(), fromNewTrending = false)
+            if (candidates.count { it.isDirectArtistMatch } < 18) {
+                addPlainList(dzTopTracks, fromNewTrending = false)
             }
 
             rawLofiTracks.addAll(saavnLofiP1.await())
             rawLofiTracks.addAll(audiusLofiDef.await())
-            rawLofiTracks.addAll(audiusLofiAltDef.await())
             rawLofiTracks.addAll(spotifyLofiDef.await())
 
             albumsDef.await().forEach { albums.putIfAbsent(it.id, it) }
         }
 
-        val uniqueAll = TrackDeduplicator.deduplicate(rawAllTracks)
-        val uniqueLofi = TrackDeduplicator.deduplicate(rawLofiTracks)
+        val matchedCandidates = candidates.filter { it.isDirectArtistMatch }
+        val fallbackCandidates = candidates.filterNot { it.isDirectArtistMatch }
+
+        // Sort strictly so the tapped singer's New & Trending (2025–2026 & viral hits) appear at the very top,
+        // followed by their recent trending hits and full complete catalog.
+        val rankedMatched = matchedCandidates.sortedWith(
+            compareByDescending<RankedArtistCandidate> { it.year >= 2025 }
+                .thenByDescending { it.isFromNewTrendingQuery && (it.year >= 2024 || it.year == 0) }
+                .thenByDescending { if (it.year >= 2022) it.year else 0 }
+                .thenByDescending { it.playCount }
+                .thenByDescending { it.year }
+                .thenBy { it.orderIndex }
+        ).map { it.track }
+
+        val rankedFallback = fallbackCandidates.sortedWith(
+            compareByDescending<RankedArtistCandidate> { it.isFromNewTrendingQuery }
+                .thenByDescending { it.year }
+                .thenByDescending { it.playCount }
+                .thenBy { it.orderIndex }
+        ).map { it.track }
+
+        val orderedAll = if (rankedMatched.size >= 15) {
+            rankedMatched + rankedFallback.take(10)
+        } else {
+            rankedMatched + rankedFallback
+        }
+
+        val uniqueAll = TrackDeduplicator.deduplicate(TrackCategoryMatcher.filterNonBhakti(orderedAll))
+        val uniqueLofi = TrackDeduplicator.deduplicate(TrackCategoryMatcher.filterNonBhakti(rawLofiTracks))
+
+        val resolvedImage = enrichedArtist.imageUrl
+            .ifBlank { uniqueAll.firstOrNull { it.artworkUrl.startsWith("https://") }?.artworkUrl.orEmpty() }
 
         val finalArtist = enrichedArtist.copy(
+            imageUrl = resolvedImage,
             tracks = uniqueAll,
             lofiTracks = uniqueLofi,
             albums = albums.values.toList()
         )
         Result.success(finalArtist)
+    }
+
+    /**
+     * Fetches additional pages of songs for a singer so scrolling down inside any singer's profile
+     * continuously loads ALL of their songs without duplicates.
+     */
+    suspend fun fetchMoreArtistTracks(
+        artist: MusicArtist,
+        page: Int,
+        excludeIds: Set<String> = emptySet(),
+        excludeTitleKeys: Set<String> = emptySet()
+    ): Result<List<TrackEntity>> = withContext(Dispatchers.IO) {
+        val name = artist.name.trim()
+        val genreLabel = artist.category.substringBefore("•").trim().ifBlank { "New & Trending" }
+        val queryPool = listOf(
+            name,
+            "$name hit song",
+            "$name new song 2025 2026",
+            "$name romantic sad party song",
+            "$name top songs"
+        )
+        val primaryQuery = queryPool[(page - 1).coerceAtLeast(0) % queryPool.size]
+        val saavnPage = page.coerceAtLeast(1)
+
+        val fetched = coroutineScope {
+            val p1 = async {
+                SaavnCatalogApi.searchSongsWithMeta(name, genreLabel, artist.localArtworkKey, limit = 40, page = saavnPage)
+            }
+            val p2 = async {
+                SaavnCatalogApi.searchSongsWithMeta(primaryQuery, genreLabel, artist.localArtworkKey, limit = 30, page = ((saavnPage - 1) / 2) + 1)
+            }
+            p1.await() + p2.await()
+        }
+
+        val matchedFirst = fetched
+            .sortedWith(
+                compareByDescending<SaavnCatalogApi.SaavnTrackWithMeta> { artistMatchesTrack(it.track.artist, name) }
+                    .thenByDescending { it.year }
+                    .thenByDescending { it.playCount }
+            )
+            .map { it.track }
+
+        val unique = TrackDeduplicator.deduplicate(
+            tracks = TrackCategoryMatcher.filterNonBhakti(matchedFirst),
+            excludeIds = excludeIds,
+            excludeTitleKeys = excludeTitleKeys
+        )
+        Result.success(unique)
+    }
+
+    private fun artistMatchesTrack(trackArtist: String, singerName: String): Boolean {
+        val cleanTrackArtist = trackArtist.lowercase().replace(Regex("[^a-z0-9 ]"), " ")
+        val cleanSinger = singerName.lowercase().replace(Regex("[^a-z0-9 ]"), " ").trim()
+        if (cleanSinger.isEmpty() || cleanTrackArtist.isBlank()) return false
+        if (cleanTrackArtist.contains(cleanSinger)) return true
+        val tokens = cleanSinger.split(Regex("\\s+")).filter { it.length >= 3 }
+        if (tokens.isEmpty()) return cleanTrackArtist.contains(cleanSinger)
+        return tokens.all { cleanTrackArtist.contains(it) }
     }
 
     /**

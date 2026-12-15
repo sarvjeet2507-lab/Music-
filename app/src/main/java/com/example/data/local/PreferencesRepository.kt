@@ -7,9 +7,11 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.auraDataStore: DataStore<Preferences> by preferencesDataStore(name = "auraplay_prefs")
@@ -33,6 +35,13 @@ data class UserSettings(
     val smoothFadeEnabled: Boolean = true
 )
 
+data class LastPlaybackSnapshot(
+    val trackId: String,
+    val queueIds: List<String>,
+    val positionMs: Long,
+    val albumTitle: String?
+)
+
 class PreferencesRepository(context: Context) {
     private val dataStore = context.applicationContext.auraDataStore
 
@@ -47,6 +56,10 @@ class PreferencesRepository(context: Context) {
         val SHUFFLE_ENABLED = booleanPreferencesKey("shuffle_enabled")
         val SOUND_QUALITY_PROFILE = stringPreferencesKey("sound_quality_profile")
         val SMOOTH_FADE_ENABLED = booleanPreferencesKey("smooth_fade_enabled")
+        val LAST_PLAYED_TRACK_ID = stringPreferencesKey("last_played_track_id")
+        val LAST_PLAYED_QUEUE_IDS = stringPreferencesKey("last_played_queue_ids")
+        val LAST_PLAYED_POSITION_MS = longPreferencesKey("last_played_position_ms")
+        val LAST_PLAYED_ALBUM_TITLE = stringPreferencesKey("last_played_album_title")
     }
 
     val settingsFlow: Flow<UserSettings> = dataStore.data.map { prefs ->
@@ -107,5 +120,43 @@ class PreferencesRepository(context: Context) {
 
     suspend fun setSmoothFadeEnabled(enabled: Boolean) {
         dataStore.edit { it[Keys.SMOOTH_FADE_ENABLED] = enabled }
+    }
+
+    suspend fun saveLastPlayback(
+        trackId: String,
+        queueIds: List<String>,
+        positionMs: Long,
+        albumTitle: String?
+    ) {
+        val compactQueue = queueIds.distinct().take(40).joinToString(",")
+        dataStore.edit { prefs ->
+            prefs[Keys.LAST_PLAYED_TRACK_ID] = trackId
+            prefs[Keys.LAST_PLAYED_QUEUE_IDS] = compactQueue
+            prefs[Keys.LAST_PLAYED_POSITION_MS] = positionMs.coerceAtLeast(0L)
+            if (!albumTitle.isNullOrBlank()) {
+                prefs[Keys.LAST_PLAYED_ALBUM_TITLE] = albumTitle
+            } else {
+                prefs.remove(Keys.LAST_PLAYED_ALBUM_TITLE)
+            }
+        }
+    }
+
+    suspend fun getLastPlaybackSnapshot(): LastPlaybackSnapshot? {
+        val prefs = dataStore.data.first()
+        val trackId = prefs[Keys.LAST_PLAYED_TRACK_ID]?.trim().orEmpty()
+        if (trackId.isEmpty()) return null
+        val queueIds = prefs[Keys.LAST_PLAYED_QUEUE_IDS]
+            ?.split(",")
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            .orEmpty()
+        val positionMs = prefs[Keys.LAST_PLAYED_POSITION_MS] ?: 0L
+        val albumTitle = prefs[Keys.LAST_PLAYED_ALBUM_TITLE]
+        return LastPlaybackSnapshot(
+            trackId = trackId,
+            queueIds = queueIds,
+            positionMs = positionMs.coerceAtLeast(0L),
+            albumTitle = albumTitle
+        )
     }
 }

@@ -20,6 +20,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.example.data.local.TrackEntity
+import com.example.data.local.TrackSourceType
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,8 +40,21 @@ import java.io.File
 class AuraPlayerController(
     private val context: Context,
     private val onActualDurationResolved: (trackId: String, actualDurationMs: Long) -> Unit = { _, _ -> },
-    private val onTrackStarted: (TrackEntity) -> Unit = {}
+    private val onTrackStarted: (TrackEntity) -> Unit = {},
+    private val onPlaybackSnapshotChanged: (
+        track: TrackEntity,
+        queue: List<TrackEntity>,
+        positionMs: Long,
+        albumTitle: String?
+    ) -> Unit = { _, _, _, _ -> }
 ) {
+
+    private data class PendingRestore(
+        val tracks: List<TrackEntity>,
+        val startIndex: Int,
+        val positionMs: Long,
+        val albumTitle: String?
+    )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -49,6 +63,8 @@ class AuraPlayerController(
     private var trackMap: MutableMap<String, TrackEntity> = mutableMapOf()
     private var currentQueue: List<TrackEntity> = emptyList()
     private var activeAlbumTitle: String? = null
+    private var pendingRestore: PendingRestore? = null
+    private var lastSnapshotPersistMs: Long = 0L
     private var positionPollJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var volumeFadeJob: Job? = null
@@ -72,6 +88,7 @@ class AuraPlayerController(
                 codecRecoveryAttempts = 0
             }
             syncFromPlayer()
+            persistSnapshotIfReady(force = true)
             updatePollingState()
         }
 
@@ -101,6 +118,7 @@ class AuraPlayerController(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            syncFromPlayer()
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !autoNextEnabled) {
                 mediaController?.pause()
             } else {
@@ -111,7 +129,7 @@ class AuraPlayerController(
                     onTrackStarted(track)
                 }
             }
-            syncFromPlayer()
+            persistSnapshotIfReady(force = true)
         }
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
@@ -142,12 +160,24 @@ class AuraPlayerController(
 
         override fun onPlayerError(error: PlaybackException) {
             val c = mediaController
+            val isPlayAttemptActive = c?.playWhenReady == true || _playbackState.value.isPlayRequested
+            if (!isPlayAttemptActive) {
+                // Never surface errors or auto-play while paused/idle (e.g. restored session)
+                _playbackState.update {
+                    it.copy(
+                        isPlaying = false,
+                        isPlayRequested = false,
+                        isBuffering = false
+                    )
+                }
+                return
+            }
+
             // Recover seamlessly when Android MediaResourceManager reclaims MediaCodec ("Released by resource manager")
             if (isCodecResourceReclaimedError(error) && c != null && codecRecoveryAttempts < 2) {
                 codecRecoveryAttempts++
                 val resumeIndex = c.currentMediaItemIndex.coerceAtLeast(0)
                 val resumePos = c.currentPosition.coerceAtLeast(0L)
-                val shouldResumePlay = c.playWhenReady || _playbackState.value.isPlayRequested
                 codecRecoveryJob?.cancel()
                 codecRecoveryJob = scope.launch {
                     delay(280L)
@@ -160,9 +190,7 @@ class AuraPlayerController(
                             active.seekTo(resumePos)
                         }
                         active.prepare()
-                        if (shouldResumePlay) {
-                            fadeInAndPlay(active)
-                        }
+                        fadeInAndPlay(active)
                         syncFromPlayer()
                     }
                 }
@@ -232,6 +260,11 @@ class AuraPlayerController(
                     controller.addListener(playerListener)
                     applyAudioOffload(ecoBatteryMode)
                     dispatchSoundProfileToService(soundQualityProfile)
+                    if (controller.mediaItemCount == 0) {
+                        applyPendingRestoreIfIdle(controller)
+                    } else {
+                        pendingRestore = null
+                    }
                     syncFromPlayer()
                     updatePollingState()
                 }
@@ -242,7 +275,106 @@ class AuraPlayerController(
 
     fun setForegroundUiActive(active: Boolean) {
         isForegroundUiActive = active
+        if (!active) {
+            persistCurrentSnapshotNow()
+        }
         updatePollingState()
+    }
+
+    /**
+     * Restores the last active track & queue onto the Home screen Mini-Player after cold launch
+     * or OS removal from Recent Apps, without ever overwriting an already-running playback service.
+     */
+    fun restoreLastPlayedQueue(
+        tracks: List<TrackEntity>,
+        startIndex: Int,
+        positionMs: Long,
+        albumTitle: String?
+    ) {
+        val playableTracks = tracks.filter { hasValidLocalFile(it) || it.streamUrl.startsWith("https://") }
+        if (playableTracks.isEmpty()) return
+
+        val existingController = mediaController
+        if ((existingController != null && existingController.mediaItemCount > 0) ||
+            _playbackState.value.currentTrack != null
+        ) {
+            return
+        }
+
+        val safeIdx = startIndex.coerceIn(0, playableTracks.lastIndex)
+        val activeTrack = playableTracks[safeIdx]
+        val clampedPos = positionMs.coerceIn(0L, activeTrack.durationMs.coerceAtLeast(positionMs).coerceAtLeast(0L))
+
+        currentQueue = playableTracks
+        activeAlbumTitle = albumTitle ?: activeTrack.album.takeIf { it.isNotBlank() }
+        playableTracks.forEach { trackMap[it.id] = it }
+        pendingRestore = PendingRestore(
+            tracks = playableTracks,
+            startIndex = safeIdx,
+            positionMs = clampedPos,
+            albumTitle = activeAlbumTitle
+        )
+
+        _playbackState.update { current ->
+            current.copy(
+                currentTrack = activeTrack,
+                activeAlbumTitle = activeAlbumTitle ?: activeTrack.album,
+                queue = playableTracks,
+                currentIndex = safeIdx,
+                isPlaying = false,
+                isPlayRequested = false,
+                isBuffering = false,
+                positionMs = clampedPos,
+                durationMs = activeTrack.durationMs,
+                isOfflineSource = hasValidLocalFile(activeTrack)
+            )
+        }
+
+        if (existingController != null && existingController.mediaItemCount == 0) {
+            applyPendingRestoreIfIdle(existingController)
+        }
+    }
+
+    private fun applyPendingRestoreIfIdle(controller: MediaController) {
+        val pending = pendingRestore ?: return
+        if (controller.mediaItemCount > 0) {
+            pendingRestore = null
+            return
+        }
+        val mediaItems = pending.tracks.map { buildMediaItem(it) }
+        val safeIdx = pending.startIndex.coerceIn(0, mediaItems.lastIndex)
+        runCatching {
+            // Set timeline without calling prepare() while paused so no network/MediaCodec error fires on cold startup.
+            controller.setMediaItems(mediaItems, safeIdx, pending.positionMs.coerceAtLeast(0L))
+        }
+        pendingRestore = null
+    }
+
+    private fun ensureRestoredQueueLoaded(controller: MediaController) {
+        if (controller.mediaItemCount == 0 && currentQueue.isNotEmpty()) {
+            val idx = _playbackState.value.currentIndex.coerceIn(0, currentQueue.lastIndex)
+            val savedPos = _playbackState.value.positionMs.coerceAtLeast(0L)
+            runCatching {
+                controller.setMediaItems(currentQueue.map { buildMediaItem(it) }, idx, savedPos)
+            }
+            pendingRestore = null
+        }
+    }
+
+    fun persistCurrentSnapshotNow() {
+        persistSnapshotIfReady(force = true)
+    }
+
+    private fun persistSnapshotIfReady(force: Boolean) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastSnapshotPersistMs < 4_000L) return
+        val state = _playbackState.value
+        val track = state.currentTrack ?: return
+        val controllerPos = mediaController?.takeIf { it.mediaItemCount > 0 }?.currentPosition?.coerceAtLeast(0L)
+        val posMs = controllerPos ?: state.positionMs.coerceAtLeast(0L)
+        val queue = currentQueue.ifEmpty { listOf(track) }
+        lastSnapshotPersistMs = now
+        onPlaybackSnapshotChanged(track, queue, posMs, activeAlbumTitle ?: state.activeAlbumTitle)
     }
 
     fun applyEcoBatteryMode(enabled: Boolean) {
@@ -386,6 +518,7 @@ class AuraPlayerController(
             playableTracks.indexOfFirst { it.id == target.id }.takeIf { it >= 0 }
         } ?: 0
 
+        pendingRestore = null
         consecutiveErrorSkips = 0
         codecRecoveryAttempts = 0
         codecRecoveryJob?.cancel()
@@ -411,6 +544,7 @@ class AuraPlayerController(
                     ready.prepare()
                     fadeInAndPlay(ready)
                     syncFromPlayer()
+                    persistSnapshotIfReady(force = true)
                 }
             }
             return true
@@ -422,6 +556,7 @@ class AuraPlayerController(
         fadeInAndPlay(existingController)
         _playbackState.update { it.copy(errorMessage = null) }
         syncFromPlayer()
+        persistSnapshotIfReady(force = true)
         return true
     }
 
@@ -465,7 +600,44 @@ class AuraPlayerController(
     }
 
     fun togglePlayPause() {
-        val controller = mediaController ?: return
+        val controller = mediaController
+        if (controller == null) {
+            if (currentQueue.isNotEmpty()) {
+                connect()
+                scope.launch {
+                    repeat(20) {
+                        if (mediaController != null) return@repeat
+                        delay(100)
+                    }
+                    mediaController?.let { ready ->
+                        if (ready.mediaItemCount == 0 && currentQueue.isNotEmpty()) {
+                            val idx = _playbackState.value.currentIndex.coerceIn(0, currentQueue.lastIndex)
+                            val savedPos = _playbackState.value.positionMs.coerceAtLeast(0L)
+                            ready.setMediaItems(currentQueue.map { buildMediaItem(it) }, idx, savedPos)
+                            ready.prepare()
+                            pendingRestore = null
+                        }
+                        fadeInAndPlay(ready)
+                        syncFromPlayer()
+                        persistSnapshotIfReady(force = true)
+                    }
+                }
+            }
+            return
+        }
+
+        if (controller.mediaItemCount == 0 && currentQueue.isNotEmpty()) {
+            val idx = _playbackState.value.currentIndex.coerceIn(0, currentQueue.lastIndex)
+            val savedPos = _playbackState.value.positionMs.coerceAtLeast(0L)
+            controller.setMediaItems(currentQueue.map { buildMediaItem(it) }, idx, savedPos)
+            controller.prepare()
+            pendingRestore = null
+            fadeInAndPlay(controller)
+            syncFromPlayer()
+            persistSnapshotIfReady(force = true)
+            return
+        }
+
         val currentlyPlayingOrStarting =
             controller.isPlaying || (controller.playWhenReady && controller.playbackState == Player.STATE_BUFFERING)
         if (currentlyPlayingOrStarting) {
@@ -479,10 +651,12 @@ class AuraPlayerController(
             fadeInAndPlay(controller)
         }
         syncFromPlayer()
+        persistSnapshotIfReady(force = true)
     }
 
     fun skipToNext() {
         val controller = mediaController ?: return
+        ensureRestoredQueueLoaded(controller)
         consecutiveErrorSkips = 0
         if (controller.hasNextMediaItem()) {
             controller.seekToNextMediaItem()
@@ -492,10 +666,12 @@ class AuraPlayerController(
         controller.prepare()
         controller.play()
         syncFromPlayer()
+        persistSnapshotIfReady(force = true)
     }
 
     fun skipToPrevious() {
         val controller = mediaController ?: return
+        ensureRestoredQueueLoaded(controller)
         if (controller.currentPosition > 4_000L) {
             controller.seekTo(0L)
         } else if (controller.hasPreviousMediaItem()) {
@@ -503,22 +679,31 @@ class AuraPlayerController(
         } else {
             controller.seekTo(0L)
         }
+        controller.prepare()
         controller.play()
+        syncFromPlayer()
+        persistSnapshotIfReady(force = true)
     }
 
     fun seekToQueueIndex(index: Int) {
         val controller = mediaController ?: return
+        ensureRestoredQueueLoaded(controller)
         if (index in 0 until controller.mediaItemCount) {
             controller.seekTo(index, 0L)
+            controller.prepare()
             controller.play()
+            syncFromPlayer()
+            persistSnapshotIfReady(force = true)
         }
     }
 
     fun seekTo(positionMs: Long) {
         val controller = mediaController ?: return
+        ensureRestoredQueueLoaded(controller)
         val safePos = positionMs.coerceAtLeast(0L)
         controller.seekTo(safePos)
         _playbackState.update { it.copy(positionMs = safePos) }
+        persistSnapshotIfReady(force = true)
     }
 
     fun toggleShuffle(): Boolean {
@@ -659,11 +844,23 @@ class AuraPlayerController(
         } else {
             Uri.parse(track.streamUrl)
         }
+        val extras = Bundle().apply {
+            putString(EXTRA_STREAM_URL, track.streamUrl)
+            putString(EXTRA_ARTWORK_URL, track.artworkUrl)
+            putString(EXTRA_LOCAL_ARTWORK_KEY, track.localArtworkKey)
+            track.localFilePath?.let { putString(EXTRA_LOCAL_FILE_PATH, it) }
+            putString(EXTRA_GENRE, track.genre)
+            putLong(EXTRA_DURATION_MS, track.durationMs)
+            putString(EXTRA_SOURCE_TYPE, track.sourceType)
+            putBoolean(EXTRA_IS_FAVORITE, track.isFavorite)
+            activeAlbumTitle?.let { putString(EXTRA_QUEUE_ALBUM_TITLE, it) }
+        }
         val metadataBuilder = MediaMetadata.Builder()
             .setTitle(track.title)
             .setArtist(track.artist)
             .setAlbumTitle(track.album)
             .setGenre(track.genre)
+            .setExtras(extras)
         if (track.artworkUrl.startsWith("https://")) {
             metadataBuilder.setArtworkUri(Uri.parse(track.artworkUrl))
         }
@@ -674,6 +871,34 @@ class AuraPlayerController(
             .build()
     }
 
+    private fun reconstructTrackFromMediaItem(item: MediaItem): TrackEntity? {
+        val id = item.mediaId.takeIf { it.isNotBlank() } ?: return null
+        val meta = item.mediaMetadata
+        val extras = meta.extras
+        val localUri = item.localConfiguration?.uri?.toString().orEmpty()
+        val streamUrl = extras?.getString(EXTRA_STREAM_URL)?.takeIf { it.isNotBlank() }
+            ?: if (localUri.startsWith("https://")) localUri else ""
+        val localFilePath = extras?.getString(EXTRA_LOCAL_FILE_PATH)?.takeIf { it.isNotBlank() }
+            ?: if (localUri.startsWith("file://")) Uri.parse(localUri).path else null
+        val artworkUrl = extras?.getString(EXTRA_ARTWORK_URL)?.takeIf { it.isNotBlank() }
+            ?: meta.artworkUri?.toString().orEmpty()
+        val durationMs = extras?.getLong(EXTRA_DURATION_MS, 0L)?.takeIf { it > 0L } ?: 180_000L
+        return TrackEntity(
+            id = id,
+            title = meta.title?.toString()?.takeIf { it.isNotBlank() } ?: "AuraPlay Track",
+            artist = meta.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown Artist",
+            album = meta.albumTitle?.toString()?.takeIf { it.isNotBlank() } ?: "AuraPlay",
+            genre = extras?.getString(EXTRA_GENRE) ?: meta.genre?.toString().orEmpty(),
+            durationMs = durationMs,
+            streamUrl = streamUrl,
+            artworkUrl = artworkUrl,
+            localArtworkKey = extras?.getString(EXTRA_LOCAL_ARTWORK_KEY)?.takeIf { it.isNotBlank() } ?: "aurora",
+            localFilePath = localFilePath,
+            isFavorite = extras?.getBoolean(EXTRA_IS_FAVORITE, false) ?: false,
+            sourceType = extras?.getString(EXTRA_SOURCE_TYPE)?.takeIf { it.isNotBlank() } ?: TrackSourceType.CATALOG
+        )
+    }
+
     private fun hasValidLocalFile(track: TrackEntity): Boolean {
         val path = track.localFilePath ?: return false
         return File(path).let { it.exists() && it.length() > 0L }
@@ -681,6 +906,38 @@ class AuraPlayerController(
 
     private fun syncFromPlayer() {
         val controller = mediaController ?: return
+        val itemCount = controller.mediaItemCount
+
+        // If the OS removed the Activity from Recent Apps while AuraPlaybackService kept playing,
+        // rebuild trackMap and currentQueue directly from the live MediaController timeline.
+        if (itemCount > 0) {
+            val currentMediaId = controller.currentMediaItem?.mediaId
+            val needsRebuild = currentQueue.size != itemCount ||
+                (currentMediaId != null && trackMap[currentMediaId] == null)
+            if (needsRebuild) {
+                val rebuilt = mutableListOf<TrackEntity>()
+                for (i in 0 until itemCount) {
+                    val item = controller.getMediaItemAt(i)
+                    val existing = trackMap[item.mediaId]
+                    val resolved = existing ?: reconstructTrackFromMediaItem(item)
+                    if (resolved != null) {
+                        trackMap[resolved.id] = resolved
+                        rebuilt.add(resolved)
+                    }
+                }
+                if (rebuilt.isNotEmpty()) {
+                    currentQueue = rebuilt
+                }
+                if (activeAlbumTitle == null) {
+                    activeAlbumTitle = controller.currentMediaItem?.mediaMetadata?.extras
+                        ?.getString(EXTRA_QUEUE_ALBUM_TITLE)
+                }
+            }
+        } else if (pendingRestore != null) {
+            // Keep restored track visible on Home screen until MediaController accepts items
+            return
+        }
+
         val mediaId = controller.currentMediaItem?.mediaId
         val activeTrack = mediaId?.let { trackMap[it] } ?: currentQueue.getOrNull(controller.currentMediaItemIndex)
         val rawPlayerDuration = controller.duration
@@ -696,8 +953,17 @@ class AuraPlayerController(
 
         val resolvedTrack = activeTrack?.let { trackMap[it.id] ?: it }
         val isOffline = resolvedTrack?.let { hasValidLocalFile(it) } ?: false
+        val controllerPos = controller.currentPosition.coerceAtLeast(0L)
+        val isIdleRestored = controller.playbackState == Player.STATE_IDLE && !controller.playWhenReady
 
         _playbackState.update { current ->
+            val resolvedPos = if (isIdleRestored && controllerPos == 0L &&
+                current.currentTrack?.id == resolvedTrack?.id && current.positionMs > 0L
+            ) {
+                current.positionMs
+            } else {
+                controllerPos
+            }
             current.copy(
                 currentTrack = resolvedTrack,
                 activeAlbumTitle = activeAlbumTitle ?: resolvedTrack?.album,
@@ -706,7 +972,7 @@ class AuraPlayerController(
                 isPlaying = controller.isPlaying,
                 isPlayRequested = controller.playWhenReady,
                 isBuffering = controller.playbackState == Player.STATE_BUFFERING,
-                positionMs = controller.currentPosition.coerceAtLeast(0L),
+                positionMs = resolvedPos,
                 durationMs = playerDuration,
                 shuffleEnabled = controller.shuffleModeEnabled,
                 autoNextEnabled = autoNextEnabled,
@@ -742,6 +1008,7 @@ class AuraPlayerController(
                             durationMs = dur
                         )
                     }
+                    persistSnapshotIfReady(force = false)
                     // Smooth 450ms cadence so every single song's elapsed time ticks cleanly without skipping seconds
                     delay(if (ecoBatteryMode) 500L else 350L)
                 }
@@ -756,5 +1023,17 @@ class AuraPlayerController(
         Player.REPEAT_MODE_ALL -> RepeatModeState.ALL
         Player.REPEAT_MODE_ONE -> RepeatModeState.ONE
         else -> RepeatModeState.OFF
+    }
+
+    companion object {
+        private const val EXTRA_STREAM_URL = "aura_extra_stream_url"
+        private const val EXTRA_ARTWORK_URL = "aura_extra_artwork_url"
+        private const val EXTRA_LOCAL_ARTWORK_KEY = "aura_extra_local_artwork_key"
+        private const val EXTRA_LOCAL_FILE_PATH = "aura_extra_local_file_path"
+        private const val EXTRA_GENRE = "aura_extra_genre"
+        private const val EXTRA_DURATION_MS = "aura_extra_duration_ms"
+        private const val EXTRA_SOURCE_TYPE = "aura_extra_source_type"
+        private const val EXTRA_IS_FAVORITE = "aura_extra_is_favorite"
+        private const val EXTRA_QUEUE_ALBUM_TITLE = "aura_extra_queue_album_title"
     }
 }
