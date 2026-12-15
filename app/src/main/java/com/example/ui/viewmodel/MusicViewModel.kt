@@ -762,7 +762,24 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                             excludeTitleKeys = TrackDeduplicator.titleKeysOf(active.tracks)
                         )
                         if (brandNew.isNotEmpty()) {
-                            _selectedArtist.value = active.copy(tracks = active.tracks + brandNew)
+                            val existingLofiIds = active.lofiTracks.map { it.id }.toSet()
+                            val existingLofiBaseKeys = active.lofiTracks
+                                .map { com.example.data.remote.LatestMusicApi.lofiBaseTitleKey(it.title) }
+                                .filter { it.isNotEmpty() }
+                                .toSet()
+                            val lofiVersions = brandNew
+                                .filter {
+                                    com.example.data.remote.LatestMusicApi.lofiBaseTitleKey(it.title) !in existingLofiBaseKeys
+                                }
+                                .map { com.example.data.remote.LatestMusicApi.toLofiVersionTrack(it) }
+                                .filter { it.id !in existingLofiIds }
+                            if (lofiVersions.isNotEmpty()) {
+                                repository.cacheTracks(lofiVersions)
+                            }
+                            _selectedArtist.value = active.copy(
+                                tracks = active.tracks + brandNew,
+                                lofiTracks = active.lofiTracks + lofiVersions
+                            )
                         } else {
                             _hasMoreArtistAllSongs.value = false
                         }

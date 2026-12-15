@@ -73,6 +73,7 @@ class AuraPlayerController(
     private var ecoBatteryMode: Boolean = true
     private var autoNextEnabled: Boolean = true
     private var soundQualityProfile: SoundQualityProfile = SoundQualityProfile.ULTRA_SMOOTH
+    private var userSelectedSpeed: Float = 1.0f
     private var smoothFadeEnabled: Boolean = true
     private var consecutiveErrorSkips: Int = 0
     private var codecRecoveryAttempts: Int = 0
@@ -118,12 +119,13 @@ class AuraPlayerController(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            val id = mediaItem?.mediaId
+            val track = id?.let { trackMap[it] } ?: currentQueue.getOrNull(mediaController?.currentMediaItemIndex ?: -1)
+            mediaController?.let { applyTrackAudioProfile(it, track) }
             syncFromPlayer()
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !autoNextEnabled) {
                 mediaController?.pause()
             } else {
-                val id = mediaItem?.mediaId
-                val track = id?.let { trackMap[it] } ?: currentQueue.getOrNull(mediaController?.currentMediaItemIndex ?: -1)
                 if (track != null && track.id != lastRecordedPlayedId) {
                     lastRecordedPlayedId = track.id
                     onTrackStarted(track)
@@ -391,9 +393,38 @@ class AuraPlayerController(
 
     fun applySoundQualityProfile(profile: SoundQualityProfile) {
         soundQualityProfile = profile
-        applyAudioOffload(ecoBatteryMode)
-        dispatchSoundProfileToService(profile)
-        _playbackState.update { it.copy(soundQualityProfile = profile) }
+        val activeTrack = _playbackState.value.currentTrack
+        val effectiveProfile = if (isLofiVersionTrack(activeTrack)) SoundQualityProfile.LOFI_WARM else profile
+        applyAudioOffload(ecoBatteryMode && !isLofiVersionTrack(activeTrack))
+        dispatchSoundProfileToService(effectiveProfile)
+        _playbackState.update { it.copy(soundQualityProfile = effectiveProfile) }
+    }
+
+    private fun isLofiVersionTrack(track: TrackEntity?): Boolean {
+        return track?.id?.startsWith("lofi_ver_") == true
+    }
+
+    private fun currentTrackForController(controller: MediaController): TrackEntity? {
+        val id = controller.currentMediaItem?.mediaId
+        return id?.let { trackMap[it] }
+            ?: currentQueue.getOrNull(controller.currentMediaItemIndex)
+            ?: _playbackState.value.currentTrack
+    }
+
+    private fun applyTrackAudioProfile(controller: MediaController, track: TrackEntity?) {
+        val lofiVersion = isLofiVersionTrack(track)
+        val targetParams = if (lofiVersion) {
+            // Smooth 0.88x analog tape slowed+pitched varispeed (ratio == 1.0f avoids Media3 Sonic crash)
+            PlaybackParameters(0.88f, 0.88f)
+        } else {
+            buildSafePlaybackParameters(userSelectedSpeed, 1.0f)
+        }
+        if (controller.playbackParameters != targetParams) {
+            controller.playbackParameters = targetParams
+        }
+        val targetProfile = if (lofiVersion) SoundQualityProfile.LOFI_WARM else soundQualityProfile
+        dispatchSoundProfileToService(targetProfile)
+        applyAudioOffload(ecoBatteryMode && !lofiVersion)
     }
 
     fun applySmoothFadeEnabled(enabled: Boolean) {
@@ -541,6 +572,7 @@ class AuraPlayerController(
                 mediaController?.let { ready ->
                     ready.setMediaItems(mediaItems, resolvedIndex, 0L)
                     shuffle?.let { ready.shuffleModeEnabled = it }
+                    applyTrackAudioProfile(ready, playableTracks.getOrNull(resolvedIndex))
                     ready.prepare()
                     fadeInAndPlay(ready)
                     syncFromPlayer()
@@ -552,6 +584,7 @@ class AuraPlayerController(
 
         existingController.setMediaItems(mediaItems, resolvedIndex, 0L)
         shuffle?.let { existingController.shuffleModeEnabled = it }
+        applyTrackAudioProfile(existingController, playableTracks.getOrNull(resolvedIndex))
         existingController.prepare()
         fadeInAndPlay(existingController)
         _playbackState.update { it.copy(errorMessage = null) }
@@ -630,6 +663,7 @@ class AuraPlayerController(
             val idx = _playbackState.value.currentIndex.coerceIn(0, currentQueue.lastIndex)
             val savedPos = _playbackState.value.positionMs.coerceAtLeast(0L)
             controller.setMediaItems(currentQueue.map { buildMediaItem(it) }, idx, savedPos)
+            applyTrackAudioProfile(controller, currentQueue.getOrNull(idx))
             controller.prepare()
             pendingRestore = null
             fadeInAndPlay(controller)
@@ -643,6 +677,7 @@ class AuraPlayerController(
         if (currentlyPlayingOrStarting) {
             fadeOutAndPause(controller)
         } else {
+            applyTrackAudioProfile(controller, currentTrackForController(controller))
             if (controller.playbackState == Player.STATE_ENDED) {
                 controller.seekTo(0L)
             } else if (controller.playbackState == Player.STATE_IDLE && currentQueue.isNotEmpty()) {
@@ -746,8 +781,9 @@ class AuraPlayerController(
     }
 
     fun setPlaybackSpeed(speed: Float) {
-        val controller = mediaController ?: return
         val clamped = speed.coerceIn(0.5f, 2.0f)
+        userSelectedSpeed = clamped
+        val controller = mediaController ?: return
         controller.playbackParameters = buildSafePlaybackParameters(clamped, 1.0f)
         applyAudioOffload(ecoBatteryMode)
         syncFromPlayer()
@@ -982,7 +1018,11 @@ class AuraPlayerController(
                 ecoAudioOffloadActive = ecoBatteryMode &&
                     controller.playbackParameters.speed == 1.0f &&
                     soundQualityProfile == SoundQualityProfile.FLAT,
-                soundQualityProfile = soundQualityProfile,
+                soundQualityProfile = if (isLofiVersionTrack(resolvedTrack)) {
+                    SoundQualityProfile.LOFI_WARM
+                } else {
+                    soundQualityProfile
+                },
                 smoothFadeEnabled = smoothFadeEnabled
             )
         }

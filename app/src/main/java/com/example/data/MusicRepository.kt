@@ -215,6 +215,12 @@ class MusicRepository(private val context: Context) {
         return result
     }
 
+    suspend fun cacheTracks(tracks: List<TrackEntity>) {
+        if (tracks.isNotEmpty()) {
+            dao.insertTracksIgnore(tracks)
+        }
+    }
+
     suspend fun resolvePlayableTrack(track: TrackEntity): TrackEntity {
         val resolved = api.resolvePlayableStreamForTrack(track)
         if (resolved.streamUrl.startsWith("https://") && resolved.streamUrl != track.streamUrl) {

@@ -429,7 +429,7 @@ private fun AuraPlayRootApp(
                         }
                     }
 
-                    // Singer / Artist Profile Overlay (New & Trending All Songs + Lo-Fi Songs + Albums)
+                    // Singer / Artist Profile Overlay (New & Trending All Songs + Lo-Fi Versions)
                     val activeArtist = uiState.displayedSelectedArtist
                     androidx.compose.animation.AnimatedVisibility(
                         visible = activeArtist != null && uiState.displayedSelectedAlbum == null,
@@ -448,11 +448,6 @@ private fun AuraPlayRootApp(
                                 onRefreshArtist = viewModel::refreshSelectedArtist,
                                 onLoadMoreArtistSongs = viewModel::loadMoreArtistTracks,
                                 onToggleLofiFilter = viewModel::setArtistLofiFilter,
-                                onOpenAlbum = viewModel::openAlbum,
-                                onPlayAlbum = { album ->
-                                    ensureNotificationPermissionForPlayback()
-                                    viewModel.playAlbum(album)
-                                },
                                 onPlayTracks = { list, index, shuffle, albumTitle ->
                                     ensureNotificationPermissionForPlayback()
                                     viewModel.playTracks(list, index, shuffle, albumTitle, matchTrackCategory = false)
