@@ -20,6 +20,7 @@ import android.content.Intent
 import com.example.data.remote.MusicAlbum
 import com.example.data.remote.MusicArtist
 import com.example.data.remote.MusicCategory
+import com.example.data.remote.SearchQueryCorrector
 import com.example.data.remote.SingerGroup
 import com.example.data.remote.SingersCatalog
 import com.example.data.remote.SongEra
@@ -281,6 +282,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var artistJob: Job? = null
     private var artistLoadMoreJob: Job? = null
     private var catalogLoadJob: Job? = null
+    private var categoryRecommendationJob: Job? = null
     private var sameCategoryQueueJob: Job? = null
     private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -737,6 +739,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                             excludeTitleKeys = TrackDeduplicator.titleKeysOf(active.lofiTracks)
                         )
                         if (brandNew.isNotEmpty()) {
+                            repository.cacheTracks(brandNew)
                             _selectedArtist.value = active.copy(lofiTracks = active.lofiTracks + brandNew)
                         } else {
                             _hasMoreArtistLofiSongs.value = false
@@ -1013,6 +1016,38 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         refreshCategorySection(_selectedCategory.value)
     }
 
+    fun refreshCategoryRecommendations() {
+        val activeCategory = _selectedCategory.value
+        if (uiState.value.settings.offlineOnlyMode || !_isOnline.value) {
+            _suggestedTracks.value = uiState.value.offlineTracks.shuffled().take(12)
+            _snackbarMessages.tryEmit("Shuffled offline recommendations")
+            return
+        }
+        val nextSeed = (categoryRefreshSeeds[activeCategory] ?: 0) + 1
+        categoryRefreshSeeds[activeCategory] = nextSeed
+        categoryRecommendationJob?.cancel()
+        categoryRecommendationJob = viewModelScope.launch {
+            _isLoadingSuggestions.value = true
+            val excludeIds = _catalogTracks.value.map { it.id }.toSet() + _suggestedTracks.value.map { it.id }.toSet()
+            val excludeTitles = TrackDeduplicator.titleKeysOf(_catalogTracks.value + _suggestedTracks.value)
+            repository.fetchCategoryTrendingRecommended(
+                category = activeCategory,
+                refreshSeed = nextSeed,
+                excludeIds = excludeIds,
+                excludeTitleKeys = excludeTitles
+            ).onSuccess { recs ->
+                if (_selectedCategory.value == activeCategory && recs.isNotEmpty()) {
+                    _suggestedTracks.value = recs
+                    val label = if (activeCategory == MusicCategory.ALL_SONGS) "Trending" else "${activeCategory.label} Trending"
+                    _snackbarMessages.tryEmit("Updated $label recommendations (${recs.size} songs)")
+                }
+            }.onFailure {
+                _snackbarMessages.tryEmit("Could not refresh recommendations right now")
+            }
+            _isLoadingSuggestions.value = false
+        }
+    }
+
     /**
      * Automatically fetches the next page & query batch when scrolling up toward the end
      * of the Home song list and appends ONLY brand-new, non-repeating songs.
@@ -1121,6 +1156,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     strictExclude = false
                 )
             }
+            val trendingRecsDeferred = async {
+                _isLoadingSuggestions.value = true
+                repository.fetchCategoryTrendingRecommended(
+                    category = category,
+                    refreshSeed = refreshSeed
+                )
+            }
             val earlyAlbumsDeferred = async {
                 repository.fetchLatestAlbums(category, emptyList(), refreshSeed = refreshSeed, era = effectiveEra)
             }
@@ -1144,6 +1186,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (isManualRefresh) {
                 _isRefreshingHome.value = false
             }
+
+            trendingRecsDeferred.await().onSuccess { recs ->
+                val loadedIds = loadedTracks.map { it.id }.toSet()
+                val loadedTitles = TrackDeduplicator.titleKeysOf(loadedTracks)
+                val distinctRecs = TrackDeduplicator.deduplicate(
+                    tracks = recs,
+                    excludeIds = loadedIds,
+                    excludeTitleKeys = loadedTitles
+                )
+                _suggestedTracks.value = if (distinctRecs.size >= 5) distinctRecs else recs
+            }
+            _isLoadingSuggestions.value = false
 
             val earlyAlbums = earlyAlbumsDeferred.await().getOrDefault(emptyList())
             if (earlyAlbums.isNotEmpty()) {
@@ -1174,19 +1228,35 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         searchJob = viewModelScope.launch {
             delay(340L)
             val trimmed = query.trim()
+            val correction = SearchQueryCorrector.analyze(trimmed)
             _isSearchingOnline.value = true
             val tracksDeferred = async { repository.searchLiveMusic(trimmed) }
             val albumsDeferred = async { repository.searchLiveAlbums(trimmed) }
             val artistsDeferred = async { repository.searchLiveArtists(trimmed) }
-            tracksDeferred.await().onSuccess { tracks ->
-                _searchResults.value = tracks
+            var foundTracks = tracksDeferred.await().getOrNull().orEmpty()
+            var foundAlbums = albumsDeferred.await().getOrNull().orEmpty()
+            var foundArtists = artistsDeferred.await().getOrNull().orEmpty()
+
+            // If user typed a typo/grammar variant and raw results are sparse, enrich with corrected query
+            if (correction.hasCorrection && foundTracks.size < 4) {
+                val fixed = correction.corrected
+                val fixedTracksDef = async { repository.searchLiveMusic(fixed) }
+                val fixedArtistsDef = async {
+                    if (foundArtists.isEmpty()) repository.searchLiveArtists(fixed) else Result.success(emptyList())
+                }
+                val fixedTracks = fixedTracksDef.await().getOrNull().orEmpty()
+                val fixedArtists = fixedArtistsDef.await().getOrNull().orEmpty()
+                if (fixedTracks.isNotEmpty()) {
+                    foundTracks = TrackDeduplicator.deduplicate(foundTracks + fixedTracks)
+                }
+                if (foundArtists.isEmpty() && fixedArtists.isNotEmpty()) {
+                    foundArtists = fixedArtists
+                }
             }
-            albumsDeferred.await().onSuccess { albums ->
-                _searchAlbums.value = albums
-            }
-            artistsDeferred.await().onSuccess { artists ->
-                _searchArtists.value = artists
-            }
+
+            _searchResults.value = foundTracks
+            _searchAlbums.value = foundAlbums
+            _searchArtists.value = foundArtists
             repository.recordSearchQuery(trimmed)
             _isSearchingOnline.value = false
         }

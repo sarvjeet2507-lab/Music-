@@ -1,5 +1,6 @@
 package com.example.data.remote
 
+import android.annotation.SuppressLint
 import android.util.Base64
 import com.example.data.local.TrackEntity
 import com.example.data.local.TrackSourceType
@@ -290,6 +291,7 @@ object SaavnCatalogApi {
     /**
      * Decodes JioSaavn's standard DES-ECB media URL into a direct HTTPS full-length AAC stream.
      */
+    @SuppressLint("GetInstance")
     private fun decryptMediaUrl(encrypted: String, prefer320: Boolean): String? {
         if (encrypted.isBlank()) return null
         if (encrypted.startsWith("https://")) return encrypted

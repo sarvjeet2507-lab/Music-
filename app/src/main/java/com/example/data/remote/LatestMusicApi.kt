@@ -1615,6 +1615,205 @@ class LatestMusicApi(
         Result.success(unique.take(24))
     }
 
+    /**
+     * Fetches curated trending recommended songs tailored specifically to the active Home section
+     * (Hindi, Bhojpuri, Punjabi, Haryanvi, Bollywood, South, All Songs, etc.) so every section on
+     * Home showcases a live Trending Recommended shelf.
+     */
+    suspend fun fetchCategoryTrendingRecommended(
+        category: MusicCategory,
+        refreshSeed: Int = 0,
+        excludeIds: Set<String> = emptySet(),
+        excludeTitleKeys: Set<String> = emptySet()
+    ): Result<List<TrackEntity>> = withContext(Dispatchers.IO) {
+        val pools: List<List<Triple<String, String, String>>> = when (category) {
+            MusicCategory.HINDI -> listOf(
+                listOf(
+                    Triple("trending hindi song 2026", "Hindi Trending", "solstice"),
+                    Triple("arijit singh vishal mishra hindi 2026", "Hindi Trending", "solstice"),
+                    Triple("viral bollywood reels hit 2025 2026", "Hindi Trending", "aurora")
+                ),
+                listOf(
+                    Triple("shreya ghoshal jubin nautiyal 2026", "Hindi Trending", "solstice"),
+                    Triple("sachin jigar tanishk hindi hit 2026", "Hindi Trending", "aurora"),
+                    Triple("hindi romantic trending 2026", "Hindi Trending", "horizon")
+                )
+            )
+            MusicCategory.BHOJPURI -> listOf(
+                listOf(
+                    Triple("bhojpuri trending song 2026", "Bhojpuri", "aurora"),
+                    Triple("pawan singh khesari lal bhojpuri 2026", "Bhojpuri", "aurora"),
+                    Triple("neelkamal singh shilpi raj bhojpuri 2026", "Bhojpuri", "solstice")
+                ),
+                listOf(
+                    Triple("arvind akela kallu bhojpuri hit 2026", "Bhojpuri", "aurora"),
+                    Triple("ritesh pandey samar singh bhojpuri 2026", "Bhojpuri", "velvet"),
+                    Triple("bhojpuri dj viral song 2026", "Bhojpuri", "aurora")
+                )
+            )
+            MusicCategory.PUNJABI -> listOf(
+                listOf(
+                    Triple("punjabi trending song 2026", "Punjabi", "solstice"),
+                    Triple("diljit dosanjh karan aujla punjabi 2026", "Punjabi", "solstice"),
+                    Triple("shubh ap dhillon cheema y punjabi", "Punjabi", "velvet")
+                ),
+                listOf(
+                    Triple("sidhu moose wala arjan dhillon punjabi", "Punjabi", "solstice"),
+                    Triple("guru randhawa harnoor punjabi 2026", "Punjabi", "aurora"),
+                    Triple("navaan sandhu talwiinder punjabi 2026", "Punjabi", "velvet")
+                )
+            )
+            MusicCategory.HARYANVI -> listOf(
+                listOf(
+                    Triple("haryanvi trending song 2026", "Haryanvi", "velvet"),
+                    Triple("masoom sharma dhanda nyoliwala 2026", "Haryanvi", "velvet"),
+                    Triple("khasa aala chahar renuka panwar haryanvi", "Haryanvi", "aurora")
+                ),
+                listOf(
+                    Triple("sapna choudhary pranjal dahiya haryanvi 2026", "Haryanvi", "velvet"),
+                    Triple("gulzaar chhaniwala sumit goswami haryanvi", "Haryanvi", "velvet"),
+                    Triple("ajay hooda raju punjabi hit", "Haryanvi", "solstice")
+                )
+            )
+            MusicCategory.BOLLYWOOD -> listOf(
+                listOf(
+                    Triple("bollywood trending hits 2026", "Bollywood", "solstice"),
+                    Triple("new bollywood movie songs 2026", "Bollywood", "aurora"),
+                    Triple("pritam arijit bollywood superhit", "Bollywood", "solstice")
+                )
+            )
+            MusicCategory.SOUTH_SONGS -> listOf(
+                listOf(
+                    Triple("tamil telugu trending hits 2026", "South", "aurora"),
+                    Triple("anirudh ravichander trending 2026", "South", "velvet"),
+                    Triple("devi sri prasad sid sriram south hit", "South", "aurora")
+                )
+            )
+            MusicCategory.OLD_HINDI -> listOf(
+                listOf(
+                    Triple("evergreen 90s hindi superhit", "Old Hindi", "horizon"),
+                    Triple("kishore kumar mohammed rafi top hits", "Old Hindi", "horizon"),
+                    Triple("kumar sanu alka yagnik udit narayan", "Old Hindi", "solstice")
+                )
+            )
+            MusicCategory.ROMANTIC -> listOf(
+                listOf(
+                    Triple("trending hindi romantic song 2026", "Romantic", "solstice"),
+                    Triple("arijit shreya romantic 2026", "Romantic", "solstice"),
+                    Triple("atif aslam mohit chauhan love hits", "Romantic", "horizon")
+                )
+            )
+            MusicCategory.SAD_HEARTBREAK -> listOf(
+                listOf(
+                    Triple("trending hindi sad song 2026", "Sad & Soul", "horizon"),
+                    Triple("b praak arijit emotional 2026", "Sad & Soul", "horizon"),
+                    Triple("best heartbreak songs bollywood", "Sad & Soul", "velvet")
+                )
+            )
+            MusicCategory.PARTY_DJ -> listOf(
+                listOf(
+                    Triple("trending party dj remix 2026", "Party DJ", "velvet"),
+                    Triple("bollywood punjabi club dance 2026", "Party DJ", "velvet"),
+                    Triple("wedding dj superhits india 2026", "Party DJ", "aurora")
+                )
+            )
+            MusicCategory.GHAZAL_RETRO -> listOf(
+                listOf(
+                    Triple("jagjit singh best ghazal", "Ghazal", "horizon"),
+                    Triple("pankaj udhas mehdi hassan ghazal", "Ghazal", "horizon"),
+                    Triple("ghulam ali classic ghazal", "Ghazal", "aurora")
+                )
+            )
+            MusicCategory.SUPERHIT_BGM -> listOf(
+                listOf(
+                    Triple("pushpa 2 salaar animal bgm", "Superhit BGM", "velvet"),
+                    Triple("kgf vikram leo mass bgm", "Superhit BGM", "velvet"),
+                    Triple("jailer baahubali rrr bgm", "Superhit BGM", "aurora")
+                )
+            )
+            MusicCategory.LOFI_ALL, MusicCategory.CHILL -> listOf(
+                listOf(
+                    Triple("trending hindi lofi slowed reverb 2026", "Lo-Fi", "horizon"),
+                    Triple("arijit singh lofi chill", "Lo-Fi", "horizon"),
+                    Triple("punjabi chill lofi slowed", "Lo-Fi", "aurora")
+                )
+            )
+            MusicCategory.ENGLISH_GLOBAL -> listOf(
+                listOf(
+                    Triple("english trending pop 2026", "Global", "aurora"),
+                    Triple("the weeknd sabrina carpenter ed sheeran 2026", "Global", "solstice"),
+                    Triple("billboard global top hits 2026", "Global", "velvet")
+                )
+            )
+            MusicCategory.REGIONAL_MIX -> listOf(
+                listOf(
+                    Triple("marathi gujarati trending 2026", "Regional", "solstice"),
+                    Triple("rajasthani bengali trending 2026", "Regional", "aurora"),
+                    Triple("pahadi odia assamese folk hits", "Regional", "horizon")
+                )
+            )
+            MusicCategory.WORKOUT_GYM -> listOf(
+                listOf(
+                    Triple("gym workout motivation 2026", "Gym Boost", "velvet"),
+                    Triple("punjabi haryanvi gym workout", "Gym Boost", "velvet"),
+                    Triple("phonk bass workout pump", "Gym Boost", "velvet")
+                )
+            )
+            MusicCategory.PHONK -> listOf(
+                listOf(
+                    Triple("phonk trending 2026", "Phonk", "velvet"),
+                    Triple("brazilian phonk bass", "Phonk", "velvet"),
+                    Triple("drift phonk kordhell", "Phonk", "velvet")
+                )
+            )
+            MusicCategory.HIP_HOP -> listOf(
+                listOf(
+                    Triple("desi hip hop trending 2026", "Hip-Hop", "velvet"),
+                    Triple("divine krsna seedhe maut 2026", "Hip-Hop", "velvet"),
+                    Triple("badshah raftaar rap hits", "Hip-Hop", "aurora")
+                )
+            )
+            MusicCategory.ALL_SONGS, MusicCategory.LATEST_HITS, MusicCategory.FULL_MIXES -> listOf(
+                listOf(
+                    Triple("trending hindi bollywood song 2026", "Hindi Trending", "solstice"),
+                    Triple("punjabi trending diljit karan 2026", "Punjabi Trending", "solstice"),
+                    Triple("bhojpuri trending pawan khesari 2026", "Bhojpuri Trending", "aurora"),
+                    Triple("haryanvi trending masoom dhanda 2026", "Haryanvi Trending", "velvet")
+                ),
+                listOf(
+                    Triple("viral reels songs india 2026", "Viral Trending", "aurora"),
+                    Triple("shubh ap dhillon punjabi 2026", "Punjabi Trending", "velvet"),
+                    Triple("neelkamal shilpi raj bhojpuri 2026", "Bhojpuri Trending", "aurora"),
+                    Triple("arijit shreya hindi superhit 2026", "Hindi Trending", "solstice")
+                )
+            )
+        }
+
+        val activePool = pools[Math.abs(refreshSeed) % pools.size]
+        val saavnPage = (Math.abs(refreshSeed) / pools.size) + 1
+
+        val buckets = coroutineScope {
+            activePool.map { (q, genre, art) ->
+                async {
+                    val saavn = SaavnCatalogApi.searchSongs(q, genre, art, limit = 12, page = saavnPage)
+                    val audius = if (saavn.size < 6) fetchAudiusSearch(q, genre, art, limit = 6) else emptyList()
+                    TrackCategoryMatcher.filterNonBhakti(saavn + audius)
+                }
+            }.awaitAll()
+        }
+
+        val interleaved = interleaveLists(buckets)
+        var unique = TrackDeduplicator.deduplicate(
+            tracks = interleaved,
+            excludeIds = excludeIds,
+            excludeTitleKeys = excludeTitleKeys
+        )
+        if (unique.size < 6 && (excludeIds.isNotEmpty() || excludeTitleKeys.isNotEmpty())) {
+            unique = TrackDeduplicator.deduplicate(tracks = interleaved)
+        }
+        Result.success(unique.take(20))
+    }
+
     private fun fetchAudiusTrendingAlbums(
         genreLabel: String,
         fallbackArtKey: String,

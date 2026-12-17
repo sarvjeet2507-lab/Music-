@@ -341,6 +341,7 @@ private fun AuraPlayRootApp(
                                 onAddToPlaylistClick = { trackPendingPlaylist = it },
                                 onClearPlayHistory = viewModel::clearPlayHistory,
                                 onRefreshHome = viewModel::refreshCurrentCategory,
+                                onRefreshRecommendations = viewModel::refreshCategoryRecommendations,
                                 onLoadMoreSongs = { viewModel.loadMoreCategoryTracks(silent = true) }
                             )
 

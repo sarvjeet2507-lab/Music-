@@ -1,12 +1,20 @@
 package com.example.player
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.Bundle
 import androidx.annotation.OptIn
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
@@ -23,8 +31,18 @@ import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.example.MainActivity
+import com.example.R
+import com.example.data.MusicRepository
+import com.example.data.local.StarterCatalog
+import com.example.widget.AuraMusicWidgetProvider
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(UnstableApi::class)
 class AuraPlaybackService : MediaSessionService() {
@@ -32,8 +50,16 @@ class AuraPlaybackService : MediaSessionService() {
     companion object {
         const val COMMAND_SET_SOUND_PROFILE = "com.example.auraplay.SET_SOUND_PROFILE"
         const val ARG_PROFILE_NAME = "profile_name"
+
+        const val ACTION_WIDGET_TOGGLE_PLAY = "com.example.auraplay.WIDGET_TOGGLE_PLAY"
+        const val ACTION_WIDGET_NEXT = "com.example.auraplay.WIDGET_NEXT"
+        const val ACTION_WIDGET_PREV = "com.example.auraplay.WIDGET_PREV"
+
+        private const val WIDGET_CHANNEL_ID = "auraplay_playback_channel"
+        private const val WIDGET_BOOTSTRAP_NOTIF_ID = 1001
     }
 
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var mediaSession: MediaSession? = null
     private val ultraSmoothEngine = UltraSmoothAudioEngine()
     private var activeSoundProfile: SoundQualityProfile = SoundQualityProfile.ULTRA_SMOOTH
@@ -109,7 +135,7 @@ class AuraPlaybackService : MediaSessionService() {
 
         player.skipSilenceEnabled = false
 
-        // Attach UltraSmoothAudioEngine automatically whenever the audio session initializes or changes
+        // Attach UltraSmoothAudioEngine & Widget sync automatically on playback events
         player.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 ultraSmoothEngine.attachToSession(audioSessionId, activeSoundProfile)
@@ -119,11 +145,28 @@ class AuraPlaybackService : MediaSessionService() {
                 if (isPlaying && player.audioSessionId > 0) {
                     ultraSmoothEngine.attachToSession(player.audioSessionId, activeSoundProfile)
                 }
+                syncWidgetFromPlayer(player, force = true)
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                syncWidgetFromPlayer(player, force = true)
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                val track = mediaItem?.let { AuraPlayerController.reconstructTrackFromMediaItem(it) }
+                val isLofiVersion = track?.id?.startsWith("lofi_ver_") == true
+                if (isLofiVersion) {
+                    player.playbackParameters = PlaybackParameters(0.88f, 0.88f)
+                } else if (player.playbackParameters.speed == 0.88f && player.playbackParameters.pitch == 0.88f) {
+                    player.playbackParameters = PlaybackParameters.DEFAULT
+                }
+                syncWidgetFromPlayer(player, force = true)
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 // Release DSP effect handles cleanly if the underlying MediaCodec was reclaimed
                 ultraSmoothEngine.release()
+                syncWidgetFromPlayer(player, force = true)
             }
         })
 
@@ -203,6 +246,163 @@ class AuraPlaybackService : MediaSessionService() {
             .build()
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action
+        val isWidgetAction = action == ACTION_WIDGET_TOGGLE_PLAY ||
+            action == ACTION_WIDGET_NEXT ||
+            action == ACTION_WIDGET_PREV
+
+        if (isWidgetAction) {
+            ensureBootstrapForegroundNotification()
+        }
+
+        val result = super.onStartCommand(intent, flags, startId)
+        if (isWidgetAction) {
+            handleWidgetAction(action)
+        }
+        return result
+    }
+
+    private fun ensureBootstrapForegroundNotification() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (nm.getNotificationChannel(WIDGET_CHANNEL_ID) == null) {
+                val channel = NotificationChannel(
+                    WIDGET_CHANNEL_ID,
+                    getString(R.string.notification_channel_name),
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    setShowBadge(false)
+                }
+                nm.createNotificationChannel(channel)
+            }
+        }
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentIntent = PendingIntent.getActivity(
+            this,
+            200,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, WIDGET_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_widget_music_note)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(getString(R.string.now_playing))
+            .setContentIntent(contentIntent)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setSilent(true)
+            .build()
+
+        runCatching {
+            val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            } else {
+                0
+            }
+            ServiceCompat.startForeground(this, WIDGET_BOOTSTRAP_NOTIF_ID, notification, fgsType)
+        }
+    }
+
+    private fun handleWidgetAction(action: String) {
+        val player = mediaSession?.player ?: return
+        if (player.mediaItemCount == 0) {
+            serviceScope.launch {
+                val restored = withContext(Dispatchers.IO) {
+                    val repo = MusicRepository(applicationContext)
+                    repo.ensureStarterData()
+                    repo.loadLastPlaybackSnapshot()
+                }
+                val tracks = restored?.queue?.takeIf { it.isNotEmpty() }
+                    ?: StarterCatalog.fullLengthMixes()
+                if (tracks.isEmpty()) {
+                    ServiceCompat.stopForeground(this@AuraPlaybackService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                    return@launch
+                }
+                val baseIdx = (restored?.startIndex ?: 0).coerceIn(0, tracks.lastIndex)
+                val targetIdx = when (action) {
+                    ACTION_WIDGET_NEXT -> (baseIdx + 1) % tracks.size
+                    ACTION_WIDGET_PREV -> if (baseIdx > 0) baseIdx - 1 else tracks.lastIndex
+                    else -> baseIdx
+                }
+                val startPos = if (action == ACTION_WIDGET_TOGGLE_PLAY) {
+                    (restored?.positionMs ?: 0L).coerceAtLeast(0L)
+                } else {
+                    0L
+                }
+                val albumTitle = restored?.albumTitle
+                player.setMediaItems(
+                    tracks.map { AuraPlayerController.buildMediaItem(it, albumTitle) },
+                    targetIdx,
+                    startPos
+                )
+                player.prepare()
+                player.play()
+                syncWidgetFromPlayer(player, force = true)
+            }
+            return
+        }
+
+        when (action) {
+            ACTION_WIDGET_TOGGLE_PLAY -> {
+                val active = player.isPlaying ||
+                    (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)
+                if (active) {
+                    player.pause()
+                } else {
+                    if (player.playbackState == Player.STATE_ENDED) {
+                        player.seekTo(0L)
+                    } else if (player.playbackState == Player.STATE_IDLE) {
+                        player.prepare()
+                    }
+                    player.play()
+                }
+            }
+
+            ACTION_WIDGET_NEXT -> {
+                if (player.hasNextMediaItem()) {
+                    player.seekToNextMediaItem()
+                } else if (player.mediaItemCount > 0) {
+                    player.seekTo(0, 0L)
+                }
+                player.prepare()
+                player.play()
+            }
+
+            ACTION_WIDGET_PREV -> {
+                if (player.currentPosition > 4_000L) {
+                    player.seekTo(0L)
+                } else if (player.hasPreviousMediaItem()) {
+                    player.seekToPreviousMediaItem()
+                } else {
+                    player.seekTo(0L)
+                }
+                player.prepare()
+                player.play()
+            }
+        }
+        syncWidgetFromPlayer(player, force = true)
+    }
+
+    private fun syncWidgetFromPlayer(player: Player, force: Boolean) {
+        val currentItem = player.currentMediaItem ?: return
+        val track = AuraPlayerController.reconstructTrackFromMediaItem(currentItem) ?: return
+        val isActive = player.isPlaying ||
+            (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)
+        val rawDur = player.duration
+        val durationMs = if (rawDur > 1_000L) rawDur else track.durationMs
+        AuraMusicWidgetProvider.syncState(
+            context = applicationContext,
+            track = track,
+            isPlaying = isActive,
+            positionMs = player.currentPosition.coerceAtLeast(0L),
+            durationMs = durationMs,
+            force = force
+        )
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         return mediaSession
     }
@@ -216,6 +416,7 @@ class AuraPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        serviceScope.cancel()
         ultraSmoothEngine.release()
         mediaSession?.run {
             player.release()

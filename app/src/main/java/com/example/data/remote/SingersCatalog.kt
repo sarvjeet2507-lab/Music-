@@ -7,6 +7,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.Locale
 
 enum class SingerGroup(val label: String) {
     ALL("All Singers"),
@@ -198,7 +199,7 @@ object SingersCatalog {
                     .replace("http://", "https://")
                 val fans = obj.optLong("nb_fan", 0L)
                 val fansText = when {
-                    fans >= 1_000_000L -> String.format("%.1fM fans", fans / 1_000_000.0)
+                    fans >= 1_000_000L -> String.format(Locale.US, "%.1fM fans", fans / 1_000_000.0)
                     fans >= 1_000L -> "${fans / 1_000L}K fans"
                     fans > 0L -> "$fans fans"
                     else -> "Artist"

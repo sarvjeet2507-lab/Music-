@@ -35,6 +35,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -99,11 +100,13 @@ fun DiscoverScreen(
     onAddToPlaylistClick: (TrackEntity) -> Unit,
     onClearPlayHistory: () -> Unit,
     onRefreshHome: () -> Unit,
+    onRefreshRecommendations: () -> Unit = {},
     onLoadMoreSongs: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = AuraGlassTheme.colors
     val tracks = uiState.displayedHomeTracks
+    val suggestedTracks = uiState.displayedSuggestedTracks
     val recentPlayed = uiState.recentlyPlayedTracks
 
     val listState = rememberLazyListState()
@@ -380,6 +383,7 @@ fun DiscoverScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.textMuted,
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .clip(CircleShape)
                                 .clickable(onClick = onClearPlayHistory)
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
@@ -400,6 +404,118 @@ fun DiscoverScreen(
                                     onPlayTracks(recentPlayed, index, null, "Recently Played")
                                 }
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5B. Trending Recommended Songs Strip (tailored for Hindi, Bhojpuri, Punjabi, Haryanvi, All Songs, etc.)
+        if (!uiState.settings.offlineOnlyMode && (suggestedTracks.isNotEmpty() || uiState.isLoadingSuggestions)) {
+            item(key = "home_trending_recommended") {
+                val recTitle = when (uiState.selectedCategory) {
+                    MusicCategory.ALL_SONGS, MusicCategory.LATEST_HITS, MusicCategory.FULL_MIXES ->
+                        "Trending Recommended"
+                    else -> "Trending ${uiState.selectedCategory.label} Recommended"
+                }
+                val recAlbumLabel = "${uiState.selectedCategory.label} Trending"
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_trending_recommended_section"),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.accentEmerald.copy(alpha = if (colors.isDark) 0.20f else 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = AuraIcons.Sparkles,
+                                    contentDescription = null,
+                                    tint = colors.accentEmerald,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                            Text(
+                                text = recTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        if (uiState.isLoadingSuggestions && suggestedTracks.isEmpty()) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = colors.accentEmerald,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            GlassPanel(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("home_refresh_recommendations_button"),
+                                shape = CircleShape,
+                                tintColor = colors.accentEmerald.copy(alpha = if (colors.isDark) 0.16f else 0.12f),
+                                accentBorder = colors.accentEmerald.copy(alpha = 0.50f),
+                                onClick = onRefreshRecommendations
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (uiState.isLoadingSuggestions) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(11.dp),
+                                            color = colors.accentEmerald,
+                                            strokeWidth = 1.6.dp
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = AuraIcons.Shuffle,
+                                            contentDescription = null,
+                                            tint = colors.accentEmerald,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "Refresh",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.accentEmerald
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (suggestedTracks.isNotEmpty()) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            itemsIndexed(suggestedTracks.take(16), key = { _, t -> "rec_home_${t.id}" }) { index, track ->
+                                val isActive = uiState.playback.currentTrack?.id == track.id
+                                TrendingRecommendedCard(
+                                    track = track,
+                                    isActive = isActive,
+                                    isPlaying = isActive && uiState.playback.showPauseButton,
+                                    onClick = {
+                                        onPlayTracks(suggestedTracks, index, null, recAlbumLabel)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -1083,6 +1199,114 @@ private fun AuraPlay3DMusicIcon(
                 modifier = Modifier
                     .size(22.dp)
                     .offset(x = (-0.45).dp, y = (-0.55).dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrendingRecommendedCard(
+    track: TrackEntity,
+    isActive: Boolean,
+    isPlaying: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = AuraGlassTheme.colors
+    GlassPanel(
+        modifier = Modifier
+            .width(154.dp)
+            .testTag("trending_recommended_card_${track.id}"),
+        shape = RoundedCornerShape(22.dp),
+        tintColor = if (isActive) {
+            colors.accentPrimary.copy(alpha = if (colors.isDark) 0.22f else 0.16f)
+        } else {
+            colors.glassMedium
+        },
+        borderWidth = if (isActive) 1.25.dp else 1.dp,
+        accentBorder = if (isActive) colors.accentPrimary else colors.accentEmerald.copy(alpha = if (colors.isDark) 0.36f else 0.42f),
+        elevationShadow = if (isActive) 10.dp else 4.dp,
+        onClick = onClick
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(9.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(114.dp)
+                    .clip(RoundedCornerShape(16.dp))
+            ) {
+                TrackArtwork(
+                    artworkUrl = track.artworkUrl,
+                    localKey = track.localArtworkKey,
+                    contentDescription = track.title,
+                    modifier = Modifier.matchParentSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = 0.12f),
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.48f)
+                                )
+                            )
+                        )
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(7.dp)
+                        .clip(CircleShape)
+                        .background(colors.elevated.copy(alpha = 0.88f))
+                        .padding(horizontal = 7.dp, vertical = 2.5.dp)
+                ) {
+                    Text(
+                        text = if (track.genre.isNotBlank()) track.genre else "Trending",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.accentEmerald,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(7.dp)
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(listOf(colors.accentPrimary, colors.accentEmerald))
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isActive && isPlaying) AuraIcons.Pause else AuraIcons.Play,
+                        contentDescription = if (isActive && isPlaying) "Pause ${track.title}" else "Play ${track.title}",
+                        tint = colors.onAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = if (isActive) colors.accentPrimary else colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "${track.artist} • ${formatTimeMs(track.durationMs)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

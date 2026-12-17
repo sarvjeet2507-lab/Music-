@@ -21,6 +21,7 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.example.data.local.TrackEntity
 import com.example.data.local.TrackSourceType
+import com.example.widget.AuraMusicWidgetProvider
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -331,6 +332,14 @@ class AuraPlayerController(
                 isOfflineSource = hasValidLocalFile(activeTrack)
             )
         }
+        AuraMusicWidgetProvider.syncState(
+            context = context,
+            track = activeTrack,
+            isPlaying = false,
+            positionMs = clampedPos,
+            durationMs = activeTrack.durationMs,
+            force = true
+        )
 
         if (existingController != null && existingController.mediaItemCount == 0) {
             applyPendingRestoreIfIdle(existingController)
@@ -880,67 +889,11 @@ class AuraPlayerController(
         return false
     }
 
-    private fun buildMediaItem(track: TrackEntity): MediaItem {
-        val isLocal = hasValidLocalFile(track)
-        val uri = if (isLocal) {
-            Uri.fromFile(File(track.localFilePath!!))
-        } else {
-            Uri.parse(track.streamUrl)
-        }
-        val extras = Bundle().apply {
-            putString(EXTRA_STREAM_URL, track.streamUrl)
-            putString(EXTRA_ARTWORK_URL, track.artworkUrl)
-            putString(EXTRA_LOCAL_ARTWORK_KEY, track.localArtworkKey)
-            track.localFilePath?.let { putString(EXTRA_LOCAL_FILE_PATH, it) }
-            putString(EXTRA_GENRE, track.genre)
-            putLong(EXTRA_DURATION_MS, track.durationMs)
-            putString(EXTRA_SOURCE_TYPE, track.sourceType)
-            putBoolean(EXTRA_IS_FAVORITE, track.isFavorite)
-            activeAlbumTitle?.let { putString(EXTRA_QUEUE_ALBUM_TITLE, it) }
-        }
-        val metadataBuilder = MediaMetadata.Builder()
-            .setTitle(track.title)
-            .setArtist(track.artist)
-            .setAlbumTitle(track.album)
-            .setGenre(track.genre)
-            .setExtras(extras)
-        if (track.artworkUrl.startsWith("https://")) {
-            metadataBuilder.setArtworkUri(Uri.parse(track.artworkUrl))
-        }
-        return MediaItem.Builder()
-            .setMediaId(track.id)
-            .setUri(uri)
-            .setMediaMetadata(metadataBuilder.build())
-            .build()
-    }
+    private fun buildMediaItem(track: TrackEntity): MediaItem =
+        buildMediaItem(track, activeAlbumTitle)
 
-    private fun reconstructTrackFromMediaItem(item: MediaItem): TrackEntity? {
-        val id = item.mediaId.takeIf { it.isNotBlank() } ?: return null
-        val meta = item.mediaMetadata
-        val extras = meta.extras
-        val localUri = item.localConfiguration?.uri?.toString().orEmpty()
-        val streamUrl = extras?.getString(EXTRA_STREAM_URL)?.takeIf { it.isNotBlank() }
-            ?: if (localUri.startsWith("https://")) localUri else ""
-        val localFilePath = extras?.getString(EXTRA_LOCAL_FILE_PATH)?.takeIf { it.isNotBlank() }
-            ?: if (localUri.startsWith("file://")) Uri.parse(localUri).path else null
-        val artworkUrl = extras?.getString(EXTRA_ARTWORK_URL)?.takeIf { it.isNotBlank() }
-            ?: meta.artworkUri?.toString().orEmpty()
-        val durationMs = extras?.getLong(EXTRA_DURATION_MS, 0L)?.takeIf { it > 0L } ?: 180_000L
-        return TrackEntity(
-            id = id,
-            title = meta.title?.toString()?.takeIf { it.isNotBlank() } ?: "AuraPlay Track",
-            artist = meta.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown Artist",
-            album = meta.albumTitle?.toString()?.takeIf { it.isNotBlank() } ?: "AuraPlay",
-            genre = extras?.getString(EXTRA_GENRE) ?: meta.genre?.toString().orEmpty(),
-            durationMs = durationMs,
-            streamUrl = streamUrl,
-            artworkUrl = artworkUrl,
-            localArtworkKey = extras?.getString(EXTRA_LOCAL_ARTWORK_KEY)?.takeIf { it.isNotBlank() } ?: "aurora",
-            localFilePath = localFilePath,
-            isFavorite = extras?.getBoolean(EXTRA_IS_FAVORITE, false) ?: false,
-            sourceType = extras?.getString(EXTRA_SOURCE_TYPE)?.takeIf { it.isNotBlank() } ?: TrackSourceType.CATALOG
-        )
-    }
+    private fun reconstructTrackFromMediaItem(item: MediaItem): TrackEntity? =
+        Companion.reconstructTrackFromMediaItem(item)
 
     private fun hasValidLocalFile(track: TrackEntity): Boolean {
         val path = track.localFilePath ?: return false
@@ -1033,6 +986,15 @@ class AuraPlayerController(
                 smoothFadeEnabled = smoothFadeEnabled
             )
         }
+        val stateSnapshot = _playbackState.value
+        AuraMusicWidgetProvider.syncState(
+            context = context,
+            track = stateSnapshot.currentTrack,
+            isPlaying = stateSnapshot.isPlaying || (stateSnapshot.isPlayRequested && stateSnapshot.isBuffering),
+            positionMs = stateSnapshot.positionMs,
+            durationMs = stateSnapshot.durationMs,
+            force = false
+        )
     }
 
     private fun updatePollingState() {
@@ -1082,5 +1044,68 @@ class AuraPlayerController(
         private const val EXTRA_SOURCE_TYPE = "aura_extra_source_type"
         private const val EXTRA_IS_FAVORITE = "aura_extra_is_favorite"
         private const val EXTRA_QUEUE_ALBUM_TITLE = "aura_extra_queue_album_title"
+
+        fun buildMediaItem(track: TrackEntity, albumTitle: String? = null): MediaItem {
+            val localFile = track.localFilePath?.let { File(it) }
+            val isLocal = localFile != null && localFile.exists() && localFile.length() > 0L
+            val uri = if (isLocal) {
+                Uri.fromFile(localFile)
+            } else {
+                Uri.parse(track.streamUrl)
+            }
+            val extras = Bundle().apply {
+                putString(EXTRA_STREAM_URL, track.streamUrl)
+                putString(EXTRA_ARTWORK_URL, track.artworkUrl)
+                putString(EXTRA_LOCAL_ARTWORK_KEY, track.localArtworkKey)
+                track.localFilePath?.let { putString(EXTRA_LOCAL_FILE_PATH, it) }
+                putString(EXTRA_GENRE, track.genre)
+                putLong(EXTRA_DURATION_MS, track.durationMs)
+                putString(EXTRA_SOURCE_TYPE, track.sourceType)
+                putBoolean(EXTRA_IS_FAVORITE, track.isFavorite)
+                albumTitle?.let { putString(EXTRA_QUEUE_ALBUM_TITLE, it) }
+            }
+            val metadataBuilder = MediaMetadata.Builder()
+                .setTitle(track.title)
+                .setArtist(track.artist)
+                .setAlbumTitle(track.album)
+                .setGenre(track.genre)
+                .setExtras(extras)
+            if (track.artworkUrl.startsWith("https://")) {
+                metadataBuilder.setArtworkUri(Uri.parse(track.artworkUrl))
+            }
+            return MediaItem.Builder()
+                .setMediaId(track.id)
+                .setUri(uri)
+                .setMediaMetadata(metadataBuilder.build())
+                .build()
+        }
+
+        fun reconstructTrackFromMediaItem(item: MediaItem): TrackEntity? {
+            val id = item.mediaId.takeIf { it.isNotBlank() } ?: return null
+            val meta = item.mediaMetadata
+            val extras = meta.extras
+            val localUri = item.localConfiguration?.uri?.toString().orEmpty()
+            val streamUrl = extras?.getString(EXTRA_STREAM_URL)?.takeIf { it.isNotBlank() }
+                ?: if (localUri.startsWith("https://")) localUri else ""
+            val localFilePath = extras?.getString(EXTRA_LOCAL_FILE_PATH)?.takeIf { it.isNotBlank() }
+                ?: if (localUri.startsWith("file://")) Uri.parse(localUri).path else null
+            val artworkUrl = extras?.getString(EXTRA_ARTWORK_URL)?.takeIf { it.isNotBlank() }
+                ?: meta.artworkUri?.toString().orEmpty()
+            val durationMs = extras?.getLong(EXTRA_DURATION_MS, 0L)?.takeIf { it > 0L } ?: 180_000L
+            return TrackEntity(
+                id = id,
+                title = meta.title?.toString()?.takeIf { it.isNotBlank() } ?: "AuraPlay Track",
+                artist = meta.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown Artist",
+                album = meta.albumTitle?.toString()?.takeIf { it.isNotBlank() } ?: "AuraPlay",
+                genre = extras?.getString(EXTRA_GENRE) ?: meta.genre?.toString().orEmpty(),
+                durationMs = durationMs,
+                streamUrl = streamUrl,
+                artworkUrl = artworkUrl,
+                localArtworkKey = extras?.getString(EXTRA_LOCAL_ARTWORK_KEY)?.takeIf { it.isNotBlank() } ?: "aurora",
+                localFilePath = localFilePath,
+                isFavorite = extras?.getBoolean(EXTRA_IS_FAVORITE, false) ?: false,
+                sourceType = extras?.getString(EXTRA_SOURCE_TYPE)?.takeIf { it.isNotBlank() } ?: TrackSourceType.CATALOG
+            )
+        }
     }
 }

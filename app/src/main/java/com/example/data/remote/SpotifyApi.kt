@@ -9,6 +9,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.Locale
 
 /**
  * Real Spotify Web API v1 client authenticated via OAuth 2.0 PKCE.
@@ -269,7 +270,7 @@ class SpotifyApi(private val authManager: SpotifyAuthManager) {
     }
 
     private fun formatFollowersCount(count: Long): String = when {
-        count >= 1_000_000L -> String.format("%.1fM fans", count / 1_000_000.0)
+        count >= 1_000_000L -> String.format(Locale.US, "%.1fM fans", count / 1_000_000.0)
         count >= 1_000L -> "${count / 1_000L}K fans"
         count > 0L -> "$count fans"
         else -> "Spotify Artist"

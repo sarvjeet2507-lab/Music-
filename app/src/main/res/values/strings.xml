@@ -35,4 +35,14 @@
     <string name="empty_playlists_title">Create Your First Playlist</string>
     <string name="empty_playlists_subtitle">Group online streams and offline tracks together for seamless background listening.</string>
     <string name="notification_channel_name">AuraPlay Playback</string>
+    <string name="widget_music_description">AuraPlay Crystal Music Player (4×2 to 5×2)</string>
+    <string name="widget_default_title">AuraPlay</string>
+    <string name="widget_default_artist">Tap Play to resume music</string>
+    <string name="widget_default_time">0:00</string>
+    <string name="widget_status_playing">PLAYING</string>
+    <string name="widget_status_ready">READY</string>
+    <string name="widget_artwork_desc">Album artwork</string>
+    <string name="widget_prev_desc">Previous track</string>
+    <string name="widget_play_pause_desc">Play or pause</string>
+    <string name="widget_next_desc">Next track</string>
 </resources>

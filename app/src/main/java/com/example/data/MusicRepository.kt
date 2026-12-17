@@ -256,6 +256,26 @@ class MusicRepository(private val context: Context) {
         return result
     }
 
+    suspend fun fetchCategoryTrendingRecommended(
+        category: MusicCategory,
+        refreshSeed: Int = 0,
+        excludeIds: Set<String> = emptySet(),
+        excludeTitleKeys: Set<String> = emptySet()
+    ): Result<List<TrackEntity>> {
+        val result = api.fetchCategoryTrendingRecommended(
+            category = category,
+            refreshSeed = refreshSeed,
+            excludeIds = excludeIds,
+            excludeTitleKeys = excludeTitleKeys
+        )
+        result.getOrNull()?.let { fetched ->
+            if (fetched.isNotEmpty()) {
+                dao.insertTracksIgnore(fetched)
+            }
+        }
+        return result
+    }
+
     suspend fun saveTrackToLibrary(track: TrackEntity) {
         dao.insertTracksIgnore(listOf(track))
     }

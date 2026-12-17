@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.os.Build
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
@@ -68,6 +73,7 @@ import com.example.ui.components.formatTimeMs
 import com.example.ui.theme.AuraGlassTheme
 import com.example.ui.theme.AuraIcons
 import com.example.ui.viewmodel.MusicUiState
+import com.example.widget.AuraMusicWidgetProvider
 import kotlin.math.abs
 
 @Composable
@@ -749,6 +755,102 @@ fun SettingsScreen(
                                     color = colors.textPrimary
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. Home & Lock Screen Water Liquid Glass Widget (4x2 - 5x2)
+        item(key = "settings_home_widget_card") {
+            val context = LocalContext.current
+            val appWidgetManager = AppWidgetManager.getInstance(context)
+            val providerComponent = ComponentName(context, AuraMusicWidgetProvider::class.java)
+            val activeWidgetCount = runCatching {
+                appWidgetManager.getAppWidgetIds(providerComponent).size
+            }.getOrDefault(0)
+
+            GlassPanel(
+                shape = RoundedCornerShape(26.dp),
+                tintColor = colors.glassSubtle,
+                accentBorder = colors.accentPrimary.copy(alpha = 0.62f),
+                waterTextureIntensity = 0.24f
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Home & Lock Screen Widget",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                text = "Water Liquid Glass player (4×2 to 5×2) • Works on any phone" +
+                                    if (activeWidgetCount > 0) " • $activeWidgetCount active" else "",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.textSecondary
+                            )
+                        }
+                        Icon(
+                            imageVector = AuraIcons.Sparkles,
+                            contentDescription = null,
+                            tint = colors.accentPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    GlassPanel(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_add_home_widget_button"),
+                        shape = RoundedCornerShape(16.dp),
+                        tintColor = colors.accentPrimary.copy(alpha = 0.18f),
+                        accentBorder = colors.accentPrimary.copy(alpha = 0.7f),
+                        onClick = {
+                            val pinned = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                                appWidgetManager.isRequestPinAppWidgetSupported
+                            ) {
+                                appWidgetManager.requestPinAppWidget(providerComponent, null, null)
+                            } else {
+                                false
+                            }
+                            if (!pinned) {
+                                Toast.makeText(
+                                    context,
+                                    "Long-press Home or Lock Screen → Widgets → AuraPlay (4×2 to 5×2)",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp, horizontal = 14.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = "Add AuraPlay Widget to Home Screen",
+                                tint = colors.accentPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Add Liquid Glass Widget (4×2 – 5×2)",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.accentPrimary
+                            )
                         }
                     }
                 }
