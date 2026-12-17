@@ -57,13 +57,18 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -514,9 +519,175 @@ private fun DrawScope.drawSuperWaterDropletTexture(
 }
 
 /**
+ * Draws the deep 3D spherical water-bubble core and thin-film iridescent volume
+ * behind the flowing liquid caustic texture.
+ */
+private fun DrawScope.drawBubble3DWaterVolume(
+    isDark: Boolean,
+    refractionPhase: Float,
+    boostScale: Float
+) {
+    val w = size.width
+    val h = size.height
+    if (w <= 4f || h <= 4f) return
+    val factor = (boostScale / 4.0f).coerceIn(0.6f, 1.25f)
+    val driftX = sin(refractionPhase) * w * 0.14f
+    val driftY = cos(refractionPhase * 0.9f) * h * 0.10f
+
+    val aquaBright = if (isDark) Color(0xFF4BE2FF) else Color(0xFF7CEEFF)
+    val mintIridescent = if (isDark) Color(0xFF2DD4BF) else Color(0xFF34E8C6)
+    val sapphireDeep = if (isDark) Color(0xFF0284C7) else Color(0xFF0EA5E9)
+    val violetFilm = if (isDark) Color(0xFF818CF8) else Color(0xFFA78BFA)
+    val roseFilm = if (isDark) Color(0xFF38BDF8) else Color(0xFFF472B6)
+    val domeGlow = if (isDark) Color(0xFF7AEBFF) else Color(0xFFE6FCFF)
+
+    // 1. 3D Spherical Volume Core (offset top-left light source -> deep curved underside)
+    drawRect(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                domeGlow.copy(alpha = (if (isDark) 0.24f else 0.56f) * factor),
+                aquaBright.copy(alpha = (if (isDark) 0.30f else 0.44f) * factor),
+                mintIridescent.copy(alpha = (if (isDark) 0.22f else 0.30f) * factor),
+                sapphireDeep.copy(alpha = (if (isDark) 0.36f else 0.38f) * factor),
+                Color(0xFF042236).copy(alpha = if (isDark) 0.42f else 0.16f)
+            ),
+            center = Offset(w * 0.30f + driftX * 0.35f, h * 0.26f + driftY * 0.25f),
+            radius = maxOf(w, h) * 0.88f
+        )
+    )
+
+    // 2. Thin-Film Soap/Water Bubble Iridescence Sweep (cyan -> mint -> sapphire -> violet-rose)
+    drawRect(
+        brush = Brush.linearGradient(
+            colors = listOf(
+                Color.Transparent,
+                aquaBright.copy(alpha = (if (isDark) 0.24f else 0.36f) * factor),
+                mintIridescent.copy(alpha = (if (isDark) 0.22f else 0.30f) * factor),
+                violetFilm.copy(alpha = (if (isDark) 0.22f else 0.28f) * factor),
+                roseFilm.copy(alpha = (if (isDark) 0.12f else 0.22f) * factor),
+                Color.Transparent
+            ),
+            start = Offset(w * 0.02f + driftX, h * 0.08f),
+            end = Offset(w * 0.96f - driftX * 0.6f, h * 0.94f)
+        )
+    )
+
+    // 3. Flowing Liquid Caustic Swirl inside the 3D Water Drop
+    drawRect(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                mintIridescent.copy(alpha = (if (isDark) 0.22f else 0.30f) * factor),
+                sapphireDeep.copy(alpha = (if (isDark) 0.16f else 0.22f) * factor),
+                Color.Transparent
+            ),
+            center = Offset(w * 0.72f - driftX * 0.6f, h * 0.70f - driftY * 0.4f),
+            radius = maxOf(w, h) * 0.62f
+        )
+    )
+}
+
+/**
+ * Draws glossy curved 3D bubble specular reflections, top & bottom meniscus refraction arcs,
+ * and outer-inner Fresnel surface-tension rim on top of the internal liquid texture.
+ */
+private fun DrawScope.drawBubble3DSpecularOptics(
+    isDark: Boolean,
+    boostScale: Float
+) {
+    val w = size.width
+    val h = size.height
+    if (w <= 4f || h <= 4f) return
+    val factor = (boostScale / 4.0f).coerceIn(0.6f, 1.25f)
+
+    val aquaBright = if (isDark) Color(0xFF4BE2FF) else Color(0xFF7CEEFF)
+    val mintIridescent = if (isDark) Color(0xFF2DD4BF) else Color(0xFF34E8C6)
+    val sapphireDeep = if (isDark) Color(0xFF0284C7) else Color(0xFF0EA5E9)
+    val violetFilm = if (isDark) Color(0xFF818CF8) else Color(0xFFA78BFA)
+    val domeGlow = if (isDark) Color(0xFF8AEFFF) else Color(0xFFF0FDFF)
+
+    // 4. Curved 3D Specular Glass-Bubble Lens Reflection (top-left tilted glossy arc)
+    rotate(degrees = -11f, pivot = Offset(w * 0.34f, h * 0.24f)) {
+        val highlightWidth = w * 0.48f
+        val highlightHeight = (h * 0.24f).coerceIn(8f, 18f)
+        drawOval(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    domeGlow.copy(alpha = (if (isDark) 0.50f else 0.90f) * factor),
+                    aquaBright.copy(alpha = (if (isDark) 0.22f else 0.44f) * factor),
+                    Color.Transparent
+                ),
+                startY = h * 0.10f,
+                endY = h * 0.10f + highlightHeight
+            ),
+            topLeft = Offset(w * 0.12f, h * 0.10f),
+            size = Size(highlightWidth, highlightHeight)
+        )
+    }
+
+    // 5. Crisp Top Meniscus Rim Arc & Opposing Lower Caustic Bounce Arc
+    val rimPad = 3.5.dp.toPx()
+    val arcW = (w - rimPad * 2f).coerceAtLeast(8f)
+    val arcH = (h - rimPad * 2f).coerceAtLeast(8f)
+    drawArc(
+        brush = Brush.horizontalGradient(
+            colors = listOf(
+                Color.Transparent,
+                domeGlow.copy(alpha = (if (isDark) 0.64f else 0.94f) * factor),
+                aquaBright.copy(alpha = (if (isDark) 0.54f else 0.80f) * factor),
+                Color.Transparent
+            )
+        ),
+        startAngle = 200f,
+        sweepAngle = 115f,
+        useCenter = false,
+        topLeft = Offset(rimPad, rimPad),
+        size = Size(arcW, arcH),
+        style = Stroke(width = 2.0.dp.toPx(), cap = StrokeCap.Round)
+    )
+    drawArc(
+        brush = Brush.horizontalGradient(
+            colors = listOf(
+                Color.Transparent,
+                mintIridescent.copy(alpha = (if (isDark) 0.46f else 0.70f) * factor),
+                violetFilm.copy(alpha = (if (isDark) 0.38f else 0.56f) * factor),
+                aquaBright.copy(alpha = (if (isDark) 0.50f else 0.74f) * factor),
+                Color.Transparent
+            )
+        ),
+        startAngle = 18f,
+        sweepAngle = 132f,
+        useCenter = false,
+        topLeft = Offset(rimPad, rimPad),
+        size = Size(arcW, arcH),
+        style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+    )
+
+    // 6. Outer-Inner Dual Fresnel Surface-Tension Bubble Ring
+    val inset = 2.0.dp.toPx()
+    val ringCorner = ((h - inset * 2f) / 2f).coerceAtLeast(8f)
+    drawRoundRect(
+        brush = Brush.sweepGradient(
+            colors = listOf(
+                aquaBright.copy(alpha = (if (isDark) 0.62f else 0.88f) * factor),
+                mintIridescent.copy(alpha = (if (isDark) 0.48f else 0.74f) * factor),
+                violetFilm.copy(alpha = (if (isDark) 0.40f else 0.60f) * factor),
+                sapphireDeep.copy(alpha = (if (isDark) 0.52f else 0.74f) * factor),
+                aquaBright.copy(alpha = (if (isDark) 0.62f else 0.88f) * factor)
+            ),
+            center = Offset(w * 0.5f, h * 0.5f)
+        ),
+        topLeft = Offset(inset, inset),
+        size = Size((w - inset * 2f).coerceAtLeast(1f), (h - inset * 2f).coerceAtLeast(1f)),
+        cornerRadius = CornerRadius(ringCorner, ringCorner),
+        style = Stroke(width = 1.65.dp.toPx())
+    )
+}
+
+/**
  * Pure Crystal-Clear Sliding Liquid Glass Droplet Lens.
  * Standard mode uses clean water-glass optics; Dock & Theme Switcher sliding mode
- * (textureIntensity >= 2.0f) activates 400% liquid water-lens refraction with zero waves and zero dots.
+ * (textureIntensity >= 2.0f) activates 400% liquid water-lens refraction.
+ * Setting [bubble3D] = true renders a rich 3D iridescent water-bubble with real liquid texture.
  */
 @Composable
 fun PureWaterLiquidDroplet(
@@ -525,7 +696,8 @@ fun PureWaterLiquidDroplet(
     motionPhase: Float = 0f,
     animateAmbientRipple: Boolean = true,
     textureIntensity: Float? = null,
-    pureAquaLens: Boolean = false
+    pureAquaLens: Boolean = false,
+    bubble3D: Boolean = false
 ) {
     val colors = AuraGlassTheme.colors
     val liquidGlass = AuraGlassTheme.liquidGlassEnabled
@@ -536,12 +708,12 @@ fun PureWaterLiquidDroplet(
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     val transition = rememberInfiniteTransition(label = "waterLensRefraction")
-    val ambientPhase by if (liquidGlass && isSuperWaterDroplet && animateAmbientRipple && isResumed) {
+    val ambientPhaseState = if (liquidGlass && (isSuperWaterDroplet || bubble3D) && animateAmbientRipple && isResumed) {
         transition.animateFloat(
             initialValue = 0f,
             targetValue = (2f * Math.PI).toFloat(),
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 5600, easing = LinearEasing),
+                animation = tween(durationMillis = if (bubble3D) 4400 else 5600, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
             label = "waterLensAmbientPhase"
@@ -549,14 +721,40 @@ fun PureWaterLiquidDroplet(
     } else {
         remember { mutableFloatStateOf(0.75f) }
     }
-    val combinedPhase = ambientPhase + motionPhase * 1.4f
+
+    val bubbleShadowModifier = if (bubble3D && liquidGlass) {
+        Modifier.shadow(
+            elevation = if (colors.isDark) 10.dp else 12.dp,
+            shape = shape,
+            ambientColor = if (colors.isDark) Color(0xFF00D4FF).copy(alpha = 0.42f) else Color(0xFF0284C7).copy(alpha = 0.34f),
+            spotColor = if (colors.isDark) Color(0xFF38BDF8).copy(alpha = 0.50f) else Color(0xFF0EA5E9).copy(alpha = 0.40f)
+        )
+    } else Modifier
 
     Box(
         modifier = modifier
+            .then(bubbleShadowModifier)
             .clip(shape)
             .background(
-                if (isSuperWaterDroplet && liquidGlass) {
-                    Brush.verticalGradient(
+                when {
+                    bubble3D && liquidGlass -> Brush.linearGradient(
+                        colors = if (colors.isDark) {
+                            listOf(
+                                Color(0x781492B8),
+                                Color(0x52094A6B),
+                                Color(0x4A1D3D7A),
+                                Color(0x6E1286A8)
+                            )
+                        } else {
+                            listOf(
+                                Color(0x9E7DE8FF),
+                                Color(0x783AC8F0),
+                                Color(0x6A6C8CFF),
+                                Color(0x8838DEC8)
+                            )
+                        }
+                    )
+                    isSuperWaterDroplet && liquidGlass -> Brush.verticalGradient(
                         colors = when {
                             colors.isDark -> listOf(
                                 Color(0x52186A8A),
@@ -578,8 +776,7 @@ fun PureWaterLiquidDroplet(
                             )
                         }
                     )
-                } else {
-                    Brush.verticalGradient(
+                    else -> Brush.verticalGradient(
                         colors = when {
                             colors.isDark -> listOf(
                                 Color(0xFF1B6482).copy(alpha = if (liquidGlass) 0.34f else 0.22f),
@@ -604,16 +801,21 @@ fun PureWaterLiquidDroplet(
                 }
             )
             .drawWithContent {
+                val combinedPhase = ambientPhaseState.value + motionPhase * 1.4f
                 if (liquidGlass) {
-                    if (isSuperWaterDroplet) {
-                        drawSuperWaterDropletTexture(
+                    when {
+                        bubble3D -> drawBubble3DWaterVolume(
+                            isDark = colors.isDark,
+                            refractionPhase = combinedPhase,
+                            boostScale = rawIntensity
+                        )
+                        isSuperWaterDroplet -> drawSuperWaterDropletTexture(
                             isDark = colors.isDark,
                             refractionPhase = combinedPhase,
                             boostScale = rawIntensity,
                             pureAquaLens = pureAquaLens
                         )
-                    } else {
-                        drawPureWaterLiquidTexture(
+                        else -> drawPureWaterLiquidTexture(
                             isDark = colors.isDark,
                             whiteTextureAlpha = resolvedWhiteAlpha,
                             subtleAccent = if (colors.isDark || pureAquaLens) Color(0xFF22A0C4) else Color(0xFFEAF7FF),
@@ -623,17 +825,44 @@ fun PureWaterLiquidDroplet(
                 }
                 drawContent()
                 if (liquidGlass) {
+                    if (bubble3D) {
+                        drawBubble3DSpecularOptics(
+                            isDark = colors.isDark,
+                            boostScale = rawIntensity
+                        )
+                    }
                     drawPureWaterLiquidEdgeRims(
                         isDark = colors.isDark,
-                        intensity = if (isSuperWaterDroplet) 0.45f else resolvedWhiteAlpha,
-                        pureAquaLens = pureAquaLens
+                        intensity = if (bubble3D) 0.52f else if (isSuperWaterDroplet) 0.45f else resolvedWhiteAlpha,
+                        pureAquaLens = pureAquaLens || bubble3D
                     )
                 }
             }
             .border(
-                width = if (isSuperWaterDroplet && liquidGlass) 1.5.dp else 1.2.dp,
-                brush = if (isSuperWaterDroplet && liquidGlass) {
-                    Brush.linearGradient(
+                width = when {
+                    bubble3D && liquidGlass -> 1.75.dp
+                    isSuperWaterDroplet && liquidGlass -> 1.5.dp
+                    else -> 1.2.dp
+                },
+                brush = when {
+                    bubble3D && liquidGlass -> Brush.linearGradient(
+                        colors = if (colors.isDark) {
+                            listOf(
+                                Color(0xFF72EAFF).copy(alpha = 0.88f),
+                                Color(0xFF2DD4BF).copy(alpha = 0.64f),
+                                Color(0xFF818CF8).copy(alpha = 0.52f),
+                                Color(0xFF38BDF8).copy(alpha = 0.80f)
+                            )
+                        } else {
+                            listOf(
+                                Color(0xFFE6FCFF).copy(alpha = 0.96f),
+                                Color(0xFF38BDF8).copy(alpha = 0.84f),
+                                Color(0xFFA78BFA).copy(alpha = 0.68f),
+                                Color(0xFF2DD4BF).copy(alpha = 0.88f)
+                            )
+                        }
+                    )
+                    isSuperWaterDroplet && liquidGlass -> Brush.linearGradient(
                         colors = when {
                             colors.isDark -> listOf(
                                 Color(0xFF42D6F5).copy(alpha = 0.72f),
@@ -655,8 +884,7 @@ fun PureWaterLiquidDroplet(
                             )
                         }
                     )
-                } else {
-                    Brush.linearGradient(
+                    else -> Brush.linearGradient(
                         colors = when {
                             colors.isDark -> listOf(
                                 Color(0xFF38B8D9).copy(alpha = 0.56f),
@@ -681,7 +909,29 @@ fun PureWaterLiquidDroplet(
                 },
                 shape = shape
             )
-    )
+    ) {
+        if (bubble3D && liquidGlass) {
+            Image(
+                painter = painterResource(id = R.drawable.img_dock_water_glass_1797272288577),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                colorFilter = ColorFilter.tint(
+                    color = if (colors.isDark) Color(0xFF2AD2F5) else Color(0xFF7BE8FF),
+                    blendMode = BlendMode.Softlight
+                ),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val combinedPhase = ambientPhaseState.value + motionPhase * 1.4f
+                        scaleX = 1.24f + sin(combinedPhase * 0.7f) * 0.04f
+                        scaleY = 1.24f + cos(combinedPhase * 0.7f) * 0.04f
+                        translationX = sin(combinedPhase) * 8f
+                        translationY = cos(combinedPhase * 0.85f) * 4f
+                        alpha = if (colors.isDark) 0.32f else 0.40f
+                    }
+            )
+        }
+    }
 }
 
 @Composable

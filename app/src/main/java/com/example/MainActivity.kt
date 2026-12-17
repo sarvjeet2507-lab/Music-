@@ -19,8 +19,13 @@ import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -105,6 +110,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.local.TrackEntity
 import com.example.data.remote.SpotifyApi
@@ -131,7 +137,9 @@ import com.example.ui.viewmodel.MainTab
 import com.example.ui.viewmodel.MusicViewModel
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 class MainActivity : ComponentActivity() {
     private val sharedViewModel: MusicViewModel by viewModels()
@@ -651,13 +659,30 @@ private fun LiquidGlassFloatingDock(
     var isDragging by remember { mutableStateOf(false) }
     var dragVelocityBoost by remember { mutableFloatStateOf(0f) }
 
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    val bubbleTransition = rememberInfiniteTransition(label = "dockBubbleOrganicMotion")
+    val bubbleWobblePhaseState = if (isResumed) {
+        bubbleTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * Math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3800, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "dockBubbleWobblePhase"
+        )
+    } else {
+        remember { mutableFloatStateOf(0f) }
+    }
+
     LaunchedEffect(selectedIndex, isDragging) {
         if (!isDragging) {
             dropletIndex.animateTo(
                 targetValue = selectedIndex.toFloat(),
                 animationSpec = spring(
-                    dampingRatio = 0.76f,
-                    stiffness = 290f
+                    dampingRatio = 0.68f,
+                    stiffness = 230f
                 )
             )
         }
@@ -733,11 +758,16 @@ private fun LiquidGlassFloatingDock(
                         onDragStart = { offset ->
                             isDragging = true
                             val target = ((offset.x / slotPx) - 0.5f).coerceIn(0f, (items.size - 1).toFloat())
-                            scope.launch { dropletIndex.snapTo(target) }
+                            scope.launch {
+                                dropletIndex.animateTo(
+                                    targetValue = target,
+                                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 560f)
+                                )
+                            }
                         },
                         onHorizontalDrag = { change, dragAmount ->
                             change.consume()
-                            dragVelocityBoost = (abs(dragAmount) / 28f).coerceIn(0f, 1f)
+                            dragVelocityBoost = (abs(dragAmount) / 24f).coerceIn(0f, 1f)
                             val nextPos = (dropletIndex.value + dragAmount / slotPx)
                                 .coerceIn(0f, (items.size - 1).toFloat())
                             scope.launch { dropletIndex.snapTo(nextPos) }
@@ -751,8 +781,8 @@ private fun LiquidGlassFloatingDock(
                                 dropletIndex.animateTo(
                                     targetValue = snappedIndex.toFloat(),
                                     animationSpec = spring(
-                                        dampingRatio = 0.74f,
-                                        stiffness = 300f
+                                        dampingRatio = 0.68f,
+                                        stiffness = 235f
                                     )
                                 )
                             }
@@ -763,7 +793,7 @@ private fun LiquidGlassFloatingDock(
                             scope.launch {
                                 dropletIndex.animateTo(
                                     targetValue = selectedIndex.toFloat(),
-                                    animationSpec = spring(dampingRatio = 0.76f, stiffness = 290f)
+                                    animationSpec = spring(dampingRatio = 0.68f, stiffness = 235f)
                                 )
                             }
                         }
@@ -772,23 +802,31 @@ private fun LiquidGlassFloatingDock(
         ) {
             val slotWidthDp = maxWidth / items.size
             val slotWidthPx = with(density) { slotWidthDp.toPx() }
-            val motionDelta = abs(dropletIndex.value - selectedIndex.toFloat()).coerceIn(0f, 1f)
-            val liquidStretch = (motionDelta * 0.85f + dragVelocityBoost * 0.65f).coerceIn(0f, 1f)
+            val signedDelta = (selectedIndex.toFloat() - dropletIndex.value).coerceIn(-1.4f, 1.4f)
+            val motionDelta = abs(signedDelta).coerceIn(0f, 1f)
+            val liquidStretch = (motionDelta * 0.88f + dragVelocityBoost * 0.68f).coerceIn(0f, 1f)
 
-            // GPU-composited 400% Pure Crystal-Clear Water Droplet Lens gliding over the Ultra HD water Dock
+            // GPU-composited 3D Iridescent Water Bubble gliding with fluid surface-tension squish & tilt
             PureWaterLiquidDroplet(
                 modifier = Modifier
                     .width(slotWidthDp)
                     .fillMaxHeight()
                     .graphicsLayer {
+                        val wobblePhase = bubbleWobblePhaseState.value
+                        val organicWobbleX = sin(wobblePhase) * 0.015f
+                        val organicWobbleY = cos(wobblePhase) * 0.015f
                         translationX = dropletIndex.value * slotWidthPx
-                        scaleX = 1f + liquidStretch * 0.16f
-                        scaleY = 1f - liquidStretch * 0.065f
+                        translationY = -liquidStretch * 2.4f + sin(wobblePhase * 1.2f) * 0.8f
+                        scaleX = 1f + liquidStretch * 0.18f + organicWobbleX
+                        scaleY = 1f - liquidStretch * 0.08f + organicWobbleY
+                        rotationZ = signedDelta * 2.2f
+                        cameraDistance = 12f * density.density
                     },
                 shape = RoundedCornerShape(30.dp),
-                motionPhase = dropletIndex.value + liquidStretch * 1.2f,
+                motionPhase = dropletIndex.value + liquidStretch * 1.35f,
                 animateAmbientRipple = true,
-                textureIntensity = 4.0f
+                textureIntensity = 4.0f,
+                bubble3D = true
             )
 
             Row(
@@ -1043,7 +1081,8 @@ private fun GlassSideNavigationRail(
                             modifier = Modifier.matchParentSize(),
                             shape = RoundedCornerShape(18.dp),
                             animateAmbientRipple = true,
-                            textureIntensity = 4.0f
+                            textureIntensity = 4.0f,
+                            bubble3D = true
                         )
                     }
                     Column(
