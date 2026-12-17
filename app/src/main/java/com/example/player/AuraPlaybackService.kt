@@ -50,6 +50,8 @@ class AuraPlaybackService : MediaSessionService() {
     companion object {
         const val COMMAND_SET_SOUND_PROFILE = "com.example.auraplay.SET_SOUND_PROFILE"
         const val ARG_PROFILE_NAME = "profile_name"
+        const val ARG_DOLBY_ATMOS = "dolby_atmos"
+        const val EXTRA_AUDIO_SESSION_ID = "aura_audio_session_id"
 
         const val ACTION_WIDGET_TOGGLE_PLAY = "com.example.auraplay.WIDGET_TOGGLE_PLAY"
         const val ACTION_WIDGET_NEXT = "com.example.auraplay.WIDGET_NEXT"
@@ -62,7 +64,8 @@ class AuraPlaybackService : MediaSessionService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var mediaSession: MediaSession? = null
     private val ultraSmoothEngine = UltraSmoothAudioEngine()
-    private var activeSoundProfile: SoundQualityProfile = SoundQualityProfile.ULTRA_SMOOTH
+    private var activeSoundProfile: SoundQualityProfile = SoundQualityProfile.ULTRA_HD
+    private var activeDolbyAtmos: Boolean = false
 
     override fun onCreate() {
         super.onCreate()
@@ -123,6 +126,7 @@ class AuraPlaybackService : MediaSessionService() {
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_AUTO)
             .build()
 
         val player = ExoPlayer.Builder(this, renderersFactory)
@@ -138,12 +142,18 @@ class AuraPlaybackService : MediaSessionService() {
         // Attach UltraSmoothAudioEngine & Widget sync automatically on playback events
         player.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                ultraSmoothEngine.attachToSession(audioSessionId, activeSoundProfile)
+                ultraSmoothEngine.attachToSession(audioSessionId, activeSoundProfile, activeDolbyAtmos)
+                mediaSession?.setSessionExtras(Bundle().apply {
+                    putInt(EXTRA_AUDIO_SESSION_ID, audioSessionId)
+                })
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying && player.audioSessionId > 0) {
-                    ultraSmoothEngine.attachToSession(player.audioSessionId, activeSoundProfile)
+                    ultraSmoothEngine.attachToSession(player.audioSessionId, activeSoundProfile, activeDolbyAtmos)
+                    mediaSession?.setSessionExtras(Bundle().apply {
+                        putInt(EXTRA_AUDIO_SESSION_ID, player.audioSessionId)
+                    })
                 }
                 syncWidgetFromPlayer(player, force = true)
             }
@@ -207,13 +217,16 @@ class AuraPlaybackService : MediaSessionService() {
                 if (customCommand.customAction == COMMAND_SET_SOUND_PROFILE) {
                     val name = args.getString(ARG_PROFILE_NAME).orEmpty()
                     val parsed = SoundQualityProfile.entries.firstOrNull { it.name == name }
-                        ?: SoundQualityProfile.ULTRA_SMOOTH
+                        ?: SoundQualityProfile.ULTRA_HD
+                    if (args.containsKey(ARG_DOLBY_ATMOS)) {
+                        activeDolbyAtmos = args.getBoolean(ARG_DOLBY_ATMOS, false)
+                    }
                     activeSoundProfile = parsed
-                    applyOffloadForProfile(player, parsed)
+                    applyOffloadForProfile(player, parsed, activeDolbyAtmos)
                     if (player.audioSessionId > 0) {
-                        ultraSmoothEngine.attachToSession(player.audioSessionId, parsed)
+                        ultraSmoothEngine.attachToSession(player.audioSessionId, parsed, activeDolbyAtmos)
                     } else {
-                        ultraSmoothEngine.applyProfile(parsed)
+                        ultraSmoothEngine.applyProfile(parsed, activeDolbyAtmos)
                     }
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
@@ -227,8 +240,12 @@ class AuraPlaybackService : MediaSessionService() {
             .build()
     }
 
-    private fun applyOffloadForProfile(player: ExoPlayer, profile: SoundQualityProfile) {
-        val offloadMode = if (profile == SoundQualityProfile.FLAT) {
+    private fun applyOffloadForProfile(
+        player: ExoPlayer,
+        profile: SoundQualityProfile,
+        dolbyAtmos: Boolean = activeDolbyAtmos
+    ) {
+        val offloadMode = if (profile == SoundQualityProfile.FLAT && !dolbyAtmos) {
             TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
         } else {
             TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED

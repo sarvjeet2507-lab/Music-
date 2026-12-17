@@ -541,6 +541,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 playerController.applyEcoBatteryMode(settings.ecoBatteryMode || powerSaverOn)
                 playerController.applyAutoNextEnabled(settings.autoNextEnabled)
                 playerController.applySoundQualityProfile(settings.soundQualityProfile)
+                playerController.applyDolbyAtmosEnabled(settings.dolbyAtmosEnabled)
                 playerController.applySmoothFadeEnabled(settings.smoothFadeEnabled)
             }
         }
@@ -1677,6 +1678,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val current = uiState.value.settings.soundQualityProfile
         val next = entries[(entries.indexOf(current) + 1) % entries.size]
         setSoundQualityProfile(next)
+    }
+
+    fun setDolbyAtmosEnabled(enabled: Boolean) {
+        playerController.applyDolbyAtmosEnabled(enabled)
+        viewModelScope.launch {
+            repository.preferences.setDolbyAtmosEnabled(enabled)
+            _snackbarMessages.tryEmit(
+                if (enabled) "Dolby Atmos 3D Spatial Audio active" else "Dolby Atmos 3D Spatial Audio off"
+            )
+        }
     }
 
     fun setSmoothFadeEnabled(enabled: Boolean) {

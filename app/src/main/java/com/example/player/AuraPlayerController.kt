@@ -73,7 +73,8 @@ class AuraPlayerController(
     private var isForegroundUiActive: Boolean = true
     private var ecoBatteryMode: Boolean = true
     private var autoNextEnabled: Boolean = true
-    private var soundQualityProfile: SoundQualityProfile = SoundQualityProfile.ULTRA_SMOOTH
+    private var soundQualityProfile: SoundQualityProfile = SoundQualityProfile.ULTRA_HD
+    private var dolbyAtmosEnabled: Boolean = false
     private var userSelectedSpeed: Float = 1.0f
     private var smoothFadeEnabled: Boolean = true
     private var consecutiveErrorSkips: Int = 0
@@ -405,8 +406,17 @@ class AuraPlayerController(
         val activeTrack = _playbackState.value.currentTrack
         val effectiveProfile = if (isLofiVersionTrack(activeTrack)) SoundQualityProfile.LOFI_WARM else profile
         applyAudioOffload(ecoBatteryMode && !isLofiVersionTrack(activeTrack))
-        dispatchSoundProfileToService(effectiveProfile)
+        dispatchSoundProfileToService(effectiveProfile, dolbyAtmosEnabled)
         _playbackState.update { it.copy(soundQualityProfile = effectiveProfile) }
+    }
+
+    fun applyDolbyAtmosEnabled(enabled: Boolean) {
+        dolbyAtmosEnabled = enabled
+        val activeTrack = _playbackState.value.currentTrack
+        val effectiveProfile = if (isLofiVersionTrack(activeTrack)) SoundQualityProfile.LOFI_WARM else soundQualityProfile
+        applyAudioOffload(ecoBatteryMode && !isLofiVersionTrack(activeTrack))
+        dispatchSoundProfileToService(effectiveProfile, enabled)
+        _playbackState.update { it.copy(dolbyAtmosEnabled = enabled) }
     }
 
     private fun isLofiVersionTrack(track: TrackEntity?): Boolean {
@@ -434,7 +444,7 @@ class AuraPlayerController(
             }
         }
         val targetProfile = if (lofiVersion) SoundQualityProfile.LOFI_WARM else soundQualityProfile
-        dispatchSoundProfileToService(targetProfile)
+        dispatchSoundProfileToService(targetProfile, dolbyAtmosEnabled)
         applyAudioOffload(ecoBatteryMode && !lofiVersion)
     }
 
@@ -443,10 +453,14 @@ class AuraPlayerController(
         _playbackState.update { it.copy(smoothFadeEnabled = enabled) }
     }
 
-    private fun dispatchSoundProfileToService(profile: SoundQualityProfile) {
+    private fun dispatchSoundProfileToService(
+        profile: SoundQualityProfile,
+        dolbyAtmos: Boolean = dolbyAtmosEnabled
+    ) {
         val controller = mediaController ?: return
         val args = Bundle().apply {
             putString(AuraPlaybackService.ARG_PROFILE_NAME, profile.name)
+            putBoolean(AuraPlaybackService.ARG_DOLBY_ATMOS, dolbyAtmos)
         }
         runCatching {
             controller.sendCustomCommand(
@@ -461,7 +475,8 @@ class AuraPlayerController(
         runCatching {
             val allowOffload = enabled &&
                 controller.playbackParameters.speed == 1.0f &&
-                soundQualityProfile == SoundQualityProfile.FLAT
+                soundQualityProfile == SoundQualityProfile.FLAT &&
+                !dolbyAtmosEnabled
             val mode = if (allowOffload) {
                 TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
             } else {
@@ -977,12 +992,16 @@ class AuraPlayerController(
                 isOfflineSource = isOffline,
                 ecoAudioOffloadActive = ecoBatteryMode &&
                     controller.playbackParameters.speed == 1.0f &&
-                    soundQualityProfile == SoundQualityProfile.FLAT,
+                    soundQualityProfile == SoundQualityProfile.FLAT &&
+                    !dolbyAtmosEnabled,
                 soundQualityProfile = if (isLofiVersionTrack(resolvedTrack)) {
                     SoundQualityProfile.LOFI_WARM
                 } else {
                     soundQualityProfile
                 },
+                dolbyAtmosEnabled = dolbyAtmosEnabled,
+                audioSessionId = controller.sessionExtras
+                    .getInt(AuraPlaybackService.EXTRA_AUDIO_SESSION_ID, current.audioSessionId),
                 smoothFadeEnabled = smoothFadeEnabled
             )
         }

@@ -423,7 +423,7 @@ fun DiscoverScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("home_trending_recommended_section"),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -432,12 +432,12 @@ fun DiscoverScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(24.dp)
+                                    .size(18.dp)
                                     .clip(CircleShape)
                                     .background(colors.accentEmerald.copy(alpha = if (colors.isDark) 0.20f else 0.14f)),
                                 contentAlignment = Alignment.Center
@@ -446,12 +446,12 @@ fun DiscoverScreen(
                                     imageVector = AuraIcons.Sparkles,
                                     contentDescription = null,
                                     tint = colors.accentEmerald,
-                                    modifier = Modifier.size(13.dp)
+                                    modifier = Modifier.size(10.dp)
                                 )
                             }
                             Text(
                                 text = recTitle,
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.labelLarge,
                                 color = colors.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -460,9 +460,9 @@ fun DiscoverScreen(
 
                         if (uiState.isLoadingSuggestions && suggestedTracks.isEmpty()) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(13.dp),
                                 color = colors.accentEmerald,
-                                strokeWidth = 2.dp
+                                strokeWidth = 1.6.dp
                             )
                         } else {
                             GlassPanel(
@@ -475,22 +475,22 @@ fun DiscoverScreen(
                                 onClick = onRefreshRecommendations
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.5.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
                                     if (uiState.isLoadingSuggestions) {
                                         CircularProgressIndicator(
-                                            modifier = Modifier.size(11.dp),
+                                            modifier = Modifier.size(9.dp),
                                             color = colors.accentEmerald,
-                                            strokeWidth = 1.6.dp
+                                            strokeWidth = 1.4.dp
                                         )
                                     } else {
                                         Icon(
                                             imageVector = AuraIcons.Shuffle,
                                             contentDescription = null,
                                             tint = colors.accentEmerald,
-                                            modifier = Modifier.size(12.dp)
+                                            modifier = Modifier.size(9.dp)
                                         )
                                     }
                                     Text(
@@ -504,7 +504,7 @@ fun DiscoverScreen(
                     }
 
                     if (suggestedTracks.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             itemsIndexed(suggestedTracks.take(16), key = { _, t -> "rec_home_${t.id}" }) { index, track ->
                                 val isActive = uiState.playback.currentTrack?.id == track.id
                                 TrendingRecommendedCard(
@@ -1214,30 +1214,30 @@ private fun TrendingRecommendedCard(
     val colors = AuraGlassTheme.colors
     GlassPanel(
         modifier = Modifier
-            .width(154.dp)
+            .width(112.dp)
             .testTag("trending_recommended_card_${track.id}"),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(16.dp),
         tintColor = if (isActive) {
             colors.accentPrimary.copy(alpha = if (colors.isDark) 0.22f else 0.16f)
         } else {
             colors.glassMedium
         },
-        borderWidth = if (isActive) 1.25.dp else 1.dp,
+        borderWidth = if (isActive) 1.2.dp else 1.dp,
         accentBorder = if (isActive) colors.accentPrimary else colors.accentEmerald.copy(alpha = if (colors.isDark) 0.36f else 0.42f),
-        elevationShadow = if (isActive) 10.dp else 4.dp,
+        elevationShadow = if (isActive) 7.dp else 3.dp,
         onClick = onClick
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(9.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
+                .padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(114.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .height(80.dp)
+                    .clip(RoundedCornerShape(11.dp))
             ) {
                 TrackArtwork(
                     artworkUrl = track.artworkUrl,
@@ -1261,10 +1261,10 @@ private fun TrendingRecommendedCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(7.dp)
+                        .padding(4.dp)
                         .clip(CircleShape)
                         .background(colors.elevated.copy(alpha = 0.88f))
-                        .padding(horizontal = 7.dp, vertical = 2.5.dp)
+                        .padding(horizontal = 5.dp, vertical = 1.5.dp)
                 ) {
                     Text(
                         text = if (track.genre.isNotBlank()) track.genre else "Trending",
@@ -1277,8 +1277,8 @@ private fun TrendingRecommendedCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(7.dp)
-                        .size(34.dp)
+                        .padding(4.dp)
+                        .size(25.dp)
                         .clip(CircleShape)
                         .background(
                             Brush.linearGradient(listOf(colors.accentPrimary, colors.accentEmerald))
@@ -1289,14 +1289,14 @@ private fun TrendingRecommendedCard(
                         imageVector = if (isActive && isPlaying) AuraIcons.Pause else AuraIcons.Play,
                         contentDescription = if (isActive && isPlaying) "Pause ${track.title}" else "Play ${track.title}",
                         tint = colors.onAccent,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(11.dp)
                     )
                 }
             }
 
             Text(
                 text = track.title,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.labelMedium,
                 color = if (isActive) colors.accentPrimary else colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

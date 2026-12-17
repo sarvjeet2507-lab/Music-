@@ -2,14 +2,14 @@ package com.example.ui.screens
 
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.Intent
+import android.media.audiofx.AudioEffect
 import android.os.Build
 import android.widget.Toast
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,16 +44,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -83,6 +80,7 @@ fun SettingsScreen(
     onSelectThemeMode: (AppThemeMode) -> Unit,
     onToggleDynamicBlur: (Boolean) -> Unit,
     onSelectSoundQuality: (SoundQualityProfile) -> Unit,
+    onToggleDolbyAtmos: (Boolean) -> Unit,
     onToggleSmoothFade: (Boolean) -> Unit,
     onToggleAutoNext: (Boolean) -> Unit,
     onToggleShuffle: (Boolean) -> Unit,
@@ -124,7 +122,7 @@ fun SettingsScreen(
                         color = colors.textPrimary
                     )
                     Text(
-                        text = "Theme, battery saver, add audio & ultra-smooth DSP",
+                        text = "Theme, Ultra HD Dolby Atmos, battery saver & audio sources",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary
                     )
@@ -160,7 +158,6 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // 1. Theme Cycle
                         GlassPanel(
                             modifier = Modifier
                                 .weight(1f)
@@ -197,7 +194,6 @@ fun SettingsScreen(
                             }
                         }
 
-                        // 3. Charging / Eco Battery Saver
                         GlassPanel(
                             modifier = Modifier
                                 .weight(1f)
@@ -232,7 +228,6 @@ fun SettingsScreen(
                             }
                         }
 
-                        // 4. Plus / Add Audio
                         GlassPanel(
                             modifier = Modifier
                                 .weight(1f)
@@ -269,9 +264,10 @@ fun SettingsScreen(
             }
         }
 
-        // 0. Ultra-Smooth Sound Quality & Audio Mastering Card
+        // 0. Ultra HD & Dolby Atmos Sound Quality Card
         item(key = "settings_sound_quality_card") {
             val activeProfile = settings.soundQualityProfile
+            val context = LocalContext.current
             GlassPanel(
                 shape = RoundedCornerShape(26.dp),
                 tintColor = colors.glassMedium,
@@ -284,25 +280,48 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Icon(
-                            imageVector = AuraIcons.SoundWave,
-                            contentDescription = null,
-                            tint = colors.accentPrimary,
-                            modifier = Modifier.size(21.dp)
-                        )
-                        Column {
-                            Text(
-                                text = "Ultra-Smooth Sound Quality",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = colors.textPrimary
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = AuraIcons.SoundWave,
+                                contentDescription = null,
+                                tint = colors.accentPrimary,
+                                modifier = Modifier.size(21.dp)
                             )
+                            Column {
+                                Text(
+                                    text = "Ultra HD & Dolby Atmos Sound",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = colors.textPrimary
+                                )
+                                Text(
+                                    text = "32-bit Hi-Res • ${activeProfile.description}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textSecondary
+                                )
+                            }
+                        }
+                        GlassPanel(
+                            shape = CircleShape,
+                            tintColor = colors.accentEmerald.copy(alpha = 0.18f),
+                            accentBorder = colors.accentEmerald.copy(alpha = 0.65f)
+                        ) {
                             Text(
-                                text = "32-bit float PCM mastering • ${activeProfile.description}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textSecondary
+                                text = if (settings.dolbyAtmosEnabled || activeProfile == SoundQualityProfile.DOLBY_ATMOS) {
+                                    "ATMOS"
+                                } else {
+                                    activeProfile.shortBadge
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.accentEmerald,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                             )
                         }
                     }
@@ -328,6 +347,15 @@ fun SettingsScreen(
                     }
 
                     SettingsSwitchRow(
+                        title = "Dolby Atmos 3D Spatial Audio",
+                        subtitle = "Universal 3D surround virtualizer, spatial height & deep stage on all phones",
+                        checked = settings.dolbyAtmosEnabled,
+                        onCheckedChange = onToggleDolbyAtmos,
+                        accentColor = colors.accentPrimary,
+                        testTag = "settings_dolby_atmos_switch"
+                    )
+
+                    SettingsSwitchRow(
                         title = "Ultra-Smooth Audio Fade",
                         subtitle = "Silky 180ms volume ramp on Play & Pause with zero audio clicks or pops",
                         checked = settings.smoothFadeEnabled,
@@ -335,6 +363,55 @@ fun SettingsScreen(
                         accentColor = colors.accentEmerald,
                         testTag = "settings_smooth_fade_switch"
                     )
+
+                    GlassPanel(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_system_dolby_button"),
+                        shape = RoundedCornerShape(16.dp),
+                        tintColor = colors.accentPrimary.copy(alpha = 0.14f),
+                        accentBorder = colors.accentPrimary.copy(alpha = 0.52f),
+                        onClick = {
+                            val effectIntent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
+                                putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
+                                putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+                                if (playback.audioSessionId > 0) {
+                                    putExtra(AudioEffect.EXTRA_AUDIO_SESSION, playback.audioSessionId)
+                                }
+                            }
+                            val resolved = effectIntent.resolveActivity(context.packageManager)
+                            if (resolved != null) {
+                                runCatching { context.startActivity(effectIntent) }
+                            } else {
+                                Toast.makeText(
+                                    context,
+                                    "Built-in AuraPlay Dolby Atmos 3D & Ultra HD DSP active for all phones",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 11.dp, horizontal = 14.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = AuraIcons.SoundWave,
+                                contentDescription = "Open Phone Dolby Atmos or Sound Effects",
+                                tint = colors.accentPrimary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Phone Dolby Atmos / Sound Effects",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.accentPrimary
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -461,7 +538,6 @@ fun SettingsScreen(
                         testTag = "settings_shuffle_switch"
                     )
 
-                    // Playback Speed Selector
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = "Playback Speed",
@@ -497,7 +573,6 @@ fun SettingsScreen(
                         }
                     }
 
-                    // Repeat Mode Selector
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = "Repeat Mode",
@@ -537,7 +612,6 @@ fun SettingsScreen(
                         }
                     }
 
-                    // Sleep Timer Selector
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -884,7 +958,6 @@ private fun LiquidWaterThemeSwitcher(
         accentBorder = colors.accentPrimary.copy(alpha = 0.56f),
         waterTextureIntensity = 0.28f
     ) {
-        // Ultra HD Crystal Liquid Water Glass Texture inside the Theme Switcher (zero white wash/dot)
         Image(
             painter = painterResource(id = R.drawable.img_dock_water_glass_1797272288577),
             contentDescription = null,
@@ -930,7 +1003,6 @@ private fun LiquidWaterThemeSwitcher(
             val slotWidth = maxWidth / modes.size
             val slotWidthPx = with(density) { slotWidth.toPx() }
 
-            // 400% Pure Crystal-Aqua Liquid Water Droplet Lens sliding across Light / Dark / System (zero white color/dot)
             PureWaterLiquidDroplet(
                 modifier = Modifier
                     .width(slotWidth)

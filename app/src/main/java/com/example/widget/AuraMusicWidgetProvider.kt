@@ -30,6 +30,7 @@ import com.example.player.AuraPlaybackService
 import com.example.ui.components.artworkDrawableForKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -43,7 +44,8 @@ class AuraMusicWidgetProvider : AppWidgetProvider() {
     ) {
         if (appWidgetIds.isEmpty()) return
         val pendingResult = goAsync()
-        scope.launch {
+        activeUpdateJob?.cancel()
+        activeUpdateJob = scope.launch {
             try {
                 updateWidgetIds(context.applicationContext, appWidgetManager, appWidgetIds)
             } finally {
@@ -60,7 +62,8 @@ class AuraMusicWidgetProvider : AppWidgetProvider() {
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
         val pendingResult = goAsync()
-        scope.launch {
+        activeUpdateJob?.cancel()
+        activeUpdateJob = scope.launch {
             try {
                 updateWidgetIds(context.applicationContext, appWidgetManager, intArrayOf(appWidgetId))
             } finally {
@@ -69,11 +72,23 @@ class AuraMusicWidgetProvider : AppWidgetProvider() {
         }
     }
 
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        activeUpdateJob?.cancel()
+        activeUpdateJob = null
+        cachedGlassBackdropFull = null
+        cachedGlassBackdropCompact = null
+        cachedArtBitmap = null
+        cachedArtKey = null
+        lastDispatchedSignature = null
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action == ACTION_REFRESH_WIDGETS) {
             val pendingResult = goAsync()
-            scope.launch {
+            activeUpdateJob?.cancel()
+            activeUpdateJob = scope.launch {
                 try {
                     val appContext = context.applicationContext
                     val mgr = AppWidgetManager.getInstance(appContext)
@@ -104,7 +119,13 @@ class AuraMusicWidgetProvider : AppWidgetProvider() {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         @Volatile
-        private var cachedGlassBackdrop: Bitmap? = null
+        private var activeUpdateJob: Job? = null
+
+        @Volatile
+        private var cachedGlassBackdropFull: Bitmap? = null
+
+        @Volatile
+        private var cachedGlassBackdropCompact: Bitmap? = null
 
         @Volatile
         private var cachedArtKey: String? = null
@@ -172,7 +193,8 @@ class AuraMusicWidgetProvider : AppWidgetProvider() {
 
             val signature = "$resolvedTitle|$resolvedArtist|$resolvedArtUrl|$resolvedLocalKey|$isPlaying"
             val now = System.currentTimeMillis()
-            if (!force && signature == lastDispatchedSignature && (now - lastProgressPushMs) < 12_000L) {
+            val signatureChanged = signature != lastDispatchedSignature
+            if (!force && !signatureChanged && (!isPlaying || (now - lastProgressPushMs) < 20_000L)) {
                 return
             }
             lastDispatchedSignature = signature
@@ -182,7 +204,8 @@ class AuraMusicWidgetProvider : AppWidgetProvider() {
             val ids = mgr.getAppWidgetIds(ComponentName(appContext, AuraMusicWidgetProvider::class.java))
             if (ids.isEmpty()) return
 
-            scope.launch {
+            activeUpdateJob?.cancel()
+            activeUpdateJob = scope.launch {
                 updateWidgetIds(appContext, mgr, ids)
             }
         }
@@ -210,7 +233,9 @@ class AuraMusicWidgetProvider : AppWidgetProvider() {
             appWidgetIds: IntArray
         ) {
             val snapshot = readSnapshot(context)
-            val glassBackdrop = getOrCreateWaterGlassBackdrop(context)
+            val useNativeOutline = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val glassFull = if (useNativeOutline) null else getOrCreateWaterGlassBackdrop(context, compact = false)
+            val glassCompact = if (useNativeOutline) null else getOrCreateWaterGlassBackdrop(context, compact = true)
             val artworkBitmap = loadRoundedArtworkBitmap(context, snapshot.artworkUrl, snapshot.localArtworkKey)
 
             appWidgetIds.forEach { widgetId ->
@@ -218,18 +243,18 @@ class AuraMusicWidgetProvider : AppWidgetProvider() {
                     context = context,
                     layoutResId = R.layout.widget_aura_player,
                     snapshot = snapshot,
-                    glassBackdrop = glassBackdrop,
+                    glassBackdrop = glassFull,
                     artworkBitmap = artworkBitmap
                 )
                 val compactRv = buildRemoteViews(
                     context = context,
                     layoutResId = R.layout.widget_aura_player_compact,
                     snapshot = snapshot,
-                    glassBackdrop = glassBackdrop,
+                    glassBackdrop = glassCompact,
                     artworkBitmap = artworkBitmap
                 )
 
-                val finalViews = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val finalViews = if (useNativeOutline) {
                     RemoteViews(
                         mapOf(
                             SizeF(220f, 54f) to compactRv,
@@ -357,28 +382,28 @@ class AuraMusicWidgetProvider : AppWidgetProvider() {
             return if (durationMs > 1_000L) "${fmt(positionMs)} / ${fmt(durationMs)}" else fmt(positionMs)
         }
 
-        private fun getOrCreateWaterGlassBackdrop(context: Context): Bitmap? {
-            cachedGlassBackdrop?.let { if (!it.isRecycled) return it }
+        private fun getOrCreateWaterGlassBackdrop(context: Context, compact: Boolean): Bitmap? {
+            val existing = if (compact) cachedGlassBackdropCompact else cachedGlassBackdropFull
+            existing?.let { if (!it.isRecycled) return it }
             return runCatching {
-                val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
                 val raw = BitmapFactory.decodeResource(
                     context.resources,
                     R.drawable.img_dock_water_glass_1797272288577,
                     opts
                 ) ?: return null
-                val width = 440
-                val height = 220
-                val scaled = Bitmap.createScaledBitmap(raw, width, height, true)
-                if (scaled !== raw) raw.recycle()
+                val width = if (compact) 360 else 320
+                val height = if (compact) 72 else 144
+                val corner = if (compact) 34f else 36f
                 val rounded = toRoundedBitmap(
-                    source = scaled,
+                    source = raw,
                     targetWidth = width,
                     targetHeight = height,
-                    cornerRadiusPx = 44f,
+                    cornerRadiusPx = corner,
                     tintColor = Color.parseColor("#FF106480")
                 )
-                if (rounded !== scaled) scaled.recycle()
-                cachedGlassBackdrop = rounded
+                if (rounded !== raw) raw.recycle()
+                if (compact) cachedGlassBackdropCompact = rounded else cachedGlassBackdropFull = rounded
                 rounded
             }.getOrNull()
         }
@@ -402,9 +427,9 @@ class AuraMusicWidgetProvider : AppWidgetProvider() {
             val rounded = raw?.let {
                 toRoundedBitmap(
                     source = it,
-                    targetWidth = 192,
-                    targetHeight = 192,
-                    cornerRadiusPx = 30f,
+                    targetWidth = 144,
+                    targetHeight = 144,
+                    cornerRadiusPx = 24f,
                     tintColor = null
                 )
             }
@@ -431,7 +456,7 @@ class AuraMusicWidgetProvider : AppWidgetProvider() {
         ): Bitmap {
             val output = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(output)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             val rect = Rect(0, 0, targetWidth, targetHeight)
             val rectF = RectF(rect)
 
@@ -442,7 +467,6 @@ class AuraMusicWidgetProvider : AppWidgetProvider() {
                 paint.colorFilter = PorterDuffColorFilter(tintColor, PorterDuff.Mode.MULTIPLY)
             }
 
-            // Center-crop source into targetWidth x targetHeight
             val srcRatio = source.width.toFloat() / source.height.coerceAtLeast(1).toFloat()
             val dstRatio = targetWidth.toFloat() / targetHeight.coerceAtLeast(1).toFloat()
             val srcRect = if (srcRatio > dstRatio) {

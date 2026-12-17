@@ -420,6 +420,7 @@ private fun AuraPlayRootApp(
                                 onSelectThemeMode = viewModel::setThemeMode,
                                 onToggleDynamicBlur = viewModel::setDynamicBlurEnabled,
                                 onSelectSoundQuality = viewModel::setSoundQualityProfile,
+                                onToggleDolbyAtmos = viewModel::setDolbyAtmosEnabled,
                                 onToggleSmoothFade = viewModel::setSmoothFadeEnabled,
                                 onToggleAutoNext = viewModel::setAutoNextEnabled,
                                 onToggleShuffle = viewModel::setShuffleEnabled,

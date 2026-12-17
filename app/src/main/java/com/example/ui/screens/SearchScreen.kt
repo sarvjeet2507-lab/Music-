@@ -25,7 +25,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -62,8 +61,6 @@ import com.example.R
 import com.example.data.local.TrackEntity
 import com.example.data.remote.MusicAlbum
 import com.example.data.remote.MusicArtist
-import com.example.data.remote.SearchCorrectionResult
-import com.example.data.remote.SearchQueryCorrector
 import com.example.data.remote.SingerGroup
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.GlassTrackRow
@@ -122,9 +119,6 @@ fun SearchScreen(
     val searchFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
     var isSearchFocused by remember { mutableStateOf(false) }
-    val queryCorrection = remember(uiState.searchQuery) {
-        SearchQueryCorrector.analyze(uiState.searchQuery)
-    }
 
     LaunchedEffect(autoFocusSearch) {
         if (autoFocusSearch) {
@@ -231,20 +225,6 @@ fun SearchScreen(
                         }
                     }
                 }
-            }
-        }
-
-        // Spelling & Grammar Checker directly inside the Search section under the Search bar
-        if (uiState.searchQuery.trim().length >= 2) {
-            item(key = "search_spelling_grammar_bar") {
-                SearchSpellingGrammarBar(
-                    correction = queryCorrection,
-                    onApplyCorrection = { fixedQuery ->
-                        onSearchQueryChange(fixedQuery)
-                        onSubmitSearch(fixedQuery)
-                        keyboardController?.hide()
-                    }
-                )
             }
         }
 
@@ -777,150 +757,5 @@ fun GlassAlbumCard(
                 overflow = TextOverflow.Ellipsis
             )
         }
-    }
-}
-
-@Composable
-private fun SearchSpellingGrammarBar(
-    correction: SearchCorrectionResult,
-    onApplyCorrection: (String) -> Unit
-) {
-    val colors = AuraGlassTheme.colors
-    if (correction.hasCorrection) {
-        GlassPanel(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("search_spelling_grammar_card"),
-            shape = RoundedCornerShape(20.dp),
-            tintColor = colors.accentEmerald.copy(alpha = if (colors.isDark) 0.14f else 0.12f),
-            accentBorder = colors.accentEmerald.copy(alpha = 0.62f),
-            onClick = { onApplyCorrection(correction.corrected) }
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = AuraIcons.Sparkles,
-                            contentDescription = null,
-                            tint = colors.accentEmerald,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = correction.summaryHint,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.accentEmerald,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (correction.hasSpellingFix) {
-                            CorrectionTagChip(label = "Spelling", accent = colors.accentPrimary)
-                        }
-                        if (correction.hasGrammarFix) {
-                            CorrectionTagChip(label = "Grammar", accent = colors.accentEmerald)
-                        }
-                    }
-                    Text(
-                        text = "Use: \"${correction.corrected}\"",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = colors.textPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(10.dp))
-
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .background(Brush.horizontalGradient(listOf(colors.accentPrimary, colors.accentEmerald)))
-                        .clickable { onApplyCorrection(correction.corrected) }
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
-                        .testTag("search_spelling_grammar_apply"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Fix & Search",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.onAccent,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-    } else {
-        GlassPanel(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("search_spelling_grammar_ok"),
-            shape = RoundedCornerShape(16.dp),
-            tintColor = colors.glassSubtle,
-            borderWidth = 0.85.dp,
-            accentBorder = colors.accentPrimary.copy(alpha = if (colors.isDark) 0.28f else 0.24f)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(18.dp)
-                        .clip(CircleShape)
-                        .background(colors.accentEmerald.copy(alpha = if (colors.isDark) 0.24f else 0.16f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Check,
-                        contentDescription = null,
-                        tint = colors.accentEmerald,
-                        modifier = Modifier.size(11.dp)
-                    )
-                }
-                Text(
-                    text = "Spelling & Grammar OK",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CorrectionTagChip(
-    label: String,
-    accent: Color
-) {
-    val colors = AuraGlassTheme.colors
-    Box(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(accent.copy(alpha = if (colors.isDark) 0.20f else 0.14f))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = accent,
-            maxLines = 1
-        )
     }
 }

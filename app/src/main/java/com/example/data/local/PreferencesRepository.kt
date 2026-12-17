@@ -31,7 +31,8 @@ data class UserSettings(
     val playbackSpeed: Float = 1.0f,
     val repeatMode: Int = 0,
     val shuffleEnabled: Boolean = false,
-    val soundQualityProfile: com.example.player.SoundQualityProfile = com.example.player.SoundQualityProfile.ULTRA_SMOOTH,
+    val soundQualityProfile: com.example.player.SoundQualityProfile = com.example.player.SoundQualityProfile.ULTRA_HD,
+    val dolbyAtmosEnabled: Boolean = false,
     val smoothFadeEnabled: Boolean = true
 )
 
@@ -55,6 +56,7 @@ class PreferencesRepository(context: Context) {
         val REPEAT_MODE = intPreferencesKey("repeat_mode")
         val SHUFFLE_ENABLED = booleanPreferencesKey("shuffle_enabled")
         val SOUND_QUALITY_PROFILE = stringPreferencesKey("sound_quality_profile")
+        val DOLBY_ATMOS_ENABLED = booleanPreferencesKey("dolby_atmos_enabled")
         val SMOOTH_FADE_ENABLED = booleanPreferencesKey("smooth_fade_enabled")
         val LAST_PLAYED_TRACK_ID = stringPreferencesKey("last_played_track_id")
         val LAST_PLAYED_QUEUE_IDS = stringPreferencesKey("last_played_queue_ids")
@@ -67,7 +69,7 @@ class PreferencesRepository(context: Context) {
         val parsedTheme = AppThemeMode.entries.firstOrNull { it.name == rawTheme } ?: AppThemeMode.LIGHT
         val rawSound = prefs[Keys.SOUND_QUALITY_PROFILE]
         val parsedSound = com.example.player.SoundQualityProfile.entries
-            .firstOrNull { it.name == rawSound } ?: com.example.player.SoundQualityProfile.ULTRA_SMOOTH
+            .firstOrNull { it.name == rawSound } ?: com.example.player.SoundQualityProfile.ULTRA_HD
         UserSettings(
             themeMode = parsedTheme,
             ecoBatteryMode = prefs[Keys.ECO_BATTERY] ?: true,
@@ -78,6 +80,7 @@ class PreferencesRepository(context: Context) {
             repeatMode = prefs[Keys.REPEAT_MODE] ?: 0,
             shuffleEnabled = prefs[Keys.SHUFFLE_ENABLED] ?: false,
             soundQualityProfile = parsedSound,
+            dolbyAtmosEnabled = prefs[Keys.DOLBY_ATMOS_ENABLED] ?: false,
             smoothFadeEnabled = prefs[Keys.SMOOTH_FADE_ENABLED] ?: true
         )
     }
@@ -116,6 +119,10 @@ class PreferencesRepository(context: Context) {
 
     suspend fun setSoundQualityProfile(profile: com.example.player.SoundQualityProfile) {
         dataStore.edit { it[Keys.SOUND_QUALITY_PROFILE] = profile.name }
+    }
+
+    suspend fun setDolbyAtmosEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.DOLBY_ATMOS_ENABLED] = enabled }
     }
 
     suspend fun setSmoothFadeEnabled(enabled: Boolean) {
