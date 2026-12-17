@@ -2,13 +2,15 @@ package com.example.ui.screens
 
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.media.audiofx.AudioEffect
 import android.os.Build
+import android.os.PowerManager
 import android.widget.Toast
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Image
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -39,25 +41,27 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import com.example.R
 import com.example.data.local.AppThemeMode
 import com.example.player.RepeatModeState
@@ -475,6 +479,7 @@ fun SettingsScreen(
 
                     LiquidWaterThemeSwitcher(
                         selectedMode = settings.themeMode,
+                        ecoMode = settings.ecoBatteryMode,
                         onSelectThemeMode = onSelectThemeMode
                     )
 
@@ -936,42 +941,63 @@ fun SettingsScreen(
 @Composable
 private fun LiquidWaterThemeSwitcher(
     selectedMode: AppThemeMode,
+    ecoMode: Boolean,
     onSelectThemeMode: (AppThemeMode) -> Unit
 ) {
     val colors = AuraGlassTheme.colors
+    val liquidGlass = AuraGlassTheme.liquidGlassEnabled
+    val context = LocalContext.current
     val modes = AppThemeMode.entries
     val selectedIndex = modes.indexOf(selectedMode).coerceAtLeast(0)
-    val animatedIndex by animateFloatAsState(
-        targetValue = selectedIndex.toFloat(),
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = 310f),
-        label = "themeLiquidDropletSlide"
-    )
+    val dropletIndex = remember { Animatable(selectedIndex.toFloat()) }
     val density = LocalDensity.current
+
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    val isSystemPowerSaver = remember(lifecycleState) {
+        runCatching {
+            (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode
+        }.getOrDefault(false)
+    }
+    val isLowPowerMode = ecoMode || isSystemPowerSaver
+
+    // 100% optimized: zero idle CPU/GPU ticks and instant background snap
+    LaunchedEffect(selectedIndex, isResumed, isLowPowerMode) {
+        if (!isResumed) {
+            dropletIndex.snapTo(selectedIndex.toFloat())
+        } else {
+            dropletIndex.animateTo(
+                targetValue = selectedIndex.toFloat(),
+                animationSpec = if (isLowPowerMode) {
+                    tween(durationMillis = 140)
+                } else {
+                    spring(dampingRatio = 0.70f, stiffness = 240f)
+                }
+            )
+        }
+    }
 
     GlassPanel(
         modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp),
+            .height(52.dp)
+            .then(
+                if (liquidGlass && !isLowPowerMode) {
+                    Modifier.shadow(
+                        elevation = if (colors.isDark) 8.dp else 10.dp,
+                        shape = RoundedCornerShape(26.dp),
+                        ambientColor = if (colors.isDark) Color(0xFFE2E8F0).copy(alpha = 0.14f) else Color(0xFF0F172A).copy(alpha = 0.14f),
+                        spotColor = if (colors.isDark) Color(0xFFCBD5E1).copy(alpha = 0.12f) else Color(0xFF0F172A).copy(alpha = 0.10f)
+                    )
+                } else Modifier
+            ),
         shape = RoundedCornerShape(26.dp),
-        tintColor = if (colors.isDark) Color(0xFF030B12) else Color(0x360C9BC4),
-        borderWidth = 1.25.dp,
-        accentBorder = colors.accentPrimary.copy(alpha = 0.56f),
-        waterTextureIntensity = 0.28f
+        tintColor = if (colors.isDark) Color(0xFF0D131A) else Color(0xFFF6F9FC),
+        borderWidth = 1.35.dp,
+        accentBorder = if (colors.isDark) Color(0xFFE2E8F0).copy(alpha = 0.34f) else Color.White,
+        waterTextureIntensity = 0.0f
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.img_dock_water_glass_1797272288577),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            colorFilter = if (colors.isDark) {
-                ColorFilter.tint(Color(0xFF155E7D), BlendMode.Multiply)
-            } else {
-                ColorFilter.tint(Color(0xFF42C8E8), BlendMode.Modulate)
-            },
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape(26.dp))
-                .alpha(if (colors.isDark) 0.58f else 0.52f)
-        )
+        // 3D White sculpted ceramic-glass finish inside Theme Switcher Dock (without water image)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -980,15 +1006,17 @@ private fun LiquidWaterThemeSwitcher(
                     Brush.verticalGradient(
                         colors = if (colors.isDark) {
                             listOf(
-                                Color(0xFF04121C).copy(alpha = 0.44f),
-                                Color(0xFF061B29).copy(alpha = 0.22f),
-                                Color(0xFF020A10).copy(alpha = 0.52f)
+                                Color(0x28F8FAFC),
+                                Color(0x12CBD5E1),
+                                Color(0x3604070B),
+                                Color(0x1CE2E8F0)
                             )
                         } else {
                             listOf(
-                                Color(0xFF0EA3CC).copy(alpha = 0.16f),
-                                Color(0xFF0A85AB).copy(alpha = 0.08f),
-                                Color(0xFF0C98C2).copy(alpha = 0.18f)
+                                Color(0xFFFFFFFF),
+                                Color(0xFFF5F8FC),
+                                Color(0xFFE4ECF4),
+                                Color(0xFFF2F6FA)
                             )
                         }
                     )
@@ -1008,21 +1036,33 @@ private fun LiquidWaterThemeSwitcher(
                     .width(slotWidth)
                     .fillMaxHeight()
                     .graphicsLayer {
-                        translationX = animatedIndex * slotWidthPx
+                        val pos = dropletIndex.value
+                        val signedDelta = (selectedIndex.toFloat() - pos).coerceIn(-1.4f, 1.4f)
+                        val motionDelta = abs(signedDelta).coerceIn(0f, 1f)
+                        val stretch = if (isLowPowerMode) 0f else (motionDelta * 0.85f).coerceIn(0f, 1f)
+                        translationX = pos * slotWidthPx
+                        translationY = -stretch * 1.6f
+                        scaleX = 1f + stretch * 0.14f
+                        scaleY = 1f - stretch * 0.065f
+                        rotationZ = if (isLowPowerMode) 0f else signedDelta * 1.6f
+                        cameraDistance = 12f * density.density
                     },
                 shape = RoundedCornerShape(22.dp),
-                motionPhase = animatedIndex,
-                animateAmbientRipple = true,
+                motionPhaseProvider = { dropletIndex.value * 1.35f },
+                animateAmbientRipple = false,
                 textureIntensity = 4.0f,
-                pureAquaLens = true
+                bubble3D = true,
+                ecoMode = isLowPowerMode
             )
 
             Row(
                 modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                modes.forEach { mode ->
-                    val selected = selectedMode == mode
+                modes.forEachIndexed { idx, mode ->
+                    val isHighlighted by remember(idx) {
+                        derivedStateOf { abs(dropletIndex.value - idx.toFloat()) < 0.45f }
+                    }
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -1035,10 +1075,11 @@ private fun LiquidWaterThemeSwitcher(
                         Text(
                             text = mode.label,
                             style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) {
-                                if (colors.isDark) colors.accentPrimary else Color(0xFF00455E)
-                            } else {
-                                if (colors.isDark) colors.textSecondary else Color(0xFF214A63)
+                            color = when {
+                                isHighlighted && colors.isDark -> Color.White
+                                isHighlighted -> Color(0xFF0F172A)
+                                colors.isDark -> colors.textSecondary
+                                else -> Color(0xFF475569)
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

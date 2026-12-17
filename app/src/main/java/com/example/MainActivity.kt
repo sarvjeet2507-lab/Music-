@@ -9,6 +9,7 @@ import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -19,13 +20,8 @@ import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -33,7 +29,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -71,6 +66,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -79,27 +75,22 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -137,9 +128,7 @@ import com.example.ui.viewmodel.MainTab
 import com.example.ui.viewmodel.MusicViewModel
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 class MainActivity : ComponentActivity() {
     private val sharedViewModel: MusicViewModel by viewModels()
@@ -311,6 +300,7 @@ private fun AuraPlayRootApp(
                         selectedTab = uiState.selectedTab,
                         downloadCount = downloadCount,
                         isDownloading = isDownloadingAny,
+                        ecoMode = uiState.settings.ecoBatteryMode,
                         onSelectTab = { tab ->
                             if (uiState.selectedAlbum != null) viewModel.closeAlbum()
                             if (uiState.selectedArtist != null) viewModel.closeArtist()
@@ -527,6 +517,7 @@ private fun AuraPlayRootApp(
                                 selectedTab = uiState.selectedTab,
                                 downloadCount = downloadCount,
                                 isDownloading = isDownloadingAny,
+                                ecoMode = uiState.settings.ecoBatteryMode,
                                 onSelectTab = { tab ->
                                     if (uiState.selectedAlbum != null) viewModel.closeAlbum()
                                     if (uiState.selectedArtist != null) viewModel.closeArtist()
@@ -640,9 +631,11 @@ private fun LiquidGlassFloatingDock(
     selectedTab: MainTab,
     downloadCount: Int,
     isDownloading: Boolean,
+    ecoMode: Boolean,
     onSelectTab: (MainTab) -> Unit
 ) {
     val colors = AuraGlassTheme.colors
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val items = remember {
@@ -657,33 +650,34 @@ private fun LiquidGlassFloatingDock(
     val selectedIndex = items.indexOfFirst { it.tab == selectedTab }.coerceAtLeast(0)
     val dropletIndex = remember { Animatable(selectedIndex.toFloat()) }
     var isDragging by remember { mutableStateOf(false) }
-    var dragVelocityBoost by remember { mutableFloatStateOf(0f) }
+    val dragVelocityBoostState = remember { mutableFloatStateOf(0f) }
 
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
-    val bubbleTransition = rememberInfiniteTransition(label = "dockBubbleOrganicMotion")
-    val bubbleWobblePhaseState = if (isResumed) {
-        bubbleTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2f * Math.PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 3800, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "dockBubbleWobblePhase"
-        )
-    } else {
-        remember { mutableFloatStateOf(0f) }
+    val isSystemPowerSaver = remember(lifecycleState) {
+        runCatching {
+            (context.getSystemService(android.content.Context.POWER_SERVICE) as PowerManager).isPowerSaveMode
+        }.getOrDefault(false)
     }
+    val isLowPowerMode = ecoMode || isSystemPowerSaver
 
-    LaunchedEffect(selectedIndex, isDragging) {
-        if (!isDragging) {
+    // Zero background activity & zero idle drain: snap immediately if backgrounded, glide smoothly only on active change
+    LaunchedEffect(selectedIndex, isDragging, isResumed, isLowPowerMode) {
+        if (!isResumed) {
+            isDragging = false
+            dragVelocityBoostState.floatValue = 0f
+            dropletIndex.snapTo(selectedIndex.toFloat())
+        } else if (!isDragging) {
             dropletIndex.animateTo(
                 targetValue = selectedIndex.toFloat(),
-                animationSpec = spring(
-                    dampingRatio = 0.68f,
-                    stiffness = 230f
-                )
+                animationSpec = if (isLowPowerMode) {
+                    tween(durationMillis = 150)
+                } else {
+                    spring(
+                        dampingRatio = 0.70f,
+                        stiffness = 240f
+                    )
+                }
             )
         }
     }
@@ -694,65 +688,53 @@ private fun LiquidGlassFloatingDock(
             .fillMaxWidth()
             .height(68.dp)
             .then(
-                if (!colors.isDark && liquidGlass) {
+                if (liquidGlass && !isLowPowerMode) {
                     Modifier.shadow(
-                        elevation = 16.dp,
+                        elevation = if (colors.isDark) 10.dp else 14.dp,
                         shape = RoundedCornerShape(36.dp),
-                        ambientColor = colors.accentPrimary.copy(alpha = 0.18f),
-                        spotColor = colors.accentPrimary.copy(alpha = 0.14f)
+                        ambientColor = if (colors.isDark) Color(0xFFE2E8F0).copy(alpha = 0.14f) else Color(0xFF0F172A).copy(alpha = 0.16f),
+                        spotColor = if (colors.isDark) Color(0xFFCBD5E1).copy(alpha = 0.12f) else Color(0xFF0F172A).copy(alpha = 0.12f)
                     )
                 } else Modifier
             )
             .testTag("liquid_glass_dock"),
         shape = RoundedCornerShape(36.dp),
-        tintColor = if (colors.isDark) Color(0xFF03070B) else Color(0xCCFFFFFF),
-        borderWidth = 1.35.dp,
-        accentBorder = if (colors.isDark) Color(0xFF2889AD).copy(alpha = 0.44f) else Color.White,
-        waterTextureIntensity = if (colors.isDark) 0.32f else 0.38f
+        tintColor = if (colors.isDark) Color(0xFF0D131A) else Color(0xFFF6F9FC),
+        borderWidth = 1.4.dp,
+        accentBorder = if (colors.isDark) Color(0xFFE2E8F0).copy(alpha = 0.34f) else Color.White,
+        waterTextureIntensity = 0.0f
     ) {
-        // Ultra HD Photorealistic Clean Water Liquid Glass Texture inside the Dock
-        if (liquidGlass) {
-            Image(
-                painter = painterResource(id = R.drawable.img_dock_water_glass_1797272288577),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                colorFilter = if (colors.isDark) {
-                    ColorFilter.tint(Color(0xFF155775), BlendMode.Multiply)
-                } else null,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(36.dp))
-                    .alpha(if (colors.isDark) 0.48f else 0.56f)
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(36.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            colors = if (colors.isDark) {
-                                listOf(
-                                    Color(0xFF03080D).copy(alpha = 0.56f),
-                                    Color(0xFF040D14).copy(alpha = 0.34f),
-                                    Color(0xFF020508).copy(alpha = 0.64f)
-                                )
-                            } else {
-                                listOf(
-                                    Color.White.copy(alpha = 0.26f),
-                                    Color.White.copy(alpha = 0.08f),
-                                    Color.White.copy(alpha = 0.28f)
-                                )
-                            }
-                        )
+        // 3D White sculpted ceramic-glass depth inside the Dock (without water background image)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(36.dp))
+                .background(
+                    Brush.verticalGradient(
+                        colors = if (colors.isDark) {
+                            listOf(
+                                Color(0x28F8FAFC),
+                                Color(0x12CBD5E1),
+                                Color(0x3604070B),
+                                Color(0x1CE2E8F0)
+                            )
+                        } else {
+                            listOf(
+                                Color(0xFFFFFFFF),
+                                Color(0xFFF5F8FC),
+                                Color(0xFFE4ECF4),
+                                Color(0xFFF2F6FA)
+                            )
+                        }
                     )
-            )
-        }
+                )
+        )
 
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 6.dp, vertical = 6.dp)
-                .pointerInput(items.size) {
+                .pointerInput(items.size, isLowPowerMode) {
                     val slotPx = (size.width.toFloat() / items.size).coerceAtLeast(1f)
                     detectHorizontalDragGestures(
                         onDragStart = { offset ->
@@ -761,39 +743,47 @@ private fun LiquidGlassFloatingDock(
                             scope.launch {
                                 dropletIndex.animateTo(
                                     targetValue = target,
-                                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 560f)
+                                    animationSpec = spring(dampingRatio = 0.84f, stiffness = 560f)
                                 )
                             }
                         },
                         onHorizontalDrag = { change, dragAmount ->
                             change.consume()
-                            dragVelocityBoost = (abs(dragAmount) / 24f).coerceIn(0f, 1f)
+                            dragVelocityBoostState.floatValue = (abs(dragAmount) / 24f).coerceIn(0f, 1f)
                             val nextPos = (dropletIndex.value + dragAmount / slotPx)
                                 .coerceIn(0f, (items.size - 1).toFloat())
                             scope.launch { dropletIndex.snapTo(nextPos) }
                         },
                         onDragEnd = {
                             isDragging = false
-                            dragVelocityBoost = 0f
+                            dragVelocityBoostState.floatValue = 0f
                             val snappedIndex = dropletIndex.value.roundToInt().coerceIn(0, items.lastIndex)
                             onSelectTab(items[snappedIndex].tab)
                             scope.launch {
                                 dropletIndex.animateTo(
                                     targetValue = snappedIndex.toFloat(),
-                                    animationSpec = spring(
-                                        dampingRatio = 0.68f,
-                                        stiffness = 235f
-                                    )
+                                    animationSpec = if (isLowPowerMode) {
+                                        tween(durationMillis = 140)
+                                    } else {
+                                        spring(
+                                            dampingRatio = 0.70f,
+                                            stiffness = 240f
+                                        )
+                                    }
                                 )
                             }
                         },
                         onDragCancel = {
                             isDragging = false
-                            dragVelocityBoost = 0f
+                            dragVelocityBoostState.floatValue = 0f
                             scope.launch {
                                 dropletIndex.animateTo(
                                     targetValue = selectedIndex.toFloat(),
-                                    animationSpec = spring(dampingRatio = 0.68f, stiffness = 235f)
+                                    animationSpec = if (isLowPowerMode) {
+                                        tween(durationMillis = 140)
+                                    } else {
+                                        spring(dampingRatio = 0.70f, stiffness = 240f)
+                                    }
                                 )
                             }
                         }
@@ -802,31 +792,36 @@ private fun LiquidGlassFloatingDock(
         ) {
             val slotWidthDp = maxWidth / items.size
             val slotWidthPx = with(density) { slotWidthDp.toPx() }
-            val signedDelta = (selectedIndex.toFloat() - dropletIndex.value).coerceIn(-1.4f, 1.4f)
-            val motionDelta = abs(signedDelta).coerceIn(0f, 1f)
-            val liquidStretch = (motionDelta * 0.88f + dragVelocityBoost * 0.68f).coerceIn(0f, 1f)
 
-            // GPU-composited 3D Iridescent Water Bubble gliding with fluid surface-tension squish & tilt
+            // 100% GPU-composited pure mirror-water drop: 0 idle CPU/GPU frames, 0 recompositions during glide
             PureWaterLiquidDroplet(
                 modifier = Modifier
                     .width(slotWidthDp)
                     .fillMaxHeight()
                     .graphicsLayer {
-                        val wobblePhase = bubbleWobblePhaseState.value
-                        val organicWobbleX = sin(wobblePhase) * 0.015f
-                        val organicWobbleY = cos(wobblePhase) * 0.015f
-                        translationX = dropletIndex.value * slotWidthPx
-                        translationY = -liquidStretch * 2.4f + sin(wobblePhase * 1.2f) * 0.8f
-                        scaleX = 1f + liquidStretch * 0.18f + organicWobbleX
-                        scaleY = 1f - liquidStretch * 0.08f + organicWobbleY
-                        rotationZ = signedDelta * 2.2f
+                        val pos = dropletIndex.value
+                        val signedDelta = (selectedIndex.toFloat() - pos).coerceIn(-1.4f, 1.4f)
+                        val motionDelta = abs(signedDelta).coerceIn(0f, 1f)
+                        val stretch = if (isLowPowerMode) {
+                            0f
+                        } else {
+                            (motionDelta * 0.85f + dragVelocityBoostState.floatValue * 0.65f).coerceIn(0f, 1f)
+                        }
+                        translationX = pos * slotWidthPx
+                        translationY = -stretch * 2.0f
+                        scaleX = 1f + stretch * 0.16f
+                        scaleY = 1f - stretch * 0.075f
+                        rotationZ = if (isLowPowerMode) 0f else signedDelta * 1.8f
                         cameraDistance = 12f * density.density
                     },
                 shape = RoundedCornerShape(30.dp),
-                motionPhase = dropletIndex.value + liquidStretch * 1.35f,
-                animateAmbientRipple = true,
+                motionPhaseProvider = {
+                    dropletIndex.value * 1.35f + dragVelocityBoostState.floatValue * 1.1f
+                },
+                animateAmbientRipple = false,
                 textureIntensity = 4.0f,
-                bubble3D = true
+                bubble3D = true,
+                ecoMode = isLowPowerMode
             )
 
             Row(
@@ -834,15 +829,20 @@ private fun LiquidGlassFloatingDock(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 items.forEachIndexed { idx, item ->
-                    val proximity = (1f - abs(dropletIndex.value - idx.toFloat())).coerceIn(0f, 1f)
                     val selected = selectedTab == item.tab
-                    val isHighlighted = proximity > 0.45f
+                    val isHighlighted by remember(idx) {
+                        derivedStateOf { abs(dropletIndex.value - idx.toFloat()) < 0.45f }
+                    }
                     val iconScale by animateFloatAsState(
-                        targetValue = if (selected || proximity > 0.6f) 1.14f else 0.98f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        ),
+                        targetValue = if (selected) 1.14f else 0.98f,
+                        animationSpec = if (isLowPowerMode) {
+                            tween(durationMillis = 120)
+                        } else {
+                            spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            )
+                        },
                         label = "dockIconScale_$idx"
                     )
                     val interactionSource = remember { MutableInteractionSource() }
@@ -869,10 +869,11 @@ private fun LiquidGlassFloatingDock(
                     ) {
                         Box(
                             modifier = Modifier.graphicsLayer {
+                                val prox = (1f - abs(dropletIndex.value - idx.toFloat())).coerceIn(0f, 1f)
                                 scaleX = iconScale
                                 scaleY = iconScale
-                                translationY = -proximity * 1.8f
-                                rotationX = -14f * proximity
+                                translationY = -prox * 1.8f
+                                rotationX = if (isLowPowerMode) 0f else -12f * prox
                                 cameraDistance = 12f * density.density
                             },
                             contentAlignment = Alignment.TopEnd
@@ -1018,6 +1019,7 @@ private fun GlassSideNavigationRail(
     selectedTab: MainTab,
     downloadCount: Int,
     isDownloading: Boolean,
+    ecoMode: Boolean,
     onSelectTab: (MainTab) -> Unit
 ) {
     val colors = AuraGlassTheme.colors
@@ -1040,20 +1042,10 @@ private fun GlassSideNavigationRail(
             .navigationBarsPadding()
             .padding(vertical = 12.dp, horizontal = 10.dp),
         shape = RoundedCornerShape(28.dp),
-        tintColor = if (colors.isDark) Color(0xFF040608) else colors.glassStrong,
-        waterTextureIntensity = if (colors.isDark) 0.40f else 0.38f
+        tintColor = if (colors.isDark) Color(0xFF0D131A) else Color(0xFFF6F9FC),
+        accentBorder = if (colors.isDark) Color(0xFFE2E8F0).copy(alpha = 0.34f) else Color.White,
+        waterTextureIntensity = 0.0f
     ) {
-        if (liquidGlass) {
-            Image(
-                painter = painterResource(id = R.drawable.img_dock_water_glass_1797272288577),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(28.dp))
-                    .alpha(if (colors.isDark) 0.30f else 0.50f)
-            )
-        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1080,9 +1072,10 @@ private fun GlassSideNavigationRail(
                         PureWaterLiquidDroplet(
                             modifier = Modifier.matchParentSize(),
                             shape = RoundedCornerShape(18.dp),
-                            animateAmbientRipple = true,
+                            animateAmbientRipple = false,
                             textureIntensity = 4.0f,
-                            bubble3D = true
+                            bubble3D = true,
+                            ecoMode = ecoMode
                         )
                     }
                     Column(
