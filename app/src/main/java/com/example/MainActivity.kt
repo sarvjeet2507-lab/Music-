@@ -76,6 +76,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -109,6 +110,7 @@ import com.example.ui.components.DynamicAuraBackground
 import com.example.ui.components.FloatingGlassMiniPlayer
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.PureWaterLiquidDroplet
+import com.example.ui.components.drawDock3DSurfaceTexture
 import com.example.ui.screens.AddAudioSourceDialog
 import com.example.ui.screens.AddToPlaylistDialog
 import com.example.ui.screens.AlbumDetailOverlay
@@ -690,44 +692,31 @@ private fun LiquidGlassFloatingDock(
             .then(
                 if (liquidGlass && !isLowPowerMode) {
                     Modifier.shadow(
-                        elevation = if (colors.isDark) 10.dp else 14.dp,
+                        elevation = if (colors.isDark) 12.dp else 14.dp,
                         shape = RoundedCornerShape(36.dp),
-                        ambientColor = if (colors.isDark) Color(0xFFE2E8F0).copy(alpha = 0.14f) else Color(0xFF0F172A).copy(alpha = 0.16f),
-                        spotColor = if (colors.isDark) Color(0xFFCBD5E1).copy(alpha = 0.12f) else Color(0xFF0F172A).copy(alpha = 0.12f)
+                        ambientColor = if (colors.isDark) Color.Black.copy(alpha = 0.85f) else Color(0xFF0F172A).copy(alpha = 0.16f),
+                        spotColor = if (colors.isDark) Color.Black.copy(alpha = 0.78f) else Color(0xFF0F172A).copy(alpha = 0.12f)
                     )
                 } else Modifier
             )
             .testTag("liquid_glass_dock"),
         shape = RoundedCornerShape(36.dp),
-        tintColor = if (colors.isDark) Color(0xFF0D131A) else Color(0xFFF6F9FC),
+        tintColor = if (colors.isDark) Color(0xFF06080C) else Color(0xFFF6F9FC),
         borderWidth = 1.4.dp,
-        accentBorder = if (colors.isDark) Color(0xFFE2E8F0).copy(alpha = 0.34f) else Color.White,
+        accentBorder = if (colors.isDark) Color(0xFF2D3644) else Color.White,
         waterTextureIntensity = 0.0f
     ) {
-        // 3D White sculpted ceramic-glass depth inside the Dock (without water background image)
+        // 3D Black carbon-obsidian texture (Dark Mode) / 3D White ceramic-satin texture (Light Mode)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(RoundedCornerShape(36.dp))
-                .background(
-                    Brush.verticalGradient(
-                        colors = if (colors.isDark) {
-                            listOf(
-                                Color(0x28F8FAFC),
-                                Color(0x12CBD5E1),
-                                Color(0x3604070B),
-                                Color(0x1CE2E8F0)
-                            )
-                        } else {
-                            listOf(
-                                Color(0xFFFFFFFF),
-                                Color(0xFFF5F8FC),
-                                Color(0xFFE4ECF4),
-                                Color(0xFFF2F6FA)
-                            )
-                        }
+                .drawBehind {
+                    drawDock3DSurfaceTexture(
+                        isDark = colors.isDark,
+                        cornerRadiusPx = 36.dp.toPx()
                     )
-                )
+                }
         )
 
         BoxWithConstraints(
@@ -894,7 +883,7 @@ private fun LiquidGlassFloatingDock(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = if (isDownloading) "•" else downloadCount.coerceAtMost(99).toString(),
+                                        text = if (isDownloading) "↓" else downloadCount.coerceAtMost(99).toString(),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = colors.onAccent
                                     )
@@ -938,38 +927,40 @@ private fun Dock3DIcon(
     Box(
         modifier = Modifier
             .size(size + 9.dp)
-            .clip(CircleShape)
-            .background(
-                Brush.radialGradient(
-                    colors = if (isActive) {
-                        listOf(
-                            if (colors.isDark) colors.accentPrimary.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.72f),
-                            colors.accentPrimary.copy(alpha = if (colors.isDark) 0.14f else 0.16f),
-                            Color.Transparent
+            .then(
+                if (colors.isDark) {
+                    // Zero circular dots/halos behind Dock icons in Dark Mode
+                    Modifier
+                } else {
+                    Modifier
+                        .clip(CircleShape)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = if (isActive) {
+                                    listOf(
+                                        Color.White.copy(alpha = 0.82f),
+                                        colors.accentPrimary.copy(alpha = 0.14f)
+                                    )
+                                } else {
+                                    listOf(
+                                        Color.White.copy(alpha = 0.36f),
+                                        Color.Transparent
+                                    )
+                                }
+                            )
                         )
-                    } else {
-                        listOf(
-                            if (colors.isDark) Color(0xFF194B63).copy(alpha = 0.18f) else Color.White.copy(alpha = 0.42f),
-                            Color.Transparent
+                        .border(
+                            width = if (isActive) 0.9.dp else 0.6.dp,
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = if (isActive) 0.78f else 0.36f),
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.16f)
+                                )
+                            ),
+                            shape = CircleShape
                         )
-                    },
-                    center = Offset(10f, 8f)
-                )
-            )
-            .border(
-                width = if (isActive) 0.9.dp else 0.6.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        if (colors.isDark) {
-                            colors.accentPrimary.copy(alpha = if (isActive) 0.52f else 0.22f)
-                        } else {
-                            Color.White.copy(alpha = if (isActive) 0.78f else 0.36f)
-                        },
-                        Color.Transparent,
-                        Color.Black.copy(alpha = if (colors.isDark) 0.45f else 0.16f)
-                    )
-                ),
-                shape = CircleShape
+                }
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -998,12 +989,12 @@ private fun Dock3DIcon(
             tint = primaryColor,
             modifier = Modifier.size(size)
         )
-        // Layer 4: Top-left 3D specular gloss edge highlight (aqua crystal in Dark Mode)
+        // Layer 4: Top-left 3D specular gloss edge highlight (zero white highlight in Dark Mode)
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = if (colors.isDark) {
-                colors.accentPrimary.copy(alpha = if (isActive) 0.32f else 0.14f)
+                colors.accentPrimary.copy(alpha = if (isActive) 0.28f else 0.12f)
             } else {
                 Color.White.copy(alpha = if (isActive) 0.44f else 0.24f)
             },
@@ -1042,10 +1033,21 @@ private fun GlassSideNavigationRail(
             .navigationBarsPadding()
             .padding(vertical = 12.dp, horizontal = 10.dp),
         shape = RoundedCornerShape(28.dp),
-        tintColor = if (colors.isDark) Color(0xFF0D131A) else Color(0xFFF6F9FC),
-        accentBorder = if (colors.isDark) Color(0xFFE2E8F0).copy(alpha = 0.34f) else Color.White,
+        tintColor = if (colors.isDark) Color(0xFF06080C) else Color(0xFFF6F9FC),
+        accentBorder = if (colors.isDark) Color(0xFF2D3644) else Color.White,
         waterTextureIntensity = 0.0f
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(28.dp))
+                .drawBehind {
+                    drawDock3DSurfaceTexture(
+                        isDark = colors.isDark,
+                        cornerRadiusPx = 28.dp.toPx()
+                    )
+                }
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()

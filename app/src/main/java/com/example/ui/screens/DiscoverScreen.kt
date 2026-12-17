@@ -321,14 +321,6 @@ fun DiscoverScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            if (selected) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(colors.accentPrimary)
-                                )
-                            }
                             Text(
                                 text = category.label,
                                 style = MaterialTheme.typography.labelLarge,
@@ -869,7 +861,7 @@ private fun CompactRecentPlayCard(
                         Icon(
                             imageVector = if (isActive && isPlaying) AuraIcons.Pause else AuraIcons.Play,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = if (colors.isDark) colors.accentPrimary else Color.White,
                             modifier = Modifier.size(11.dp)
                         )
                     }
@@ -993,9 +985,9 @@ private fun AuraPlay3DTitle(
     val frontFaceBrush = if (colors.isDark) {
         Brush.verticalGradient(
             colors = listOf(
-                Color.White,
-                Color(0xFFE0FAFF),
-                Color(0xFF66E8FF)
+                Color(0xFF9DF7FF),
+                colors.accentPrimary,
+                colors.accentEmerald
             )
         )
     } else {
@@ -1103,54 +1095,53 @@ private fun AuraPlay3DMusicIcon(
                 )
                 .clip(CircleShape)
                 .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.92f),
-                            colors.accentPrimary,
-                            colors.accentEmerald,
-                            midSphereDeep
-                        ),
-                        center = Offset(24f, 18f),
-                        radius = 128f
+                    Brush.verticalGradient(
+                        colors = if (colors.isDark) {
+                            listOf(
+                                Color(0xFF1A4F68),
+                                Color(0xFF0A2433),
+                                Color(0xFF030B12)
+                            )
+                        } else {
+                            listOf(
+                                Color(0xFF28B8DC),
+                                colors.accentPrimary,
+                                colors.accentEmerald,
+                                midSphereDeep
+                            )
+                        }
                     )
                 )
                 .drawWithContent {
                     drawContent()
-                    // Curved upper-left convex 3D specular gloss dome
+                    // Subtle top convex bevel sheen (deep aqua in Dark Mode — zero white dots/glare)
                     drawOval(
                         brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.68f),
-                                Color.White.copy(alpha = 0.14f),
-                                Color.Transparent
-                            ),
+                            colors = if (colors.isDark) {
+                                listOf(
+                                    colors.accentPrimary.copy(alpha = 0.24f),
+                                    Color.Transparent
+                                )
+                            } else {
+                                listOf(
+                                    Color.White.copy(alpha = 0.36f),
+                                    Color.Transparent
+                                )
+                            },
                             startY = 0f,
-                            endY = size.height * 0.48f
+                            endY = size.height * 0.44f
                         ),
                         topLeft = Offset(size.width * 0.16f, size.height * 0.06f),
-                        size = Size(size.width * 0.68f, size.height * 0.36f)
-                    )
-                    // Bottom-right subtle reflected caustic bounce light
-                    drawOval(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color(0xFFE0FAFF).copy(alpha = 0.34f)
-                            ),
-                            startY = size.height * 0.72f,
-                            endY = size.height
-                        ),
-                        topLeft = Offset(size.width * 0.24f, size.height * 0.76f),
-                        size = Size(size.width * 0.52f, size.height * 0.18f)
+                        size = Size(size.width * 0.68f, size.height * 0.34f)
                     )
                 }
                 .border(
                     width = 1.25.dp,
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.92f),
-                            colors.accentPrimary.copy(alpha = 0.55f),
-                            Color.Black.copy(alpha = 0.35f)
+                            if (colors.isDark) colors.accentPrimary.copy(alpha = 0.68f) else Color.White.copy(alpha = 0.85f),
+                            colors.accentPrimary.copy(alpha = 0.42f),
+                            Color.Black.copy(alpha = if (colors.isDark) 0.72f else 0.35f)
                         )
                     ),
                     shape = CircleShape
@@ -1161,7 +1152,7 @@ private fun AuraPlay3DMusicIcon(
             Icon(
                 imageVector = AuraIcons.MusicNote,
                 contentDescription = null,
-                tint = Color.Black.copy(alpha = 0.45f),
+                tint = Color.Black.copy(alpha = if (colors.isDark) 0.72f else 0.45f),
                 modifier = Modifier
                     .size(22.dp)
                     .offset(x = 1.4.dp, y = 2.6.dp)
@@ -1184,18 +1175,18 @@ private fun AuraPlay3DMusicIcon(
                     .size(22.dp)
                     .offset(x = 0.45.dp, y = 0.85.dp)
             )
-            // 3D. Front sculpted glossy white face
+            // 3D. Front sculpted 3D music note face (luminous cyan in Dark Mode, crisp white in Light Mode)
             Icon(
                 imageVector = AuraIcons.MusicNote,
                 contentDescription = null,
-                tint = Color.White,
+                tint = if (colors.isDark) colors.accentPrimary else Color.White,
                 modifier = Modifier.size(22.dp)
             )
             // 3E. Top-left 3D specular rim glint
             Icon(
                 imageVector = AuraIcons.MusicNote,
                 contentDescription = null,
-                tint = Color(0xFFE8FDFF).copy(alpha = 0.65f),
+                tint = if (colors.isDark) colors.accentEmerald.copy(alpha = 0.45f) else Color(0xFFE8FDFF).copy(alpha = 0.55f),
                 modifier = Modifier
                     .size(22.dp)
                     .offset(x = (-0.45).dp, y = (-0.55).dp)

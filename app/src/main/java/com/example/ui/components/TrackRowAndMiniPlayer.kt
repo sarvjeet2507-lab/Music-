@@ -106,7 +106,7 @@ fun GlassTrackRow(
                             AnimatedWaveformBars(
                                 isPlaying = isPlaying,
                                 ecoMode = ecoMode,
-                                barColor = Color.White
+                                barColor = if (colors.isDark) colors.accentPrimary else Color.White
                             )
                         }
                     }

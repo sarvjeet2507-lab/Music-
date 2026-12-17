@@ -48,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -68,6 +69,7 @@ import com.example.player.RepeatModeState
 import com.example.player.SoundQualityProfile
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.PureWaterLiquidDroplet
+import com.example.ui.components.drawDock3DSurfaceTexture
 import com.example.ui.components.formatAlbumDuration
 import com.example.ui.components.formatBytesMb
 import com.example.ui.components.formatTimeMs
@@ -984,43 +986,30 @@ private fun LiquidWaterThemeSwitcher(
             .then(
                 if (liquidGlass && !isLowPowerMode) {
                     Modifier.shadow(
-                        elevation = if (colors.isDark) 8.dp else 10.dp,
+                        elevation = if (colors.isDark) 10.dp else 10.dp,
                         shape = RoundedCornerShape(26.dp),
-                        ambientColor = if (colors.isDark) Color(0xFFE2E8F0).copy(alpha = 0.14f) else Color(0xFF0F172A).copy(alpha = 0.14f),
-                        spotColor = if (colors.isDark) Color(0xFFCBD5E1).copy(alpha = 0.12f) else Color(0xFF0F172A).copy(alpha = 0.10f)
+                        ambientColor = if (colors.isDark) Color.Black.copy(alpha = 0.85f) else Color(0xFF0F172A).copy(alpha = 0.14f),
+                        spotColor = if (colors.isDark) Color.Black.copy(alpha = 0.78f) else Color(0xFF0F172A).copy(alpha = 0.10f)
                     )
                 } else Modifier
             ),
         shape = RoundedCornerShape(26.dp),
-        tintColor = if (colors.isDark) Color(0xFF0D131A) else Color(0xFFF6F9FC),
+        tintColor = if (colors.isDark) Color(0xFF06080C) else Color(0xFFF6F9FC),
         borderWidth = 1.35.dp,
-        accentBorder = if (colors.isDark) Color(0xFFE2E8F0).copy(alpha = 0.34f) else Color.White,
+        accentBorder = if (colors.isDark) Color(0xFF2D3644) else Color.White,
         waterTextureIntensity = 0.0f
     ) {
-        // 3D White sculpted ceramic-glass finish inside Theme Switcher Dock (without water image)
+        // 3D Black carbon-obsidian texture (Dark Mode) / 3D White ceramic-satin texture (Light Mode)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(RoundedCornerShape(26.dp))
-                .background(
-                    Brush.verticalGradient(
-                        colors = if (colors.isDark) {
-                            listOf(
-                                Color(0x28F8FAFC),
-                                Color(0x12CBD5E1),
-                                Color(0x3604070B),
-                                Color(0x1CE2E8F0)
-                            )
-                        } else {
-                            listOf(
-                                Color(0xFFFFFFFF),
-                                Color(0xFFF5F8FC),
-                                Color(0xFFE4ECF4),
-                                Color(0xFFF2F6FA)
-                            )
-                        }
+                .drawBehind {
+                    drawDock3DSurfaceTexture(
+                        isDark = colors.isDark,
+                        cornerRadiusPx = 26.dp.toPx()
                     )
-                )
+                }
         )
 
         BoxWithConstraints(
@@ -1076,7 +1065,7 @@ private fun LiquidWaterThemeSwitcher(
                             text = mode.label,
                             style = MaterialTheme.typography.labelLarge,
                             color = when {
-                                isHighlighted && colors.isDark -> Color.White
+                                isHighlighted && colors.isDark -> colors.accentPrimary
                                 isHighlighted -> Color(0xFF0F172A)
                                 colors.isDark -> colors.textSecondary
                                 else -> Color(0xFF475569)

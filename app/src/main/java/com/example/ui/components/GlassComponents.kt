@@ -516,8 +516,92 @@ private fun DrawScope.drawSuperWaterDropletTexture(
 }
 
 /**
- * Draws sculpted 3D pearl-white water-bead volume with smooth cylindrical curvature and
- * soft lower depth shadow—no harsh white glare or spotlight dots.
+ * Draws sculpted 3D surface color and micro-brushed tactile texture inside the Dock, Side Rail,
+ * and Theme Switcher: 3D Obsidian-Black carbon texture in Dark Mode (zero white dots/glare) and
+ * 3D Ceramic-White satin texture in Light Mode. Zero idle animations, 100% GPU-cached draws.
+ */
+fun DrawScope.drawDock3DSurfaceTexture(
+    isDark: Boolean,
+    cornerRadiusPx: Float
+) {
+    val w = size.width
+    val h = size.height
+    if (w <= 4f || h <= 4f) return
+
+    // 1. Multi-stop 3D sculpted chassis body (3D Obsidian Black vs 3D Ceramic White)
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            colors = if (isDark) {
+                listOf(
+                    Color(0xFF171C24), // top dark titanium bevel ridge
+                    Color(0xFF0A0D12), // upper obsidian slope
+                    Color(0xFF020305), // deep recessed black core
+                    Color(0xFF10141B)  // lower 3D rim lift
+                )
+            } else {
+                listOf(
+                    Color(0xFFFFFFFF), // luminous 3D ceramic top
+                    Color(0xFFF5F8FC), // clean satin white mid
+                    Color(0xFFE3EBF4), // sculpted lower shadow slope
+                    Color(0xFFF1F6FB)  // bottom reflected bevel
+                )
+            }
+        ),
+        cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx)
+    )
+
+    // 2. Tactile 3D diagonal micro-brushed texture ridges (carbon-black in Dark Mode, satin-white in Light Mode)
+    val stepPx = 5.5.dp.toPx().coerceAtLeast(10f)
+    val ridgeColor = if (isDark) Color(0xFF232A36).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.42f)
+    val grooveColor = if (isDark) Color(0xFF000000).copy(alpha = 0.50f) else Color(0xFFCBD5E1).copy(alpha = 0.22f)
+    val ridgeStroke = 1.0.dp.toPx()
+    var x = -h
+    while (x < w + h) {
+        drawLine(
+            color = ridgeColor,
+            start = Offset(x, h),
+            end = Offset(x + h * 0.85f, 0f),
+            strokeWidth = ridgeStroke
+        )
+        drawLine(
+            color = grooveColor,
+            start = Offset(x + stepPx * 0.45f, h),
+            end = Offset(x + stepPx * 0.45f + h * 0.85f, 0f),
+            strokeWidth = ridgeStroke * 0.8f
+        )
+        x += stepPx
+    }
+
+    // 3. Recessed 3D inner cavity shadow & sculpted inner bevel rim (zero white haze in Dark Mode)
+    val inset = 1.6.dp.toPx()
+    val innerCorner = (cornerRadiusPx - inset).coerceAtLeast(6f)
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            colors = if (isDark) {
+                listOf(
+                    Color(0xFF2A3342).copy(alpha = 0.55f),
+                    Color.Transparent,
+                    Color(0xFF000000).copy(alpha = 0.85f)
+                )
+            } else {
+                listOf(
+                    Color.White.copy(alpha = 0.92f),
+                    Color.Transparent,
+                    Color(0xFF94A3B8).copy(alpha = 0.34f)
+                )
+            }
+        ),
+        topLeft = Offset(inset, inset),
+        size = Size((w - inset * 2f).coerceAtLeast(1f), (h - inset * 2f).coerceAtLeast(1f)),
+        cornerRadius = CornerRadius(innerCorner, innerCorner),
+        style = Stroke(width = 1.25.dp.toPx())
+    )
+}
+
+/**
+ * Draws sculpted 3D volume and tactile brushed texture inside the sliding Dock & Theme Switcher pill:
+ * 3D Black sculpted obsidian-carbon bead in Dark Mode (zero white dots/spots) and
+ * 3D White satin-ceramic bead in Light Mode.
  */
 private fun DrawScope.drawBubble3DWaterVolume(
     isDark: Boolean,
@@ -528,33 +612,57 @@ private fun DrawScope.drawBubble3DWaterVolume(
     val h = size.height
     if (w <= 4f || h <= 4f) return
     val factor = (boostScale / 4.0f).coerceIn(0.6f, 1.2f)
-    val driftX = sin(refractionPhase) * w * 0.10f
+    val driftX = sin(refractionPhase) * w * 0.12f
 
-    val pearlTop = if (isDark) Color(0xFFF8FAFC) else Color.White
-    val pearlMid = if (isDark) Color(0xFFCBD5E1) else Color(0xFFEAF0F6)
-    val depthShade = if (isDark) Color(0xFF090E14) else Color(0xFF94A3B8)
-
-    // 1. Sculpted 3D Pearl-White Volumetric Dome (soft top-left volume -> curved 3D lower depth)
+    // 1. Smooth cylindrical 3D depth shading (linear sweep—zero circular spotlight dots)
     drawRect(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                pearlTop.copy(alpha = (if (isDark) 0.18f else 0.56f) * factor),
-                pearlMid.copy(alpha = (if (isDark) 0.12f else 0.34f) * factor),
-                Color.Transparent,
-                depthShade.copy(alpha = (if (isDark) 0.30f else 0.22f) * factor)
-            ),
-            center = Offset(w * 0.38f + driftX * 0.25f, h * 0.30f),
-            radius = maxOf(w, h) * 0.84f
+        brush = Brush.verticalGradient(
+            colors = if (isDark) {
+                listOf(
+                    Color(0xFF27303D).copy(alpha = 0.42f * factor),
+                    Color(0xFF10151D).copy(alpha = 0.28f * factor),
+                    Color(0xFF020305).copy(alpha = 0.58f * factor)
+                )
+            } else {
+                listOf(
+                    Color.White.copy(alpha = 0.62f * factor),
+                    Color(0xFFEFF4FA).copy(alpha = 0.30f * factor),
+                    Color(0xFF94A3B8).copy(alpha = 0.22f * factor)
+                )
+            }
         )
     )
 
-    // 2. Subtle Smooth 3D Motion Shading Band (glides silently when sliding, still at rest)
+    // 2. Fine tactile 3D brushed micro-texture inside the bead
+    val stepPx = 5.dp.toPx().coerceAtLeast(9f)
+    val texHighlight = if (isDark) Color(0xFF2D3646).copy(alpha = 0.22f * factor) else Color.White.copy(alpha = 0.46f * factor)
+    val texShadow = if (isDark) Color(0xFF000000).copy(alpha = 0.45f * factor) else Color(0xFFCBD5E1).copy(alpha = 0.20f * factor)
+    var x = -h
+    while (x < w + h) {
+        drawLine(
+            color = texHighlight,
+            start = Offset(x, h),
+            end = Offset(x + h * 0.75f, 0f),
+            strokeWidth = 0.9.dp.toPx()
+        )
+        drawLine(
+            color = texShadow,
+            start = Offset(x + stepPx * 0.48f, h),
+            end = Offset(x + stepPx * 0.48f + h * 0.75f, 0f),
+            strokeWidth = 0.8.dp.toPx()
+        )
+        x += stepPx
+    }
+
+    // 3. Subtle smooth 3D motion shading ribbon (glides only while dragging/switching, 0 idle ticks)
+    val bandTone = if (isDark) Color(0xFF333E4E) else Color.White
+    val midBandTone = if (isDark) Color(0xFF1A212C) else Color(0xFFEAF0F6)
     drawRect(
         brush = Brush.linearGradient(
             colors = listOf(
                 Color.Transparent,
-                pearlTop.copy(alpha = (if (isDark) 0.08f else 0.18f) * factor),
-                pearlMid.copy(alpha = (if (isDark) 0.06f else 0.12f) * factor),
+                bandTone.copy(alpha = (if (isDark) 0.16f else 0.24f) * factor),
+                midBandTone.copy(alpha = (if (isDark) 0.10f else 0.14f) * factor),
                 Color.Transparent
             ),
             start = Offset(w * 0.10f + driftX, 0f),
@@ -564,8 +672,8 @@ private fun DrawScope.drawBubble3DWaterVolume(
 }
 
 /**
- * Draws sculpted 3D bevel curvature and soft lower contact shadow on the 3D white water drop
- * without bright specular spotlight glare.
+ * Draws sculpted 3D bevel curvature and lower contact shadow on the 3D Black / 3D White sliding bead
+ * with zero white dot glare.
  */
 private fun DrawScope.drawBubble3DSpecularOptics(
     isDark: Boolean,
@@ -576,19 +684,19 @@ private fun DrawScope.drawBubble3DSpecularOptics(
     if (w <= 4f || h <= 4f) return
     val factor = (boostScale / 4.0f).coerceIn(0.6f, 1.2f)
 
-    val softEdge = if (isDark) Color(0xFF94A3B8) else Color(0xFFCBD5E1)
-    val contactShadow = if (isDark) Color(0xFF03060A) else Color(0xFF64748B)
+    val topBevel = if (isDark) Color(0xFF3E4A5C) else Color.White
+    val contactShadow = if (isDark) Color(0xFF000000) else Color(0xFF64748B)
 
-    // 3. Soft Lower 3D Contact Depth Arc (lifts the 3D white bead off the Dock surface)
-    val rimPad = 3.0.dp.toPx()
+    // 1. Lower 3D Contact Depth Arc (lifts the 3D bead physically above the Dock track)
+    val rimPad = 2.8.dp.toPx()
     val arcW = (w - rimPad * 2f).coerceAtLeast(8f)
     val arcH = (h - rimPad * 2f).coerceAtLeast(8f)
     drawArc(
         brush = Brush.horizontalGradient(
             colors = listOf(
                 Color.Transparent,
-                contactShadow.copy(alpha = (if (isDark) 0.38f else 0.24f) * factor),
-                softEdge.copy(alpha = (if (isDark) 0.20f else 0.18f) * factor),
+                contactShadow.copy(alpha = (if (isDark) 0.72f else 0.24f) * factor),
+                topBevel.copy(alpha = (if (isDark) 0.22f else 0.22f) * factor),
                 Color.Transparent
             )
         ),
@@ -600,15 +708,15 @@ private fun DrawScope.drawBubble3DSpecularOptics(
         style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
     )
 
-    // 4. Sculpted 3D Inner Bevel Rim
-    val inset = 1.8.dp.toPx()
+    // 2. Sculpted 3D Inner Bevel Rim
+    val inset = 1.7.dp.toPx()
     val ringCorner = ((h - inset * 2f) / 2f).coerceAtLeast(8f)
     drawRoundRect(
         brush = Brush.verticalGradient(
             colors = listOf(
-                softEdge.copy(alpha = (if (isDark) 0.32f else 0.42f) * factor),
+                topBevel.copy(alpha = (if (isDark) 0.44f else 0.85f) * factor),
                 Color.Transparent,
-                contactShadow.copy(alpha = (if (isDark) 0.36f else 0.24f) * factor)
+                contactShadow.copy(alpha = (if (isDark) 0.65f else 0.24f) * factor)
             )
         ),
         topLeft = Offset(inset, inset),
@@ -620,8 +728,8 @@ private fun DrawScope.drawBubble3DSpecularOptics(
 
 /**
  * Pure Crystal-Clear Sliding Liquid Glass Droplet Lens.
- * Setting [bubble3D] = true renders a pure colorless crystal water drop resting on mirror/white glass,
- * optimized for 0% idle CPU/GPU/battery drain and deferred draw-phase motion updates.
+ * Setting [bubble3D] = true renders a sculpted 3D Black carbon-obsidian bead in Dark Mode
+ * and a 3D White ceramic-satin bead in Light Mode, optimized for 0% idle CPU/GPU/battery drain.
  */
 @Composable
 fun PureWaterLiquidDroplet(
@@ -675,17 +783,17 @@ fun PureWaterLiquidDroplet(
                     bubble3D && liquidGlass -> Brush.verticalGradient(
                         colors = if (colors.isDark) {
                             listOf(
-                                Color(0x38F1F5F9),
-                                Color(0x1ECBD5E1),
-                                Color(0x14475569),
-                                Color(0x2894A3B8)
+                                Color(0xFF202732),
+                                Color(0xFF10151D),
+                                Color(0xFF040609),
+                                Color(0xFF171D26)
                             )
                         } else {
                             listOf(
-                                Color(0xE8FFFFFF),
-                                Color(0xCCF5F8FC),
-                                Color(0xB8E6EEF6),
-                                Color(0xD8F8FAFC)
+                                Color(0xFFFFFFFF),
+                                Color(0xFFF5F8FC),
+                                Color(0xFFE5EDF5),
+                                Color(0xFFF8FAFC)
                             )
                         }
                     )
@@ -785,17 +893,17 @@ fun PureWaterLiquidDroplet(
                     bubble3D && liquidGlass -> Brush.linearGradient(
                         colors = if (colors.isDark) {
                             listOf(
-                                Color(0xFFE2E8F0).copy(alpha = 0.56f),
-                                Color(0xFF94A3B8).copy(alpha = 0.34f),
-                                Color(0xFF334155).copy(alpha = 0.36f),
-                                Color(0xFFCBD5E1).copy(alpha = 0.48f)
+                                Color(0xFF3E4A5C),
+                                Color(0xFF222934),
+                                Color(0xFF07090D),
+                                Color(0xFF2C3543)
                             )
                         } else {
                             listOf(
-                                Color(0xFFFFFFFF).copy(alpha = 0.96f),
-                                Color(0xFFE2E8F0).copy(alpha = 0.78f),
-                                Color(0xFF94A3B8).copy(alpha = 0.54f),
-                                Color(0xFFF1F5F9).copy(alpha = 0.88f)
+                                Color(0xFFFFFFFF).copy(alpha = 0.98f),
+                                Color(0xFFE2E8F0).copy(alpha = 0.80f),
+                                Color(0xFF94A3B8).copy(alpha = 0.56f),
+                                Color(0xFFF1F5F9).copy(alpha = 0.90f)
                             )
                         }
                     )
