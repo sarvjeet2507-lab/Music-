@@ -25,7 +25,8 @@ object SaavnCatalogApi {
     data class SaavnTrackWithMeta(
         val track: TrackEntity,
         val year: Int = 0,
-        val playCount: Long = 0L
+        val playCount: Long = 0L,
+        val releaseDate: String = ""
     )
 
     fun searchSongs(
@@ -236,7 +237,8 @@ object SaavnCatalogApi {
                 .replaceFirstChar { it.uppercase() }
             val genericFeedLabels = setOf(
                 "", "all songs", "2026 all songs", "2000s all songs", "50s–90s all songs",
-                "new & trending", "trending", "music", "search", "singer hits", "full song", "album"
+                "new & trending", "trending", "music",
+                "search", "singer hits", "full song", "album"
             )
             val resolvedGenre = if (genreLabel.trim().lowercase() in genericFeedLabels && language.isNotBlank()) {
                 language
@@ -244,8 +246,10 @@ object SaavnCatalogApi {
                 genreLabel.ifBlank { language.ifBlank { "Music" } }
             }
             val artUrl = upgradeArtworkUrl(obj.optString("image", ""))
+            val releaseDate = (moreInfo?.optString("release_date", "")?.trim().orEmpty()
+                .ifBlank { obj.optString("release_date", "").trim() })
             val year = obj.optString("year", "").trim().take(4).toIntOrNull()
-                ?: moreInfo?.optString("release_date", "")?.trim()?.take(4)?.toIntOrNull()
+                ?: releaseDate.take(4).toIntOrNull()
                 ?: 0
             val playCount = obj.optString("play_count", "").trim().replace(",", "").toLongOrNull()
                 ?: moreInfo?.optString("play_count", "")?.trim()?.replace(",", "")?.toLongOrNull()
@@ -265,7 +269,14 @@ object SaavnCatalogApi {
                 addedAt = now - i
             )
             if (!TrackCategoryMatcher.isBhaktiTrack(candidate)) {
-                tracks.add(SaavnTrackWithMeta(track = candidate, year = year, playCount = playCount))
+                tracks.add(
+                    SaavnTrackWithMeta(
+                        track = candidate,
+                        year = year,
+                        playCount = playCount,
+                        releaseDate = releaseDate
+                    )
+                )
             }
         }
         return tracks

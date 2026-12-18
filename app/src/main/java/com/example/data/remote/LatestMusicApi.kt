@@ -12,6 +12,41 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+
+object CurrentMonthCatalogInfo {
+    private val monthFullFormatter = SimpleDateFormat("MMMM", Locale.US)
+    private val monthShortFormatter = SimpleDateFormat("MMM", Locale.US)
+
+    val year: Int
+        get() = Calendar.getInstance().get(Calendar.YEAR)
+
+    val monthNumber: Int
+        get() = Calendar.getInstance().get(Calendar.MONTH) + 1
+
+    val yearMonthPrefix: String
+        get() = String.format(Locale.US, "%04d-%02d", year, monthNumber)
+
+    val monthFull: String
+        get() = monthFullFormatter.format(Calendar.getInstance().time)
+
+    val monthShort: String
+        get() = monthShortFormatter.format(Calendar.getInstance().time)
+
+    val monthQueryFull: String
+        get() = monthFull.lowercase(Locale.US)
+
+    val monthQueryShort: String
+        get() = monthShort.lowercase(Locale.US)
+
+    val monthYearShort: String
+        get() = "$monthShort $year"
+
+    val monthYearFull: String
+        get() = "$monthFull $year"
+}
 
 enum class SongEra(val label: String, val shortLabel: String) {
     ALL("All Era (1950s–2026)", "All Era"),
@@ -172,13 +207,16 @@ class LatestMusicApi(
                     else -> "week"
                 }
                 coroutineScope {
-                    val s1 = async { SaavnCatalogApi.searchSongs(primaryQ, "New & Trending", category.fallbackArtKey, limit = 30, page = saavnPage) }
-                    val s2 = async { SaavnCatalogApi.searchSongs(secondaryQ, "New & Trending", category.fallbackArtKey, limit = 30, page = saavnPage) }
-                    val s3 = async { SaavnCatalogApi.searchSongs(tertiaryQ, "New & Trending", category.fallbackArtKey, limit = 25, page = saavnPage) }
-                    val s4 = async { SaavnCatalogApi.searchSongs(quaternaryQ, "New & Trending", category.fallbackArtKey, limit = 25, page = saavnPage) }
+                    val s1 = async { SaavnCatalogApi.searchSongsWithMeta(primaryQ, "New & Trending", category.fallbackArtKey, limit = 30, page = saavnPage) }
+                    val s2 = async { SaavnCatalogApi.searchSongsWithMeta(secondaryQ, "New & Trending", category.fallbackArtKey, limit = 30, page = saavnPage) }
+                    val s3 = async { SaavnCatalogApi.searchSongsWithMeta(tertiaryQ, "New & Trending", category.fallbackArtKey, limit = 25, page = saavnPage) }
+                    val s4 = async { SaavnCatalogApi.searchSongsWithMeta(quaternaryQ, "New & Trending", category.fallbackArtKey, limit = 25, page = saavnPage) }
                     val a1 = async { fetchAudiusTrending(genre = null, genreLabel = "Trending", fallbackArtKey = category.fallbackArtKey, limit = 24, time = timeWindow) }
                     val sp = async { spotifyApi?.searchTracks(primaryQ, limit = 15).orEmpty() }
-                    rawBatch.addAll(interleaveLists(listOf(s1.await(), s2.await(), s3.await(), s4.await(), a1.await(), sp.await())))
+                    val rankedSaavn = rankMonthMetaTracks(
+                        interleaveMetaLists(listOf(s1.await(), s2.await(), s3.await(), s4.await()))
+                    )
+                    rawBatch.addAll(interleaveLists(listOf(rankedSaavn, a1.await(), sp.await())))
                 }
             }
 
@@ -208,29 +246,57 @@ class LatestMusicApi(
             MusicCategory.REGIONAL_MIX,
             MusicCategory.WORKOUT_GYM -> {
                 coroutineScope {
-                    val saavn1 = async {
-                        SaavnCatalogApi.searchSongs(primaryQ, genreLabel = displayGenre, fallbackArtKey = category.fallbackArtKey, limit = 35, page = saavnPage)
-                    }
-                    val saavn2 = async {
-                        SaavnCatalogApi.searchSongs(secondaryQ, genreLabel = displayGenre, fallbackArtKey = category.fallbackArtKey, limit = 30, page = saavnPage)
-                    }
-                    val saavn3 = async {
-                        SaavnCatalogApi.searchSongs(tertiaryQ, genreLabel = displayGenre, fallbackArtKey = category.fallbackArtKey, limit = 25, page = saavnPage)
-                    }
-                    val saavn4 = async {
-                        SaavnCatalogApi.searchSongs(quaternaryQ, genreLabel = displayGenre, fallbackArtKey = category.fallbackArtKey, limit = 20, page = saavnPage)
-                    }
-                    val audiusPrimary = async {
-                        fetchAudiusSearch(query = primaryQ, genreLabel = displayGenre, fallbackArtKey = category.fallbackArtKey, limit = 16)
-                    }
-                    val spotifyDef = async {
-                        spotifyApi?.searchTracks(primaryQ, limit = 15).orEmpty()
-                    }
+                    if (effectiveEra == SongEra.NEW) {
+                        val saavn1 = async {
+                            SaavnCatalogApi.searchSongsWithMeta(primaryQ, genreLabel = displayGenre, fallbackArtKey = category.fallbackArtKey, limit = 35, page = saavnPage)
+                        }
+                        val saavn2 = async {
+                            SaavnCatalogApi.searchSongsWithMeta(secondaryQ, genreLabel = displayGenre, fallbackArtKey = category.fallbackArtKey, limit = 30, page = saavnPage)
+                        }
+                        val saavn3 = async {
+                            SaavnCatalogApi.searchSongsWithMeta(tertiaryQ, genreLabel = displayGenre, fallbackArtKey = category.fallbackArtKey, limit = 25, page = saavnPage)
+                        }
+                        val saavn4 = async {
+                            SaavnCatalogApi.searchSongsWithMeta(quaternaryQ, genreLabel = displayGenre, fallbackArtKey = category.fallbackArtKey, limit = 20, page = saavnPage)
+                        }
+                        val audiusPrimary = async {
+                            fetchAudiusSearch(query = primaryQ, genreLabel = displayGenre, fallbackArtKey = category.fallbackArtKey, limit = 16)
+                        }
+                        val spotifyDef = async {
+                            spotifyApi?.searchTracks(primaryQ, limit = 15).orEmpty()
+                        }
 
-                    // Interleave across all 4 queries so every language/era has deep, diverse, non-repeating hits
-                    rawBatch.addAll(interleaveLists(listOf(saavn1.await(), saavn2.await(), saavn3.await(), saavn4.await())))
-                    rawBatch.addAll(audiusPrimary.await())
-                    rawBatch.addAll(spotifyDef.await())
+                        val rankedSaavn = rankMonthMetaTracks(
+                            interleaveMetaLists(listOf(saavn1.await(), saavn2.await(), saavn3.await(), saavn4.await()))
+                        )
+                        rawBatch.addAll(rankedSaavn)
+                        rawBatch.addAll(audiusPrimary.await())
+                        rawBatch.addAll(spotifyDef.await())
+                    } else {
+                        val saavn1 = async {
+                            SaavnCatalogApi.searchSongs(primaryQ, genreLabel = displayGenre, fallbackArtKey = category.fallbackArtKey, limit = 35, page = saavnPage)
+                        }
+                        val saavn2 = async {
+                            SaavnCatalogApi.searchSongs(secondaryQ, genreLabel = displayGenre, fallbackArtKey = category.fallbackArtKey, limit = 30, page = saavnPage)
+                        }
+                        val saavn3 = async {
+                            SaavnCatalogApi.searchSongs(tertiaryQ, genreLabel = displayGenre, fallbackArtKey = category.fallbackArtKey, limit = 25, page = saavnPage)
+                        }
+                        val saavn4 = async {
+                            SaavnCatalogApi.searchSongs(quaternaryQ, genreLabel = displayGenre, fallbackArtKey = category.fallbackArtKey, limit = 20, page = saavnPage)
+                        }
+                        val audiusPrimary = async {
+                            fetchAudiusSearch(query = primaryQ, genreLabel = displayGenre, fallbackArtKey = category.fallbackArtKey, limit = 16)
+                        }
+                        val spotifyDef = async {
+                            spotifyApi?.searchTracks(primaryQ, limit = 15).orEmpty()
+                        }
+
+                        // Interleave across all 4 queries so every language/era has deep, diverse, non-repeating hits
+                        rawBatch.addAll(interleaveLists(listOf(saavn1.await(), saavn2.await(), saavn3.await(), saavn4.await())))
+                        rawBatch.addAll(audiusPrimary.await())
+                        rawBatch.addAll(spotifyDef.await())
+                    }
                 }
                 if (rawBatch.size < 14) {
                     rawBatch.addAll(fetchAudiusSearch(query = secondaryQ, genreLabel = displayGenre, fallbackArtKey = category.fallbackArtKey, limit = 18))
@@ -300,8 +366,7 @@ class LatestMusicApi(
         val finalTracks = when {
             strictExclude -> strictlyUniqueNew.take(limit)
             strictlyUniqueNew.isNotEmpty() -> {
-                if (refreshSeed > 0) strictlyUniqueNew.shuffled().take(limit)
-                else strictlyUniqueNew.take(limit)
+                if (refreshSeed > 0) strictlyUniqueNew.shuffled().take(limit) else strictlyUniqueNew.take(limit)
             }
             else -> {
                 // Only if every single track in a manual refresh overlapped, still return deduplicated fresh order
@@ -327,6 +392,42 @@ class LatestMusicApi(
         return out
     }
 
+    private fun interleaveMetaLists(
+        lists: List<List<SaavnCatalogApi.SaavnTrackWithMeta>>
+    ): List<SaavnCatalogApi.SaavnTrackWithMeta> {
+        val maxLen = lists.maxOfOrNull { it.size } ?: return emptyList()
+        val out = ArrayList<SaavnCatalogApi.SaavnTrackWithMeta>(lists.sumOf { it.size })
+        for (i in 0 until maxLen) {
+            for (list in lists) {
+                if (i < list.size) out.add(list[i])
+            }
+        }
+        return out
+    }
+
+    /**
+     * Prioritizes genuine current-month & current-year releases while preserving the interleaved
+     * multi-language order within each recency tier.
+     */
+    private fun rankMonthMetaTracks(
+        items: List<SaavnCatalogApi.SaavnTrackWithMeta>
+    ): List<TrackEntity> {
+        val currentYear = CurrentMonthCatalogInfo.year
+        val currentMonthPrefix = CurrentMonthCatalogInfo.yearMonthPrefix
+        return items
+            .mapIndexed { idx, item ->
+                val tier = when {
+                    item.releaseDate.startsWith(currentMonthPrefix) -> 0
+                    item.year >= currentYear -> 1
+                    item.year == currentYear - 1 -> 2
+                    else -> 3
+                }
+                Triple(tier, idx, item.track)
+            }
+            .sortedWith(compareBy<Triple<Int, Int, TrackEntity>> { it.first }.thenBy { it.second })
+            .map { it.third }
+    }
+
     private fun freshQueriesForCategory(
         category: MusicCategory,
         seed: Int,
@@ -340,16 +441,20 @@ class LatestMusicApi(
         category: MusicCategory,
         era: SongEra = SongEra.ALL
     ): List<Pair<String, String>> {
+        val monthFull = CurrentMonthCatalogInfo.monthQueryFull
+        val monthShort = CurrentMonthCatalogInfo.monthQueryShort
+        val year = CurrentMonthCatalogInfo.year
+
         return when (category) {
             MusicCategory.ALL_SONGS -> when (era) {
                 SongEra.NEW -> listOf(
-                    "new hindi bollywood song 2026" to "new punjabi hit song 2026",
-                    "new bhojpuri hit song 2026" to "new haryanvi song 2026",
-                    "new south indian hit song 2026" to "trending viral hits 2026",
-                    "new romantic love song 2026" to "new party dj dance song 2026",
-                    "english pop global hits 2026" to "desi hip hop rap 2026",
-                    "arijit singh diljit karan aujla 2026" to "pawan singh masoom sharma 2026",
-                    "new sad heartbreak song 2026" to "superhit movie bgm theme 2026"
+                    "new hindi song $monthFull $year" to "new punjabi hit song $monthFull $year",
+                    "new bhojpuri song $monthFull $year" to "new haryanvi song $monthFull $year",
+                    "new bollywood song $monthFull $year" to "new south indian hit song $monthFull $year",
+                    "new romantic love song $monthShort $year" to "new party dj dance song $monthShort $year",
+                    "english pop global hits $monthFull $year" to "desi hip hop rap $monthFull $year",
+                    "arijit singh diljit karan aujla $year" to "pawan singh masoom sharma $year",
+                    "new sad heartbreak song $year" to "superhit movie bgm theme $year"
                 )
                 SongEra.RETRO_2000S -> listOf(
                     "2000s bollywood hindi hits" to "2000s punjabi pop bhangra hits",
@@ -366,9 +471,9 @@ class LatestMusicApi(
                     "80s 90s retro bollywood evergreen" to "80s 90s retro global pop classic"
                 )
                 SongEra.ALL -> listOf(
-                    "hindi bollywood superhit song 2026" to "punjabi hit song diljit sidhu karan aujla",
-                    "bhojpuri superhit song pawan khesari" to "haryanvi hit song masoom sharma",
-                    "south indian superhit tamil telugu" to "old hindi 70s 80s 90s kishore kumar sanu",
+                    "new hindi bollywood song $monthFull $year" to "punjabi hit song diljit karan aujla $year",
+                    "bhojpuri superhit song pawan khesari $year" to "haryanvi hit song masoom sharma $year",
+                    "south indian superhit tamil telugu $year" to "old hindi 70s 80s 90s kishore kumar sanu",
                     "bollywood romantic love hits" to "party dj dance bollywood punjabi hits",
                     "arijit singh shreya ghoshal best songs" to "2000s kk atif aslam bollywood hits",
                     "superhit movie mass bgm kgf leo" to "english global pop hits weeknd ed sheeran",
@@ -379,13 +484,13 @@ class LatestMusicApi(
 
             MusicCategory.HINDI -> when (era) {
                 SongEra.NEW -> listOf(
-                    "new hindi song 2026" to "latest bollywood hits 2025 2026",
-                    "arijit singh new hindi 2025 2026" to "vishal mishra jubin nautiyal 2026",
-                    "december 2026 trending hindi song" to "new hindi romantic song 2025 2026",
-                    "shreya ghoshal darshan raval 2026" to "sachin jigar pritam latest hindi 2026",
-                    "bollywood blockbuster hits 2025 2026" to "armaan malik sachet parampara new",
-                    "new hindi party dance 2026" to "tanishk bagchi badshah hindi 2025 2026",
-                    "hindi heartbreak sad song 2026" to "b praak atif aslam latest hindi"
+                    "new hindi song $monthFull $year" to "latest bollywood song $monthFull $year",
+                    "arijit singh vishal mishra $monthShort $year" to "jubin nautiyal new hindi $year",
+                    "hindi trending song $monthFull $year" to "new hindi romantic song $monthShort $year",
+                    "shreya ghoshal darshan raval $year" to "sachin jigar pritam latest hindi $year",
+                    "bollywood blockbuster hits 2025 $year" to "armaan malik sachet parampara new",
+                    "new hindi party dance $year" to "tanishk bagchi badshah hindi $year",
+                    "hindi heartbreak sad song $year" to "b praak atif aslam latest hindi"
                 )
                 SongEra.RETRO_2000S -> listOf(
                     "2000s bollywood hindi hits" to "kk mohit chauhan 2000s hindi",
@@ -403,10 +508,10 @@ class LatestMusicApi(
                     "shah rukh khan 90s hindi hits" to "jagjit singh sadhana sargam classic"
                 )
                 SongEra.ALL -> listOf(
-                    "new hindi bollywood hit 2026" to "old hindi 60s 70s 90s kishore kumar",
-                    "arijit singh hindi hit 2026" to "kumar sanu udit narayan 90s hindi",
+                    "new hindi bollywood hit $monthFull $year" to "old hindi 60s 70s 90s kishore kumar",
+                    "arijit singh hindi hit $year" to "kumar sanu udit narayan 90s hindi",
                     "2000s kk mohit chauhan bollywood" to "lata mangeshkar mohammed rafi 60s classic",
-                    "latest hindi song 2025 2026" to "mukesh asha bhosle golden era",
+                    "latest hindi song $monthShort $year" to "mukesh asha bhosle golden era",
                     "shreya ghoshal sonu nigam hindi" to "vishal mishra jubin nautiyal hits",
                     "pritam a r rahman evergreen hits" to "atif aslam 2010s hindi romantic",
                     "hindi travel roadtrip songs" to "jagjit singh ghazal evergreen"
@@ -426,11 +531,11 @@ class LatestMusicApi(
 
             MusicCategory.BHOJPURI -> when (era) {
                 SongEra.NEW -> listOf(
-                    "new bhojpuri song 2026" to "pawan singh khesari lal 2025 2026",
-                    "latest bhojpuri hit song 2026" to "neelkamal singh shilpi raj 2026",
-                    "new bhojpuri dj party 2026" to "ritesh pandey new bhojpuri 2025 2026",
-                    "arvind akela kallu bhojpuri 2026" to "pramod premi gunjan singh bhojpuri",
-                    "samar singh ankush raja 2026" to "bhojpuri romantic trending 2026"
+                    "new bhojpuri song $monthFull $year" to "pawan singh khesari lal $monthFull $year",
+                    "latest bhojpuri hit song $monthShort $year" to "neelkamal singh shilpi raj $year",
+                    "new bhojpuri dj party $monthFull $year" to "ritesh pandey new bhojpuri $year",
+                    "arvind akela kallu bhojpuri $year" to "pramod premi gunjan singh bhojpuri",
+                    "samar singh ankush raja $year" to "bhojpuri romantic trending $year"
                 )
                 SongEra.RETRO_2000S -> listOf(
                     "2000s bhojpuri superhit movie songs" to "pawan singh 2010s classic bhojpuri",
@@ -444,8 +549,8 @@ class LatestMusicApi(
                     "classic bhojpuri birha vivah geet" to "ravi kishan old bhojpuri classic"
                 )
                 SongEra.ALL -> listOf(
-                    "pawan singh khesari lal bhojpuri 2026" to "manoj tiwari old bhojpuri hit",
-                    "new bhojpuri hit song 2026" to "sharda sinha classic bhojpuri",
+                    "pawan singh khesari lal bhojpuri $monthShort $year" to "manoj tiwari old bhojpuri hit",
+                    "new bhojpuri hit song $monthFull $year" to "sharda sinha classic bhojpuri",
                     "neelkamal singh shilpi raj bhojpuri" to "bhojpuri superhit dj song",
                     "bhojpuri romantic song" to "nirahua ritesh pandey bhojpuri",
                     "arvind akela kallu samar singh" to "kalpana patowary bharat sharma"
@@ -454,11 +559,11 @@ class LatestMusicApi(
 
             MusicCategory.PUNJABI -> when (era) {
                 SongEra.NEW -> listOf(
-                    "new punjabi song 2026" to "diljit dosanjh karan aujla 2025 2026",
-                    "latest punjabi hit 2026" to "sidhu moose wala shubh punjabi",
-                    "ap dhillon arjan dhillon 2026" to "cheema y prem dhillon punjabi 2026",
-                    "navaan sandhu tegi pannu 2026" to "guru randhawa harrdy sandhu 2026",
-                    "jordan sandhu mankirt aulakh 2026" to "ammy virk jassie gill new punjabi"
+                    "new punjabi song $monthFull $year" to "diljit dosanjh karan aujla $monthFull $year",
+                    "latest punjabi trending $monthShort $year" to "sidhu moose wala shubh punjabi",
+                    "ap dhillon arjan dhillon $monthShort $year" to "cheema y prem dhillon punjabi $year",
+                    "navaan sandhu tegi pannu $year" to "guru randhawa harrdy sandhu $year",
+                    "jordan sandhu mankirt aulakh $year" to "ammy virk jassie gill new punjabi"
                 )
                 SongEra.RETRO_2000S -> listOf(
                     "2000s punjabi bhangra superhits" to "babbu maan 2000s punjabi hits",
@@ -472,21 +577,21 @@ class LatestMusicApi(
                     "80s 90s old punjabi evergreen" to "harbhajan maan yamla jatt folk"
                 )
                 SongEra.ALL -> listOf(
-                    "diljit dosanjh karan aujla 2026" to "gurdas maan babbu maan punjabi",
+                    "diljit dosanjh karan aujla $monthShort $year" to "gurdas maan babbu maan punjabi",
                     "sidhu moose wala shubh punjabi" to "old punjabi classic bhangra",
-                    "new punjabi song 2026" to "amrinder gill ap dhillon punjabi",
-                    "punjabi bass party hits 2026" to "jazzy b chamkila classic punjabi",
+                    "new punjabi song $monthFull $year" to "amrinder gill ap dhillon punjabi",
+                    "punjabi bass party hits $year" to "jazzy b chamkila classic punjabi",
                     "arjan dhillon cheema y punjabi" to "surjit bindrakhia kuldeep manak"
                 )
             }
 
             MusicCategory.HARYANVI -> when (era) {
                 SongEra.NEW -> listOf(
-                    "new haryanvi song 2026" to "masoom sharma dhanda nyoliwala 2026",
-                    "latest haryanvi hit 2026" to "khasa aala chahar renuka panwar 2026",
-                    "gulzaar chhaniwala sumit goswami 2026" to "kp kundu bintu pabra 2026",
-                    "amit saini rohtakiya aman jaji 2026" to "sapna choudhary pranjal dahiya 2026",
-                    "haryanvi car bass attitude 2026" to "uk haryanvi raj mawar 2025 2026"
+                    "new haryanvi song $monthFull $year" to "masoom sharma dhanda nyoliwala $monthFull $year",
+                    "latest haryanvi trending $monthShort $year" to "khasa aala chahar renuka panwar $year",
+                    "gulzaar chhaniwala sumit goswami $year" to "kp kundu bintu pabra $year",
+                    "amit saini rohtakiya aman jaji $year" to "sapna choudhary pranjal dahiya $year",
+                    "haryanvi car bass attitude $year" to "uk haryanvi raj mawar $year"
                 )
                 SongEra.RETRO_2000S -> listOf(
                     "raju punjabi superhit haryanvi" to "sapna choudhary 2016 2018 hits",
@@ -499,8 +604,8 @@ class LatestMusicApi(
                     "evergreen haryanvi lok geet" to "old haryanvi classic folk hits"
                 )
                 SongEra.ALL -> listOf(
-                    "masoom sharma haryanvi 2026" to "sapna choudhary raju punjabi haryanvi",
-                    "new haryanvi song 2026" to "renuka panwar khasa aala chahar",
+                    "masoom sharma haryanvi $monthShort $year" to "sapna choudhary raju punjabi haryanvi",
+                    "new haryanvi song $monthFull $year" to "renuka panwar khasa aala chahar",
                     "dhanda nyoliwala haryanvi" to "old haryanvi folk ragni hits",
                     "gulzaar chhaniwala sumit goswami" to "ajay hooda gajender phogat haryanvi",
                     "amit saini rohtakiya kp kundu" to "raj mawar pranjal dahiya haryanvi"
@@ -509,10 +614,10 @@ class LatestMusicApi(
 
             MusicCategory.BOLLYWOOD -> when (era) {
                 SongEra.NEW -> listOf(
-                    "new bollywood song 2026" to "latest bollywood movie hits 2025 2026",
-                    "bollywood trending 2026" to "arijit singh pritam bollywood 2026",
-                    "bollywood romantic 2025 2026" to "vishal shekhar sachin jigar 2026",
-                    "bollywood dance party 2026" to "shankar ehsaan loy anirudh bollywood"
+                    "new bollywood song $monthFull $year" to "latest bollywood movie songs $monthFull $year",
+                    "bollywood trending $monthShort $year" to "arijit singh pritam bollywood $year",
+                    "bollywood romantic 2025 $year" to "vishal shekhar sachin jigar $year",
+                    "bollywood dance party $year" to "shankar ehsaan loy anirudh bollywood"
                 )
                 SongEra.RETRO_2000S -> listOf(
                     "2000s bollywood iconic movie hits" to "2010s bollywood superhit songs",
@@ -523,7 +628,7 @@ class LatestMusicApi(
                     "80s 90s bollywood evergreen hits" to "kumar sanu alka yagnik bollywood"
                 )
                 SongEra.ALL -> listOf(
-                    "bollywood song 2026" to "bollywood 90s classic hits",
+                    "new bollywood song $monthFull $year" to "bollywood 90s classic hits",
                     "bollywood 2000s nostalgic hits" to "bollywood 70s golden era",
                     "bollywood party dance hits" to "bollywood romantic evergreen",
                     "pritam arijit bollywood" to "a r rahman bollywood hits"
@@ -532,10 +637,10 @@ class LatestMusicApi(
 
             MusicCategory.SOUTH_SONGS -> when (era) {
                 SongEra.NEW -> listOf(
-                    "new south tamil telugu hit 2026" to "anirudh ravichander 2025 2026 hits",
-                    "pushpa 2 devara kalki leo south" to "devi sri prasad thaman 2025 2026",
-                    "malayalam kannada new hits 2026" to "gv prakash sam cs tamil 2026",
-                    "sid sriram latest south 2026" to "sushin shyam hesham abdul wahab"
+                    "new tamil telugu song $monthFull $year" to "anirudh ravichander $monthFull $year",
+                    "new malayalam kannada song $monthShort $year" to "devi sri prasad thaman $year",
+                    "pushpa 2 devara kalki leo south" to "gv prakash sam cs tamil $year",
+                    "sid sriram latest south $year" to "sushin shyam hesham abdul wahab"
                 )
                 SongEra.RETRO_2000S -> listOf(
                     "2000s tamil telugu superhit songs" to "harris jayaraj yuvan shankar 2000s",
@@ -547,18 +652,18 @@ class LatestMusicApi(
                     "90s south melody classic" to "a r rahman vidyasagar deva tamil"
                 )
                 SongEra.ALL -> listOf(
-                    "anirudh tamil hit song 2026" to "ilayaraja spb classic south",
+                    "anirudh tamil hit song $monthShort $year" to "ilayaraja spb classic south",
                     "sid sriram tamil telugu" to "pushpa 2 rrr leo south song",
-                    "tamil romantic hit song" to "malayalam kannada hit song 2026",
+                    "tamil romantic hit song" to "malayalam kannada hit song $year",
                     "devi sri prasad telugu hits" to "thaman yuvan shankar raja"
                 )
             }
 
             MusicCategory.ROMANTIC -> when (era) {
                 SongEra.NEW -> listOf(
-                    "new hindi romantic song 2026" to "arijit singh romantic 2025 2026",
-                    "latest love song bollywood 2026" to "jubin nautiyal vishal mishra love",
-                    "shreya ghoshal darshan raval love" to "punjabi romantic love song 2026"
+                    "new hindi romantic song $monthFull $year" to "arijit shreya love song $monthFull $year",
+                    "latest love song $monthShort $year" to "jubin nautiyal vishal mishra love",
+                    "shreya ghoshal darshan raval love" to "punjabi romantic love song $year"
                 )
                 SongEra.RETRO_2000S -> listOf(
                     "2000s bollywood romantic hits" to "atif aslam kk love songs",
@@ -569,7 +674,7 @@ class LatestMusicApi(
                     "90s romantic kumar sanu alka" to "mohammed rafi timeless love songs"
                 )
                 SongEra.ALL -> listOf(
-                    "hindi romantic love song 2026" to "90s romantic kumar sanu udit",
+                    "hindi romantic love song $monthShort $year" to "90s romantic kumar sanu udit",
                     "arijit singh atif aslam romantic" to "kishore kumar lata romantic gold",
                     "punjabi south romantic melody" to "shreya ghoshal kk love songs"
                 )
@@ -577,8 +682,8 @@ class LatestMusicApi(
 
             MusicCategory.SAD_HEARTBREAK -> when (era) {
                 SongEra.NEW -> listOf(
-                    "new hindi sad song 2026" to "arijit singh heartbreak 2025 2026",
-                    "b praak jaani sad song 2026" to "vishal mishra jubin sad song"
+                    "new hindi sad song $monthFull $year" to "arijit singh b praak sad $year",
+                    "latest heartbreak song $monthShort $year" to "vishal mishra jubin sad $year"
                 )
                 SongEra.RETRO_2000S -> listOf(
                     "2000s bollywood sad heartbreak" to "kk atif aslam emotional songs",
@@ -589,7 +694,7 @@ class LatestMusicApi(
                     "kishore kumar rafi sad evergreen" to "90s kumar sanu alka sad songs"
                 )
                 SongEra.ALL -> listOf(
-                    "hindi sad heartbreak song 2026" to "mukesh kishore sad classic",
+                    "hindi sad heartbreak song $monthShort $year" to "mukesh kishore sad classic",
                     "arijit singh b praak sad hits" to "jagjit singh emotional ghazals",
                     "kk atif aslam heartbreak hits" to "punjabi sad soulful songs"
                 )
@@ -597,9 +702,9 @@ class LatestMusicApi(
 
             MusicCategory.PARTY_DJ -> when (era) {
                 SongEra.NEW -> listOf(
-                    "new bollywood party dj 2026" to "punjabi club dance hits 2026",
-                    "badshah honey singh party 2026" to "wedding dj dance song 2025 2026",
-                    "bhojpuri haryanvi dj party 2026" to "electronic club remix 2026"
+                    "new party dj song $monthFull $year" to "new club dance remix $monthFull $year",
+                    "badshah honey singh diljit $monthShort $year" to "wedding dj dance song $year",
+                    "bhojpuri haryanvi dj party $year" to "electronic club remix $year"
                 )
                 SongEra.RETRO_2000S -> listOf(
                     "2000s bollywood club party hits" to "honey singh 2010s party anthems",
@@ -610,7 +715,7 @@ class LatestMusicApi(
                     "old bollywood wedding dance classic" to "90s govinda dance party hits"
                 )
                 SongEra.ALL -> listOf(
-                    "party dj dance hits 2026" to "honey singh badshah club anthems",
+                    "party dj dance hits $monthShort $year" to "honey singh badshah club anthems",
                     "bollywood wedding dj remix" to "punjabi bhangra bass party",
                     "80s 90s disco dance classic" to "haryanvi bhojpuri dj hits"
                 )
@@ -625,9 +730,9 @@ class LatestMusicApi(
 
             MusicCategory.ENGLISH_GLOBAL -> when (era) {
                 SongEra.NEW -> listOf(
-                    "english pop hits 2026" to "top global billboard hits 2025 2026",
-                    "the weeknd taylor swift 2025 2026" to "billie eilish sabrina carpenter 2026",
-                    "bruno mars dua lipa ed sheeran 2026" to "kpop bts blackpink global 2026"
+                    "new english pop song $monthFull $year" to "top global billboard hits $monthFull $year",
+                    "trending english song $monthShort $year" to "the weeknd sabrina carpenter billie eilish $year",
+                    "bruno mars dua lipa ed sheeran $year" to "kpop bts blackpink global $year"
                 )
                 SongEra.RETRO_2000S -> listOf(
                     "2000s english pop rock hits" to "coldplay linkin park eminem 2000s",
@@ -638,7 +743,7 @@ class LatestMusicApi(
                     "80s 90s retro english hits" to "backstreet boys celine dion classic"
                 )
                 SongEra.ALL -> listOf(
-                    "english pop hits 2026" to "michael jackson queen 80s classic",
+                    "english pop hits $monthShort $year" to "michael jackson queen 80s classic",
                     "the weeknd ed sheeran coldplay" to "alan walker electronic edm hits",
                     "taylor swift billie eilish dua lipa" to "2000s english rock rnb hits"
                 )
@@ -646,9 +751,9 @@ class LatestMusicApi(
 
             MusicCategory.REGIONAL_MIX -> when (era) {
                 SongEra.NEW -> listOf(
-                    "new marathi song 2026 ajay atul" to "new gujarati garba song 2026",
-                    "new rajasthani folk song 2026" to "new bengali song 2026 arijit",
-                    "pahadi himachali garhwali song 2026" to "odia assamese hit song 2026"
+                    "new marathi gujarati song $monthFull $year" to "new rajasthani bengali song $monthFull $year",
+                    "new pahadi odia assamese song $year" to "regional trending hits $monthShort $year",
+                    "new marathi song $year ajay atul" to "new gujarati garba song $year"
                 )
                 SongEra.RETRO_2000S -> listOf(
                     "marathi superhit 2010s sairat" to "gujarati falguni pathak hits",
@@ -666,8 +771,8 @@ class LatestMusicApi(
             }
 
             MusicCategory.WORKOUT_GYM -> listOf(
-                "gym workout motivation song 2026" to "punjabi gym bass sidhu shubh",
-                "bollywood workout motivation anthem" to "phonk gym hardstyle bass 2026",
+                "gym workout motivation song $monthFull $year" to "punjabi gym bass sidhu shubh",
+                "bollywood workout motivation anthem" to "phonk gym hardstyle bass $year",
                 "eminem divine krsna workout rap" to "haryanvi gym bass masoom sharma",
                 "epic workout pump energy hits" to "south mass gym beast mode bgm"
             )
@@ -699,7 +804,7 @@ class LatestMusicApi(
                 "drift racing phonk" to "underground memphis phonk"
             )
             MusicCategory.HIP_HOP -> listOf(
-                "desi hip hop rap 2026" to "hip hop rap hits 2026",
+                "desi hip hop rap $monthFull $year" to "hip hop rap hits $monthShort $year",
                 "indian hip hop" to "krishna divine emiway rap",
                 "raftaar badshah ikka hip hop" to "seedhe maut mc stan rap",
                 "underground hip hop" to "trap rap beats 2026",
@@ -707,14 +812,14 @@ class LatestMusicApi(
                 "karan aujla bohemia rap" to "hanumankind desi rap 2026"
             )
             MusicCategory.LATEST_HITS -> listOf(
-                "new hindi bollywood song 2026" to "viral trending songs india 2026",
-                "new punjabi hit song 2026" to "new bhojpuri trending song 2026",
-                "new haryanvi song 2026" to "new south indian hit song 2026",
-                "new romantic love song 2026" to "trending instagram reels song 2026",
-                "new party dj dance song 2026" to "top global english hits 2026",
-                "latest bollywood release 2025 2026" to "desi hip hop rap trending 2026",
-                "arijit singh shreya ghoshal new song 2026" to "diljit karan aujla new song 2026",
-                "pawan singh khesari lal new song 2026" to "masoom sharma anirudh new song 2026"
+                "new hindi song $monthFull $year" to "new bollywood song $monthFull $year",
+                "new punjabi song $monthFull $year" to "new bhojpuri song $monthFull $year",
+                "new haryanvi song $monthFull $year" to "new south indian song $monthFull $year",
+                "latest trending song $monthShort $year" to "new romantic love song $monthFull $year",
+                "new party dj dance song $monthFull $year" to "top global english hits $monthFull $year",
+                "arijit singh vishal mishra $monthShort $year" to "diljit karan aujla $monthShort $year",
+                "pawan singh khesari lal $monthShort $year" to "masoom sharma anirudh $year",
+                "new desi hip hop rap $monthFull $year" to "viral trending songs india $year"
             )
             MusicCategory.CHILL -> listOf(
                 "lofi hindi chill 2026" to "chill beats",
@@ -755,9 +860,9 @@ class LatestMusicApi(
 
             MusicCategory.LATEST_HITS -> {
                 coroutineScope {
-                    val s1 = async { SaavnCatalogApi.searchAlbums(queries.first, "New & Trending", category.fallbackArtKey, limit) }
-                    val s2 = async { SaavnCatalogApi.searchAlbums(queries.second, "New & Trending", category.fallbackArtKey, 6) }
-                    val a1 = async { fetchAudiusTrendingAlbums("Trending", category.fallbackArtKey, limit) }
+                    val s1 = async { SaavnCatalogApi.searchAlbums(queries.first, category.label, category.fallbackArtKey, limit) }
+                    val s2 = async { SaavnCatalogApi.searchAlbums(queries.second, category.label, category.fallbackArtKey, 6) }
+                    val a1 = async { fetchAudiusTrendingAlbums(category.label, category.fallbackArtKey, limit) }
                     val sp = async { spotifyApi?.searchAlbums(queries.first, limit = 5).orEmpty() }
                     s1.await().forEach { collected.putIfAbsent(it.id, it) }
                     s2.await().forEach { collected.putIfAbsent(it.id, it) }
@@ -1629,9 +1734,9 @@ class LatestMusicApi(
         val pools: List<List<Triple<String, String, String>>> = when (category) {
             MusicCategory.HINDI -> listOf(
                 listOf(
-                    Triple("trending hindi song 2026", "Hindi Trending", "solstice"),
-                    Triple("arijit singh vishal mishra hindi 2026", "Hindi Trending", "solstice"),
-                    Triple("viral bollywood reels hit 2025 2026", "Hindi Trending", "aurora")
+                    Triple("new hindi song ${CurrentMonthCatalogInfo.monthQueryFull} ${CurrentMonthCatalogInfo.year}", "Hindi Trending", "solstice"),
+                    Triple("arijit singh vishal mishra ${CurrentMonthCatalogInfo.monthQueryShort} ${CurrentMonthCatalogInfo.year}", "Hindi Trending", "solstice"),
+                    Triple("viral bollywood reels hit ${CurrentMonthCatalogInfo.monthQueryShort} ${CurrentMonthCatalogInfo.year}", "Hindi Trending", "aurora")
                 ),
                 listOf(
                     Triple("shreya ghoshal jubin nautiyal 2026", "Hindi Trending", "solstice"),
@@ -1646,9 +1751,9 @@ class LatestMusicApi(
             )
             MusicCategory.BHOJPURI -> listOf(
                 listOf(
-                    Triple("bhojpuri trending song 2026", "Bhojpuri", "aurora"),
-                    Triple("pawan singh khesari lal bhojpuri 2026", "Bhojpuri", "aurora"),
-                    Triple("neelkamal singh shilpi raj bhojpuri 2026", "Bhojpuri", "solstice")
+                    Triple("new bhojpuri song ${CurrentMonthCatalogInfo.monthQueryFull} ${CurrentMonthCatalogInfo.year}", "Bhojpuri", "aurora"),
+                    Triple("pawan singh khesari lal ${CurrentMonthCatalogInfo.monthQueryShort} ${CurrentMonthCatalogInfo.year}", "Bhojpuri", "aurora"),
+                    Triple("neelkamal singh shilpi raj bhojpuri ${CurrentMonthCatalogInfo.year}", "Bhojpuri", "solstice")
                 ),
                 listOf(
                     Triple("arvind akela kallu bhojpuri hit 2026", "Bhojpuri", "aurora"),
@@ -1663,9 +1768,9 @@ class LatestMusicApi(
             )
             MusicCategory.PUNJABI -> listOf(
                 listOf(
-                    Triple("punjabi trending song 2026", "Punjabi", "solstice"),
-                    Triple("diljit dosanjh karan aujla punjabi 2026", "Punjabi", "solstice"),
-                    Triple("shubh ap dhillon cheema y punjabi", "Punjabi", "velvet")
+                    Triple("new punjabi song ${CurrentMonthCatalogInfo.monthQueryFull} ${CurrentMonthCatalogInfo.year}", "Punjabi", "solstice"),
+                    Triple("diljit dosanjh karan aujla ${CurrentMonthCatalogInfo.monthQueryShort} ${CurrentMonthCatalogInfo.year}", "Punjabi", "solstice"),
+                    Triple("shubh ap dhillon cheema y punjabi ${CurrentMonthCatalogInfo.year}", "Punjabi", "velvet")
                 ),
                 listOf(
                     Triple("sidhu moose wala arjan dhillon punjabi", "Punjabi", "solstice"),
@@ -1680,9 +1785,9 @@ class LatestMusicApi(
             )
             MusicCategory.HARYANVI -> listOf(
                 listOf(
-                    Triple("haryanvi trending song 2026", "Haryanvi", "velvet"),
-                    Triple("masoom sharma dhanda nyoliwala 2026", "Haryanvi", "velvet"),
-                    Triple("khasa aala chahar renuka panwar haryanvi", "Haryanvi", "aurora")
+                    Triple("new haryanvi song ${CurrentMonthCatalogInfo.monthQueryFull} ${CurrentMonthCatalogInfo.year}", "Haryanvi", "velvet"),
+                    Triple("masoom sharma dhanda nyoliwala ${CurrentMonthCatalogInfo.monthQueryShort} ${CurrentMonthCatalogInfo.year}", "Haryanvi", "velvet"),
+                    Triple("khasa aala chahar renuka panwar haryanvi ${CurrentMonthCatalogInfo.year}", "Haryanvi", "aurora")
                 ),
                 listOf(
                     Triple("sapna choudhary pranjal dahiya haryanvi 2026", "Haryanvi", "velvet"),
@@ -1697,8 +1802,8 @@ class LatestMusicApi(
             )
             MusicCategory.BOLLYWOOD -> listOf(
                 listOf(
-                    Triple("bollywood trending hits 2026", "Bollywood", "solstice"),
-                    Triple("new bollywood movie songs 2026", "Bollywood", "aurora"),
+                    Triple("new bollywood song ${CurrentMonthCatalogInfo.monthQueryFull} ${CurrentMonthCatalogInfo.year}", "Bollywood", "solstice"),
+                    Triple("latest bollywood movie songs ${CurrentMonthCatalogInfo.monthQueryShort} ${CurrentMonthCatalogInfo.year}", "Bollywood", "aurora"),
                     Triple("pritam arijit bollywood superhit", "Bollywood", "solstice")
                 ),
                 listOf(
@@ -1714,8 +1819,8 @@ class LatestMusicApi(
             )
             MusicCategory.SOUTH_SONGS -> listOf(
                 listOf(
-                    Triple("tamil telugu trending hits 2026", "South", "aurora"),
-                    Triple("anirudh ravichander trending 2026", "South", "velvet"),
+                    Triple("new tamil telugu song ${CurrentMonthCatalogInfo.monthQueryFull} ${CurrentMonthCatalogInfo.year}", "South", "aurora"),
+                    Triple("anirudh ravichander trending ${CurrentMonthCatalogInfo.monthQueryShort} ${CurrentMonthCatalogInfo.year}", "South", "velvet"),
                     Triple("devi sri prasad sid sriram south hit", "South", "aurora")
                 ),
                 listOf(
@@ -1748,8 +1853,8 @@ class LatestMusicApi(
             )
             MusicCategory.ROMANTIC -> listOf(
                 listOf(
-                    Triple("trending hindi romantic song 2026", "Romantic", "solstice"),
-                    Triple("arijit shreya romantic 2026", "Romantic", "solstice"),
+                    Triple("new hindi romantic song ${CurrentMonthCatalogInfo.monthQueryFull} ${CurrentMonthCatalogInfo.year}", "Romantic", "solstice"),
+                    Triple("arijit shreya romantic ${CurrentMonthCatalogInfo.monthQueryShort} ${CurrentMonthCatalogInfo.year}", "Romantic", "solstice"),
                     Triple("atif aslam mohit chauhan love hits", "Romantic", "horizon")
                 ),
                 listOf(
@@ -1765,8 +1870,8 @@ class LatestMusicApi(
             )
             MusicCategory.SAD_HEARTBREAK -> listOf(
                 listOf(
-                    Triple("trending hindi sad song 2026", "Sad & Soul", "horizon"),
-                    Triple("b praak arijit emotional 2026", "Sad & Soul", "horizon"),
+                    Triple("new hindi sad song ${CurrentMonthCatalogInfo.monthQueryFull} ${CurrentMonthCatalogInfo.year}", "Sad & Soul", "horizon"),
+                    Triple("b praak arijit emotional ${CurrentMonthCatalogInfo.monthQueryShort} ${CurrentMonthCatalogInfo.year}", "Sad & Soul", "horizon"),
                     Triple("best heartbreak songs bollywood", "Sad & Soul", "velvet")
                 ),
                 listOf(
@@ -1782,8 +1887,8 @@ class LatestMusicApi(
             )
             MusicCategory.PARTY_DJ -> listOf(
                 listOf(
-                    Triple("trending party dj remix 2026", "Party DJ", "velvet"),
-                    Triple("bollywood punjabi club dance 2026", "Party DJ", "velvet"),
+                    Triple("new party dj song ${CurrentMonthCatalogInfo.monthQueryFull} ${CurrentMonthCatalogInfo.year}", "Party DJ", "velvet"),
+                    Triple("bollywood punjabi club dance ${CurrentMonthCatalogInfo.monthQueryShort} ${CurrentMonthCatalogInfo.year}", "Party DJ", "velvet"),
                     Triple("wedding dj superhits india 2026", "Party DJ", "aurora")
                 ),
                 listOf(
@@ -1840,9 +1945,9 @@ class LatestMusicApi(
             )
             MusicCategory.ENGLISH_GLOBAL -> listOf(
                 listOf(
-                    Triple("english trending pop 2026", "Global", "aurora"),
-                    Triple("the weeknd sabrina carpenter ed sheeran 2026", "Global", "solstice"),
-                    Triple("billboard global top hits 2026", "Global", "velvet")
+                    Triple("new english pop song ${CurrentMonthCatalogInfo.monthQueryFull} ${CurrentMonthCatalogInfo.year}", "Global", "aurora"),
+                    Triple("the weeknd sabrina carpenter ed sheeran ${CurrentMonthCatalogInfo.monthQueryShort} ${CurrentMonthCatalogInfo.year}", "Global", "solstice"),
+                    Triple("billboard global top hits ${CurrentMonthCatalogInfo.year}", "Global", "velvet")
                 ),
                 listOf(
                     Triple("billie eilish dua lipa taylor swift 2026", "Global", "aurora"),
@@ -1857,8 +1962,8 @@ class LatestMusicApi(
             )
             MusicCategory.REGIONAL_MIX -> listOf(
                 listOf(
-                    Triple("marathi gujarati trending 2026", "Regional", "solstice"),
-                    Triple("rajasthani bengali trending 2026", "Regional", "aurora"),
+                    Triple("new marathi gujarati song ${CurrentMonthCatalogInfo.monthQueryFull} ${CurrentMonthCatalogInfo.year}", "Regional", "solstice"),
+                    Triple("rajasthani bengali trending ${CurrentMonthCatalogInfo.monthQueryShort} ${CurrentMonthCatalogInfo.year}", "Regional", "aurora"),
                     Triple("pahadi odia assamese folk hits", "Regional", "horizon")
                 ),
                 listOf(
@@ -1905,25 +2010,25 @@ class LatestMusicApi(
             )
             MusicCategory.ALL_SONGS, MusicCategory.LATEST_HITS, MusicCategory.FULL_MIXES -> listOf(
                 listOf(
-                    Triple("trending hindi bollywood song 2026", "Hindi Trending", "solstice"),
-                    Triple("punjabi trending diljit karan 2026", "Punjabi Trending", "solstice"),
-                    Triple("bhojpuri trending pawan khesari 2026", "Bhojpuri Trending", "aurora"),
-                    Triple("haryanvi trending masoom dhanda 2026", "Haryanvi Trending", "velvet")
+                    Triple("new hindi song ${CurrentMonthCatalogInfo.monthQueryFull} ${CurrentMonthCatalogInfo.year}", "Hindi Trending", "solstice"),
+                    Triple("new punjabi song ${CurrentMonthCatalogInfo.monthQueryFull} ${CurrentMonthCatalogInfo.year}", "Punjabi Trending", "solstice"),
+                    Triple("new bhojpuri song ${CurrentMonthCatalogInfo.monthQueryFull} ${CurrentMonthCatalogInfo.year}", "Bhojpuri Trending", "aurora"),
+                    Triple("new haryanvi song ${CurrentMonthCatalogInfo.monthQueryFull} ${CurrentMonthCatalogInfo.year}", "Haryanvi Trending", "velvet")
                 ),
                 listOf(
-                    Triple("viral reels songs india 2026", "Viral Trending", "aurora"),
-                    Triple("shubh ap dhillon punjabi 2026", "Punjabi Trending", "velvet"),
-                    Triple("neelkamal shilpi raj bhojpuri 2026", "Bhojpuri Trending", "aurora"),
-                    Triple("arijit shreya hindi superhit 2026", "Hindi Trending", "solstice")
+                    Triple("viral reels songs india ${CurrentMonthCatalogInfo.monthQueryShort} ${CurrentMonthCatalogInfo.year}", "Viral Trending", "aurora"),
+                    Triple("shubh ap dhillon punjabi ${CurrentMonthCatalogInfo.year}", "Punjabi Trending", "velvet"),
+                    Triple("neelkamal shilpi raj bhojpuri ${CurrentMonthCatalogInfo.year}", "Bhojpuri Trending", "aurora"),
+                    Triple("arijit shreya hindi superhit ${CurrentMonthCatalogInfo.monthQueryShort} ${CurrentMonthCatalogInfo.year}", "Hindi Trending", "solstice")
                 ),
                 listOf(
-                    Triple("anirudh south indian trending 2026", "South Trending", "aurora"),
-                    Triple("sachin jigar tanishk bollywood 2026", "Bollywood Trending", "solstice"),
-                    Triple("badshah honey singh party hits 2026", "Party Trending", "velvet"),
-                    Triple("arvind akela kallu ritesh pandey 2026", "Bhojpuri Trending", "aurora")
+                    Triple("anirudh south indian trending ${CurrentMonthCatalogInfo.monthQueryFull} ${CurrentMonthCatalogInfo.year}", "South Trending", "aurora"),
+                    Triple("sachin jigar tanishk bollywood ${CurrentMonthCatalogInfo.year}", "Bollywood Trending", "solstice"),
+                    Triple("badshah honey singh party hits ${CurrentMonthCatalogInfo.monthQueryShort} ${CurrentMonthCatalogInfo.year}", "Party Trending", "velvet"),
+                    Triple("new english pop song ${CurrentMonthCatalogInfo.monthQueryFull} ${CurrentMonthCatalogInfo.year}", "Global Trending", "aurora")
                 ),
                 listOf(
-                    Triple("jubin nautiyal darshan raval 2026", "Hindi Trending", "solstice"),
+                    Triple("jubin nautiyal darshan raval ${CurrentMonthCatalogInfo.year}", "Hindi Trending", "solstice"),
                     Triple("sidhu moose wala arjan dhillon", "Punjabi Trending", "velvet"),
                     Triple("khasa aala chahar haryanvi hit", "Haryanvi Trending", "aurora"),
                     Triple("vishal mishra romantic bollywood", "Romantic Trending", "horizon")
