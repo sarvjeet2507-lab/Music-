@@ -63,7 +63,6 @@ import com.example.ui.components.DynamicAuraBackground
 import com.example.ui.components.GlassCircleIconButton
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.GlassSeekBar
-import com.example.ui.components.HomeMusicBeatGraph
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.formatTimeMs
 import com.example.ui.theme.AuraGlassTheme
@@ -249,7 +248,7 @@ fun FullPlayerOverlay(
                 // Track Info + Controls
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(11.dp)
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -285,16 +284,6 @@ fun FullPlayerOverlay(
                             )
                         }
                     }
-
-                    HomeMusicBeatGraph(
-                        isPlaying = playback.isPlaying,
-                        trackSeed = track.id.hashCode(),
-                        playbackSpeed = playback.playbackSpeed,
-                        ecoMode = uiState.settings.ecoBatteryMode,
-                        height = 46.dp,
-                        barCount = 28,
-                        testTag = "full_player_beat_graph"
-                    )
 
                     // Seekbar + Exact Song Timing (Elapsed / Remaining / Total)
                     Column(modifier = Modifier.fillMaxWidth()) {

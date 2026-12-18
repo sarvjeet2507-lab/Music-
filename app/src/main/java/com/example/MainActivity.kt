@@ -292,9 +292,9 @@ private fun AuraPlayRootApp(
             val isExpandedScreen = maxWidth >= 700.dp
             val hasMiniPlayer = uiState.playback.currentTrack != null
             val bottomContentPadding = when {
-                isExpandedScreen && hasMiniPlayer -> 136.dp
+                isExpandedScreen && hasMiniPlayer -> 114.dp
                 isExpandedScreen -> 28.dp
-                hasMiniPlayer -> 214.dp
+                hasMiniPlayer -> 190.dp
                 else -> 112.dp
             }
 
@@ -344,9 +344,7 @@ private fun AuraPlayRootApp(
                                 onClearPlayHistory = viewModel::clearPlayHistory,
                                 onRefreshHome = viewModel::refreshCurrentCategory,
                                 onRefreshRecommendations = viewModel::refreshCategoryRecommendations,
-                                onLoadMoreSongs = { viewModel.loadMoreCategoryTracks(silent = true) },
-                                onTogglePlayPause = viewModel::togglePlayPause,
-                                onOpenFullPlayer = viewModel::openFullPlayer
+                                onLoadMoreSongs = { viewModel.loadMoreCategoryTracks(silent = true) }
                             )
 
                             MainTab.SEARCH -> SearchScreen(

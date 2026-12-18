@@ -1,13 +1,8 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -81,10 +76,8 @@ import com.example.R
 import com.example.data.local.TrackEntity
 import com.example.data.remote.MusicCategory
 import com.example.data.remote.SongEra
-import com.example.ui.components.AnimatedWaveformBars
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.GlassTrackRow
-import com.example.ui.components.HomeMusicBeatGraph
 import com.example.ui.components.LiquidSegmentItem
 import com.example.ui.components.LiquidWaterSegmentedBar
 import com.example.ui.components.PureWaterLiquidDroplet
@@ -111,8 +104,6 @@ fun DiscoverScreen(
     onRefreshHome: () -> Unit,
     onRefreshRecommendations: () -> Unit = {},
     onLoadMoreSongs: () -> Unit,
-    onTogglePlayPause: () -> Unit = {},
-    onOpenFullPlayer: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = AuraGlassTheme.colors
@@ -290,30 +281,6 @@ fun DiscoverScreen(
                             color = colors.accentEmerald
                         )
                     }
-                }
-            }
-        }
-
-        // 2B. Live Home Screen Song & Ultra-Smooth Music Beat Visualizer Graph
-        item(key = "home_live_beat_graph") {
-            val activeTrack = uiState.playback.currentTrack
-            AnimatedVisibility(
-                visible = activeTrack != null,
-                enter = expandVertically(spring(dampingRatio = 0.78f, stiffness = 260f)) + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
-            ) {
-                activeTrack?.let { playingTrack ->
-                    HomeLiveMusicBeatGraphCard(
-                        track = playingTrack,
-                        isPlaying = uiState.playback.isPlaying,
-                        showPauseButton = uiState.playback.showPauseButton,
-                        positionMs = uiState.playback.positionMs,
-                        durationMs = uiState.playback.durationMs,
-                        playbackSpeed = uiState.playback.playbackSpeed,
-                        ecoMode = uiState.settings.ecoBatteryMode,
-                        onTogglePlayPause = onTogglePlayPause,
-                        onOpenFullPlayer = onOpenFullPlayer
-                    )
                 }
             }
         }
@@ -1317,140 +1284,6 @@ private fun TrendingRecommendedCard(
                 color = colors.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun HomeLiveMusicBeatGraphCard(
-    track: TrackEntity,
-    isPlaying: Boolean,
-    showPauseButton: Boolean,
-    positionMs: Long,
-    durationMs: Long,
-    playbackSpeed: Float,
-    ecoMode: Boolean,
-    onTogglePlayPause: () -> Unit,
-    onOpenFullPlayer: () -> Unit
-) {
-    val colors = AuraGlassTheme.colors
-    val effectiveDuration = durationMs.takeIf { it > 0L } ?: track.durationMs.coerceAtLeast(1L)
-
-    GlassPanel(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("home_live_beat_graph_card"),
-        shape = RoundedCornerShape(24.dp),
-        tintColor = if (colors.isDark) Color(0xFF000000) else colors.glassStrong,
-        borderWidth = 1.25.dp,
-        accentBorder = if (isPlaying) colors.accentPrimary.copy(alpha = 0.72f) else colors.accentEmerald.copy(alpha = 0.42f),
-        elevationShadow = if (colors.isDark) 12.dp else 10.dp,
-        onClick = onOpenFullPlayer
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .border(
-                            width = 0.85.dp,
-                            color = colors.accentPrimary.copy(alpha = 0.42f),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                ) {
-                    TrackArtwork(
-                        artworkUrl = track.artworkUrl,
-                        localKey = track.localArtworkKey,
-                        contentDescription = "${track.title} cover art",
-                        modifier = Modifier.matchParentSize()
-                    )
-                }
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = if (isPlaying) "LIVE BEAT" else "PAUSED",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isPlaying) colors.accentEmerald else colors.textMuted
-                        )
-                        Text(
-                            text = "• ${formatTimeMs(positionMs)} / ${formatTimeMs(effectiveDuration)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.accentPrimary,
-                            maxLines = 1
-                        )
-                    }
-                    Text(
-                        text = track.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = track.artist,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                AnimatedWaveformBars(
-                    isPlaying = isPlaying,
-                    ecoMode = ecoMode,
-                    barColor = colors.accentPrimary
-                )
-
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .clickable(onClick = onTogglePlayPause)
-                        .padding(4.dp)
-                        .testTag("home_beat_card_play_pause_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(colors.accentPrimary, colors.accentEmerald)
-                                )
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (showPauseButton) AuraIcons.Pause else AuraIcons.Play,
-                            contentDescription = if (showPauseButton) "Pause ${track.title}" else "Play ${track.title}",
-                            tint = colors.onAccent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-
-            HomeMusicBeatGraph(
-                isPlaying = isPlaying,
-                trackSeed = track.id.hashCode(),
-                playbackSpeed = playbackSpeed,
-                ecoMode = ecoMode
             )
         }
     }
