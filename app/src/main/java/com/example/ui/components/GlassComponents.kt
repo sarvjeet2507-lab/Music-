@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.PowerManager
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -28,29 +29,38 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
@@ -62,6 +72,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -71,7 +83,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -81,8 +97,12 @@ import com.example.R
 import com.example.data.remote.ArtworkCache
 import com.example.ui.theme.AuraGlassTheme
 import com.example.ui.theme.auraPaletteForKey
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 @DrawableRes
 fun artworkDrawableForKey(key: String): Int = when (key) {
@@ -498,9 +518,10 @@ private fun DrawScope.drawSuperWaterDropletTexture(
 }
 
 /**
- * Draws pure plain, silky-smooth sculpted 3D surface inside the Dock, Side Rail,
- * and Theme Switcher: pure-plane 3D Black in Dark Mode (zero lines, zero blue tint, zero white dots)
- * and pure-plane 3D White in Light Mode (zero lines, zero grain). 0% idle CPU/GPU cost.
+ * Draws an 8K Ultra-HD pure-plane sculpted 3D surface inside the Dock, Side Rail,
+ * Theme Switcher, and Layout pill bars: 10-stop pure-plane 3D Obsidian Black in Dark Mode
+ * (zero lines, zero blue tint, zero white dots) and 10-stop pure-plane 3D Ceramic White in Light Mode
+ * (zero lines, zero grain) with zero color banding and 0% idle CPU/GPU cost.
  */
 fun DrawScope.drawDock3DSurfaceTexture(
     isDark: Boolean,
@@ -510,165 +531,277 @@ fun DrawScope.drawDock3DSurfaceTexture(
     val h = size.height
     if (w <= 4f || h <= 4f) return
 
-    // 1. Pure-plane smooth sculpted 3D chassis body (3D Obsidian Black vs 3D Ceramic White)
+    // 1. 10-stop 8K Ultra-HD pure-plane sculpted 3D chassis (zero gradient banding, zero lines, zero dots)
     drawRoundRect(
         brush = Brush.verticalGradient(
             colors = if (isDark) {
                 listOf(
-                    Color(0xFF0E0E10), // subtle dark 3D top bevel
-                    Color(0xFF040405), // pure black slope
-                    Color(0xFF000000), // true OLED black recessed bed
-                    Color(0xFF09090B)  // subtle 3D bottom lip
+                    Color(0xFF19191E), // crisp 8K top bevel lip
+                    Color(0xFF101014), // upper obsidian curve
+                    Color(0xFF0A0A0C), // mid-upper slope
+                    Color(0xFF050506), // deep slope
+                    Color(0xFF010102), // near-black basin
+                    Color(0xFF000000), // true OLED black recessed center bed
+                    Color(0xFF000000), // pure black depth floor
+                    Color(0xFF030304), // lower floor rise
+                    Color(0xFF08080A), // subtle lower curve
+                    Color(0xFF111115)  // sculpted 3D bottom lip
                 )
             } else {
                 listOf(
-                    Color(0xFFFFFFFF), // luminous 3D ceramic white top
-                    Color(0xFFF6F9FD), // pure plain satin white mid
-                    Color(0xFFE5EDF5), // sculpted smooth lower slope
-                    Color(0xFFF3F7FB)  // bottom reflected bevel
+                    Color(0xFFFFFFFF), // 8K luminous ceramic white crown
+                    Color(0xFFFCFEFF), // ultra-fine pearl shoulder
+                    Color(0xFFF8FBFE), // satin pure white slope
+                    Color(0xFFF3F7FC), // clean optical mid-upper
+                    Color(0xFFEDF3FA), // sculpted smooth valley
+                    Color(0xFFE7EFF8), // recessed liquid bed
+                    Color(0xFFE1EAF5), // soft 3D lower depth
+                    Color(0xFFE9F1FA), // lower reflected rise
+                    Color(0xFFF2F7FC), // crisp satin lip
+                    Color(0xFFFAFCFF)  // bottom reflected bevel
                 )
             }
         ),
         cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx)
     )
 
-    // 2. Smooth 3D inner cavity bevel rim (zero stripes, zero white dots)
-    val inset = 1.5.dp.toPx()
-    val innerCorner = (cornerRadiusPx - inset).coerceAtLeast(6f)
+    // 2. Sub-pixel 8K dual-rim inner cavity Fresnel bevel (laser-cut edge precision)
+    val outerInset = 0.75.dp.toPx()
+    val outerCorner = (cornerRadiusPx - outerInset).coerceAtLeast(6f)
     drawRoundRect(
         brush = Brush.verticalGradient(
             colors = if (isDark) {
                 listOf(
-                    Color(0xFF202022).copy(alpha = 0.72f),
+                    Color(0xFF34343D).copy(alpha = 0.90f),
+                    Color(0xFF1A1A20).copy(alpha = 0.45f),
                     Color.Transparent,
                     Color(0xFF000000)
                 )
             } else {
                 listOf(
-                    Color.White.copy(alpha = 0.96f),
+                    Color.White.copy(alpha = 1.0f),
+                    Color(0xFFF1F5F9).copy(alpha = 0.70f),
                     Color.Transparent,
-                    Color(0xFF94A3B8).copy(alpha = 0.30f)
+                    Color(0xFF94A3B8).copy(alpha = 0.36f)
+                )
+            }
+        ),
+        topLeft = Offset(outerInset, outerInset),
+        size = Size((w - outerInset * 2f).coerceAtLeast(1f), (h - outerInset * 2f).coerceAtLeast(1f)),
+        cornerRadius = CornerRadius(outerCorner, outerCorner),
+        style = Stroke(width = 0.8.dp.toPx())
+    )
+
+    val inset = 1.65.dp.toPx()
+    val innerCorner = (cornerRadiusPx - inset).coerceAtLeast(6f)
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            colors = if (isDark) {
+                listOf(
+                    Color(0xFF232329).copy(alpha = 0.65f),
+                    Color.Transparent,
+                    Color(0xFF000000).copy(alpha = 0.95f)
+                )
+            } else {
+                listOf(
+                    Color.White.copy(alpha = 0.92f),
+                    Color.Transparent,
+                    Color(0xFF94A3B8).copy(alpha = 0.24f)
                 )
             }
         ),
         topLeft = Offset(inset, inset),
         size = Size((w - inset * 2f).coerceAtLeast(1f), (h - inset * 2f).coerceAtLeast(1f)),
         cornerRadius = CornerRadius(innerCorner, innerCorner),
-        style = Stroke(width = 1.25.dp.toPx())
+        style = Stroke(width = 0.95.dp.toPx())
     )
 }
 
 /**
- * Draws pure-plane, silky-smooth 3D water-drop volume inside the sliding Dock & Theme Switcher droplet:
- * zero lines, zero stripes, zero harsh dots—pure 3D sculpted Black in Dark Mode and
- * pure 3D sculpted White in Light Mode.
+ * Draws 8K Ultra-HD pure-plane 3D water-drop optical volume inside the sliding Dock,
+ * Side Rail, Theme Switcher, and Layout droplet: 10-stop continuous curvature, zero lines,
+ * zero stripes, zero white dots—pure 8K 3D sculpted Obsidian Black in Dark Mode and
+ * pure 8K 3D Ceramic Crystal White in Light Mode.
  */
 private fun DrawScope.drawBubble3DWaterVolume(
     isDark: Boolean,
     refractionPhase: Float,
-    boostScale: Float
+    boostScale: Float,
+    stretchAmount: Float = 0f
 ) {
     val w = size.width
     val h = size.height
     if (w <= 4f || h <= 4f) return
-    val factor = (boostScale / 4.0f).coerceIn(0.6f, 1.2f)
-    val driftX = sin(refractionPhase) * w * 0.12f
+    val factor = (boostScale / 4.0f).coerceIn(0.6f, 1.25f)
+    val activeStretch = stretchAmount.coerceIn(0f, 1.5f)
+    val driftX = sin(refractionPhase) * w * (0.15f + activeStretch * 0.09f)
 
-    // 1. Pure-plane smooth cylindrical 3D depth shading (zero lines, zero dots)
+    // 1. 10-stop 8K Ultra-HD pure-plane cylindrical water curvature (zero banding, zero dots)
     drawRect(
         brush = Brush.verticalGradient(
             colors = if (isDark) {
                 listOf(
-                    Color(0xFF1A1A1D).copy(alpha = 0.45f * factor),
-                    Color(0xFF09090B).copy(alpha = 0.30f * factor),
-                    Color(0xFF000000).copy(alpha = 0.65f * factor)
+                    Color(0xFF313139).copy(alpha = 0.62f * factor),
+                    Color(0xFF23232A).copy(alpha = 0.52f * factor),
+                    Color(0xFF17171C).copy(alpha = 0.44f * factor),
+                    Color(0xFF0E0E12).copy(alpha = 0.38f * factor),
+                    Color(0xFF070709).copy(alpha = 0.44f * factor),
+                    Color(0xFF020203).copy(alpha = 0.60f * factor),
+                    Color(0xFF000000).copy(alpha = 0.78f * factor),
+                    Color(0xFF060608).copy(alpha = 0.66f * factor),
+                    Color(0xFF121216).copy(alpha = 0.54f * factor),
+                    Color(0xFF1D1D23).copy(alpha = 0.48f * factor)
                 )
             } else {
                 listOf(
-                    Color.White.copy(alpha = 0.68f * factor),
-                    Color(0xFFF0F5FA).copy(alpha = 0.34f * factor),
-                    Color(0xFF94A3B8).copy(alpha = 0.20f * factor)
+                    Color.White.copy(alpha = 0.94f * factor),
+                    Color(0xFFFCFEFF).copy(alpha = 0.80f * factor),
+                    Color(0xFFF8FBFF).copy(alpha = 0.66f * factor),
+                    Color(0xFFF2F7FC).copy(alpha = 0.50f * factor),
+                    Color(0xFFEAF2FA).copy(alpha = 0.36f * factor),
+                    Color(0xFFE2ECF6).copy(alpha = 0.28f * factor),
+                    Color(0xFF94A3B8).copy(alpha = 0.22f * factor),
+                    Color(0xFFDCE6F2).copy(alpha = 0.36f * factor),
+                    Color(0xFFEEF4FB).copy(alpha = 0.56f * factor),
+                    Color(0xFFF9FCFF).copy(alpha = 0.78f * factor)
                 )
             }
         )
     )
 
-    // 2. Smooth fluid motion refraction band (glides gently during bounce/drag, zero stripes)
-    val bandTone = if (isDark) Color(0xFF26262A) else Color.White
-    val midBandTone = if (isDark) Color(0xFF121214) else Color(0xFFEAF0F6)
+    // 2. Silky 8K liquid-lens refraction sheen (intensifies smoothly during elastic stretch & bounce)
+    val motionBoost = 1f + activeStretch * 0.62f
+    val bandTone = if (isDark) Color(0xFF42424C) else Color.White
+    val midBandTone = if (isDark) Color(0xFF212128) else Color(0xFFEEF5FC)
     drawRect(
         brush = Brush.linearGradient(
             colors = listOf(
                 Color.Transparent,
-                bandTone.copy(alpha = (if (isDark) 0.18f else 0.28f) * factor),
-                midBandTone.copy(alpha = (if (isDark) 0.10f else 0.15f) * factor),
+                midBandTone.copy(alpha = ((if (isDark) 0.14f else 0.22f) * factor * motionBoost).coerceAtMost(0.48f)),
+                bandTone.copy(alpha = ((if (isDark) 0.26f else 0.42f) * factor * motionBoost).coerceAtMost(0.72f)),
+                midBandTone.copy(alpha = ((if (isDark) 0.12f else 0.20f) * factor * motionBoost).coerceAtMost(0.44f)),
                 Color.Transparent
             ),
-            start = Offset(w * 0.10f + driftX, 0f),
-            end = Offset(w * 0.86f - driftX * 0.5f, h)
+            start = Offset(w * 0.06f + driftX, 0f),
+            end = Offset(w * 0.90f - driftX * 0.65f, h)
         )
     )
 }
 
 /**
- * Draws sculpted 3D bevel curvature and lower contact shadow on the pure-plane 3D water droplet
- * with zero white dot glare.
+ * Draws 8K Ultra-HD sculpted 3D bevel curvature, optical meniscus crown, lower internal caustic
+ * lens reflection, and soft contact shadow on the pure-plane 3D water droplet with zero white dot glare.
  */
 private fun DrawScope.drawBubble3DSpecularOptics(
     isDark: Boolean,
-    boostScale: Float
+    boostScale: Float,
+    stretchAmount: Float = 0f
 ) {
     val w = size.width
     val h = size.height
     if (w <= 4f || h <= 4f) return
-    val factor = (boostScale / 4.0f).coerceIn(0.6f, 1.2f)
+    val factor = (boostScale / 4.0f).coerceIn(0.6f, 1.25f)
+    val activeStretch = stretchAmount.coerceIn(0f, 1.5f)
 
-    val topBevel = if (isDark) Color(0xFF2E2E32) else Color.White
+    val topBevel = if (isDark) Color(0xFF484854) else Color.White
+    val midBevel = if (isDark) Color(0xFF25252D) else Color(0xFFE2E8F0)
+    val lowerCaustic = if (isDark) Color(0xFF2C2C35) else Color.White
     val contactShadow = if (isDark) Color(0xFF000000) else Color(0xFF64748B)
 
-    // 1. Lower 3D Contact Depth Arc (lifts the bouncy 3D water drop off the Dock surface)
-    val rimPad = 2.8.dp.toPx()
+    // 1. Soft Upper Pure-Plane Convex Meniscus Crown (curved 8K liquid dome without dots/stripes)
+    val crownH = (h * 0.36f).coerceIn(8f, 30f)
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                topBevel.copy(alpha = (if (isDark) 0.30f else 0.64f) * factor),
+                midBevel.copy(alpha = (if (isDark) 0.14f else 0.24f) * factor),
+                Color.Transparent
+            ),
+            startY = 0f,
+            endY = crownH
+        ),
+        topLeft = Offset(w * 0.05f, 1.0.dp.toPx()),
+        size = Size(w * 0.90f, crownH),
+        cornerRadius = CornerRadius(crownH * 0.92f, crownH * 0.92f)
+    )
+
+    // 2. Lower Internal Optical Caustic Pool (gives crystal 8K refractive volume at droplet base)
+    val causticH = (h * 0.26f).coerceIn(6f, 20f)
+    drawOval(
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                Color.Transparent,
+                lowerCaustic.copy(alpha = (if (isDark) 0.22f else 0.42f) * factor)
+            ),
+            startY = h - causticH - 2.dp.toPx(),
+            endY = h - 2.dp.toPx()
+        ),
+        topLeft = Offset(w * 0.12f, h - causticH - 2.dp.toPx()),
+        size = Size(w * 0.76f, causticH)
+    )
+
+    // 3. Lower 3D Contact Depth Arc (lifts the bouncy 8K water drop cleanly off the Dock surface)
+    val rimPad = 2.2.dp.toPx()
     val arcW = (w - rimPad * 2f).coerceAtLeast(8f)
     val arcH = (h - rimPad * 2f).coerceAtLeast(8f)
     drawArc(
         brush = Brush.horizontalGradient(
             colors = listOf(
                 Color.Transparent,
-                contactShadow.copy(alpha = (if (isDark) 0.80f else 0.24f) * factor),
-                topBevel.copy(alpha = (if (isDark) 0.24f else 0.22f) * factor),
+                contactShadow.copy(alpha = (if (isDark) 0.92f else 0.32f) * factor),
+                topBevel.copy(alpha = (if (isDark) 0.30f else 0.32f) * factor),
                 Color.Transparent
             )
         ),
-        startAngle = 20f,
-        sweepAngle = 140f,
+        startAngle = 16f,
+        sweepAngle = 148f,
         useCenter = false,
         topLeft = Offset(rimPad, rimPad),
         size = Size(arcW, arcH),
-        style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+        style = Stroke(width = 1.75.dp.toPx(), cap = StrokeCap.Round)
     )
 
-    // 2. Sculpted 3D Inner Bevel Rim
-    val inset = 1.6.dp.toPx()
+    // 4. Dual-Depth 8K Sub-Pixel Surface-Tension Fresnel Bevel Rims
+    val outerInset = 0.7.dp.toPx()
+    val outerCorner = ((h - outerInset * 2f) / 2f).coerceAtLeast(8f)
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                topBevel.copy(alpha = ((if (isDark) 0.78f else 1.0f) * factor * (1f + activeStretch * 0.12f)).coerceAtMost(1f)),
+                midBevel.copy(alpha = (if (isDark) 0.28f else 0.44f) * factor),
+                Color.Transparent,
+                contactShadow.copy(alpha = (if (isDark) 0.85f else 0.28f) * factor)
+            )
+        ),
+        topLeft = Offset(outerInset, outerInset),
+        size = Size((w - outerInset * 2f).coerceAtLeast(1f), (h - outerInset * 2f).coerceAtLeast(1f)),
+        cornerRadius = CornerRadius(outerCorner, outerCorner),
+        style = Stroke(width = 0.65.dp.toPx())
+    )
+
+    val inset = 1.55.dp.toPx()
     val ringCorner = ((h - inset * 2f) / 2f).coerceAtLeast(8f)
     drawRoundRect(
         brush = Brush.verticalGradient(
             colors = listOf(
-                topBevel.copy(alpha = (if (isDark) 0.50f else 0.88f) * factor),
+                topBevel.copy(alpha = ((if (isDark) 0.54f else 0.90f) * factor * (1f + activeStretch * 0.15f)).coerceAtMost(1f)),
+                midBevel.copy(alpha = (if (isDark) 0.18f else 0.34f) * factor),
                 Color.Transparent,
-                contactShadow.copy(alpha = (if (isDark) 0.72f else 0.22f) * factor)
+                contactShadow.copy(alpha = (if (isDark) 0.74f else 0.22f) * factor)
             )
         ),
         topLeft = Offset(inset, inset),
         size = Size((w - inset * 2f).coerceAtLeast(1f), (h - inset * 2f).coerceAtLeast(1f)),
         cornerRadius = CornerRadius(ringCorner, ringCorner),
-        style = Stroke(width = 1.25.dp.toPx())
+        style = Stroke(width = 1.0.dp.toPx())
     )
 }
 
 /**
  * Pure Crystal-Clear Sliding Liquid Glass Droplet Lens.
- * Setting [bubble3D] = true renders a pure-plane sculpted 3D Black water bead in Dark Mode
- * and a pure-plane sculpted 3D White water bead in Light Mode, with zero idle CPU/GPU drain.
+ * Setting [bubble3D] = true renders an 8K Ultra-HD pure-plane sculpted 3D Obsidian Black water bead
+ * in Dark Mode and an 8K Ultra-HD pure-plane sculpted 3D Ceramic White water bead in Light Mode,
+ * with zero idle CPU/GPU drain.
  */
 @Composable
 fun PureWaterLiquidDroplet(
@@ -676,6 +809,7 @@ fun PureWaterLiquidDroplet(
     shape: Shape = RoundedCornerShape(30.dp),
     motionPhase: Float = 0f,
     motionPhaseProvider: (() -> Float)? = null,
+    stretchProvider: (() -> Float)? = null,
     animateAmbientRipple: Boolean = true,
     textureIntensity: Float? = null,
     pureAquaLens: Boolean = false,
@@ -696,7 +830,7 @@ fun PureWaterLiquidDroplet(
             (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode
         }.getOrDefault(false)
     }
-    // Dock bubble3D stays 100% idle (0 CPU/GPU ticks) unless user is actively moving/sliding
+    // Dock & Switcher bubble3D stays 100% idle (0 CPU/GPU ticks) unless user is actively moving/sliding
     val shouldRunAmbientLoop = liquidGlass && isSuperWaterDroplet && !bubble3D &&
         animateAmbientRipple && isResumed && !ecoMode && !isPowerSaver
     val ambientPhaseState = if (shouldRunAmbientLoop) {
@@ -722,27 +856,37 @@ fun PureWaterLiquidDroplet(
                     bubble3D && liquidGlass -> Brush.verticalGradient(
                         colors = if (colors.isDark) {
                             listOf(
-                                Color(0xFF161618),
-                                Color(0xFF0A0A0C),
-                                Color(0xFF010102),
-                                Color(0xFF111113)
+                                Color(0xFF282830),
+                                Color(0xFF1A1A20),
+                                Color(0xFF101014),
+                                Color(0xFF08080B),
+                                Color(0xFF020203),
+                                Color(0xFF000000),
+                                Color(0xFF07070A),
+                                Color(0xFF131318),
+                                Color(0xFF1F1F26)
                             )
                         } else {
                             listOf(
                                 Color(0xFFFFFFFF),
-                                Color(0xFFF5F8FC),
-                                Color(0xFFE5EDF5),
-                                Color(0xFFF8FAFC)
+                                Color(0xFFFCFEFF),
+                                Color(0xFFF8FBFF),
+                                Color(0xFFF2F7FC),
+                                Color(0xFFEBF2FA),
+                                Color(0xFFE3ECF6),
+                                Color(0xFFDBE6F2),
+                                Color(0xFFE8F1FA),
+                                Color(0xFFF8FBFF)
                             )
                         }
                     )
                     isSuperWaterDroplet && liquidGlass -> Brush.verticalGradient(
                         colors = when {
                             colors.isDark -> listOf(
-                                Color(0xFF161618),
-                                Color(0xFF080809),
+                                Color(0xFF1A1A1E),
+                                Color(0xFF0B0B0D),
                                 Color(0xFF000000),
-                                Color(0xFF101012)
+                                Color(0xFF131317)
                             )
                             pureAquaLens -> listOf(
                                 Color(0x6636C5E6),
@@ -761,10 +905,10 @@ fun PureWaterLiquidDroplet(
                     else -> Brush.verticalGradient(
                         colors = when {
                             colors.isDark -> listOf(
-                                Color(0xFF121214),
-                                Color(0xFF070708),
+                                Color(0xFF141417),
+                                Color(0xFF08080A),
                                 Color(0xFF000000),
-                                Color(0xFF0D0D0F)
+                                Color(0xFF0F0F12)
                             )
                             pureAquaLens -> listOf(
                                 Color(0xFF32BEE0).copy(alpha = 0.34f),
@@ -784,13 +928,15 @@ fun PureWaterLiquidDroplet(
             )
             .drawWithContent {
                 val activeMotion = motionPhaseProvider?.invoke() ?: motionPhase
-                val combinedPhase = ambientPhaseState.value + activeMotion * 1.4f
+                val activeStretch = stretchProvider?.invoke() ?: 0f
+                val combinedPhase = ambientPhaseState.value + activeMotion * 1.45f
                 if (liquidGlass) {
                     when {
                         bubble3D -> drawBubble3DWaterVolume(
                             isDark = colors.isDark,
                             refractionPhase = combinedPhase,
-                            boostScale = rawIntensity
+                            boostScale = rawIntensity,
+                            stretchAmount = activeStretch
                         )
                         isSuperWaterDroplet -> drawSuperWaterDropletTexture(
                             isDark = colors.isDark,
@@ -811,7 +957,8 @@ fun PureWaterLiquidDroplet(
                     if (bubble3D) {
                         drawBubble3DSpecularOptics(
                             isDark = colors.isDark,
-                            boostScale = rawIntensity
+                            boostScale = rawIntensity,
+                            stretchAmount = activeStretch
                         )
                     } else {
                         drawPureWaterLiquidEdgeRims(
@@ -824,25 +971,29 @@ fun PureWaterLiquidDroplet(
             }
             .border(
                 width = when {
-                    bubble3D && liquidGlass -> 1.4.dp
-                    isSuperWaterDroplet && liquidGlass -> 1.5.dp
-                    else -> 1.2.dp
+                    bubble3D && liquidGlass -> 1.25.dp
+                    isSuperWaterDroplet && liquidGlass -> 1.45.dp
+                    else -> 1.15.dp
                 },
                 brush = when {
                     bubble3D && liquidGlass -> Brush.linearGradient(
                         colors = if (colors.isDark) {
                             listOf(
-                                Color(0xFF2E2E32),
-                                Color(0xFF1A1A1D),
-                                Color(0xFF050506),
-                                Color(0xFF232327)
+                                Color(0xFF444450),
+                                Color(0xFF2D2D35),
+                                Color(0xFF191920),
+                                Color(0xFF0A0A0D),
+                                Color(0xFF020203),
+                                Color(0xFF32323B)
                             )
                         } else {
                             listOf(
-                                Color(0xFFFFFFFF).copy(alpha = 0.98f),
-                                Color(0xFFE2E8F0).copy(alpha = 0.80f),
-                                Color(0xFF94A3B8).copy(alpha = 0.56f),
-                                Color(0xFFF1F5F9).copy(alpha = 0.90f)
+                                Color(0xFFFFFFFF).copy(alpha = 1.0f),
+                                Color(0xFFF8FAFC).copy(alpha = 0.96f),
+                                Color(0xFFE2E8F0).copy(alpha = 0.84f),
+                                Color(0xFFCBD5E1).copy(alpha = 0.64f),
+                                Color(0xFF94A3B8).copy(alpha = 0.50f),
+                                Color(0xFFFFFFFF).copy(alpha = 0.98f)
                             )
                         }
                     )
@@ -894,6 +1045,307 @@ fun PureWaterLiquidDroplet(
                 shape = shape
             )
     )
+}
+
+/**
+ * Shared 4K Ultra-HD, GPU-composited stretchy, bouncy, flexible 3D liquid water segmented bar.
+ * Applied across Theme Setting, Layout Era/Filter controls, and Settings segmented pills
+ * in both Pure Black Dark Mode and Ceramic White Light Mode with 0% idle battery drain.
+ */
+data class LiquidSegmentItem(
+    val label: String,
+    val testTag: String,
+    val activeColor: Color? = null
+)
+
+@Composable
+fun LiquidWaterSegmentedBar(
+    items: List<LiquidSegmentItem>,
+    selectedIndex: Int,
+    ecoMode: Boolean,
+    onSelectIndex: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    height: Dp = 52.dp,
+    outerCornerRadius: Dp = 26.dp,
+    textStyle: TextStyle? = null
+) {
+    if (items.isEmpty()) return
+    val colors = AuraGlassTheme.colors
+    val liquidGlass = AuraGlassTheme.liquidGlassEnabled
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+
+    val clampedSelected = selectedIndex.coerceIn(0, items.lastIndex)
+    val dropletIndex = remember { Animatable(clampedSelected.toFloat()) }
+    val dropletSquish = remember { Animatable(0f) }
+    val touchFlex = remember { Animatable(0f) }
+    var isDragging by remember { mutableStateOf(false) }
+    val dragVelocityBoostState = remember { mutableFloatStateOf(0f) }
+
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    val isSystemPowerSaver = remember(lifecycleState) {
+        runCatching {
+            (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode
+        }.getOrDefault(false)
+    }
+    val isLowPowerMode = ecoMode || isSystemPowerSaver
+
+    LaunchedEffect(clampedSelected, isDragging, isResumed, isLowPowerMode) {
+        if (!isResumed) {
+            isDragging = false
+            dragVelocityBoostState.floatValue = 0f
+            touchFlex.snapTo(0f)
+            dropletIndex.snapTo(clampedSelected.toFloat())
+            dropletSquish.snapTo(0f)
+        } else if (!isDragging) {
+            if (isLowPowerMode) {
+                dropletSquish.snapTo(0f)
+                touchFlex.snapTo(0f)
+                dropletIndex.animateTo(
+                    targetValue = clampedSelected.toFloat(),
+                    animationSpec = tween(durationMillis = 140)
+                )
+            } else {
+                launch {
+                    dropletSquish.snapTo(1f)
+                    dropletSquish.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(
+                            dampingRatio = 0.30f,
+                            stiffness = 225f
+                        )
+                    )
+                }
+                dropletIndex.animateTo(
+                    targetValue = clampedSelected.toFloat(),
+                    animationSpec = spring(
+                        dampingRatio = 0.44f,
+                        stiffness = 175f
+                    )
+                )
+            }
+        }
+    }
+
+    val innerCornerRadius = (outerCornerRadius - 4.dp).coerceAtLeast(12.dp)
+    val resolvedTextStyle = textStyle ?: MaterialTheme.typography.labelLarge
+
+    GlassPanel(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .then(
+                if (liquidGlass && !isLowPowerMode) {
+                    Modifier.shadow(
+                        elevation = if (colors.isDark) 10.dp else 11.dp,
+                        shape = RoundedCornerShape(outerCornerRadius),
+                        ambientColor = if (colors.isDark) Color.Black.copy(alpha = 0.90f) else Color(0xFF0F172A).copy(alpha = 0.14f),
+                        spotColor = if (colors.isDark) Color.Black.copy(alpha = 0.84f) else Color(0xFF0F172A).copy(alpha = 0.10f)
+                    )
+                } else Modifier
+            ),
+        shape = RoundedCornerShape(outerCornerRadius),
+        tintColor = if (colors.isDark) Color(0xFF000000) else Color(0xFFF6F9FC),
+        borderWidth = 1.3.dp,
+        accentBorder = if (colors.isDark) Color(0xFF242428) else Color.White,
+        waterTextureIntensity = 0.0f
+    ) {
+        // Pure-plane 4K 3D Black (Dark Mode) / Pure-plane 4K 3D White (Light Mode)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(outerCornerRadius))
+                .drawBehind {
+                    drawDock3DSurfaceTexture(
+                        isDark = colors.isDark,
+                        cornerRadiusPx = outerCornerRadius.toPx()
+                    )
+                }
+        )
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 5.dp, vertical = 5.dp)
+                .pointerInput(items.size, isLowPowerMode) {
+                    val slotPx = (size.width.toFloat() / items.size).coerceAtLeast(1f)
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            isDragging = true
+                            val target = ((offset.x / slotPx) - 0.5f).coerceIn(0f, (items.size - 1).toFloat())
+                            scope.launch {
+                                if (!isLowPowerMode) {
+                                    launch {
+                                        touchFlex.animateTo(
+                                            targetValue = 1f,
+                                            animationSpec = spring(dampingRatio = 0.52f, stiffness = 420f)
+                                        )
+                                    }
+                                }
+                                dropletIndex.animateTo(
+                                    targetValue = target,
+                                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f)
+                                )
+                            }
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            dragVelocityBoostState.floatValue = (abs(dragAmount) / 18f).coerceIn(0f, 1.35f)
+                            val nextPos = (dropletIndex.value + dragAmount / slotPx)
+                                .coerceIn(0f, (items.size - 1).toFloat())
+                            scope.launch { dropletIndex.snapTo(nextPos) }
+                        },
+                        onDragEnd = {
+                            isDragging = false
+                            dragVelocityBoostState.floatValue = 0f
+                            val snappedIndex = dropletIndex.value.roundToInt().coerceIn(0, items.lastIndex)
+                            onSelectIndex(snappedIndex)
+                            scope.launch {
+                                touchFlex.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = spring(dampingRatio = 0.36f, stiffness = 280f)
+                                )
+                                if (!isLowPowerMode) {
+                                    launch {
+                                        dropletSquish.snapTo(1f)
+                                        dropletSquish.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(dampingRatio = 0.30f, stiffness = 225f)
+                                        )
+                                    }
+                                }
+                                dropletIndex.animateTo(
+                                    targetValue = snappedIndex.toFloat(),
+                                    animationSpec = if (isLowPowerMode) {
+                                        tween(durationMillis = 140)
+                                    } else {
+                                        spring(dampingRatio = 0.44f, stiffness = 175f)
+                                    }
+                                )
+                            }
+                        },
+                        onDragCancel = {
+                            isDragging = false
+                            dragVelocityBoostState.floatValue = 0f
+                            scope.launch {
+                                touchFlex.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 320f))
+                                dropletIndex.animateTo(
+                                    targetValue = clampedSelected.toFloat(),
+                                    animationSpec = if (isLowPowerMode) {
+                                        tween(durationMillis = 140)
+                                    } else {
+                                        spring(dampingRatio = 0.44f, stiffness = 175f)
+                                    }
+                                )
+                            }
+                        }
+                    )
+                }
+        ) {
+            val slotWidth = maxWidth / items.size
+            val slotWidthPx = with(density) { slotWidth.toPx() }
+
+            val computeStretch = {
+                if (isLowPowerMode) {
+                    0f
+                } else {
+                    val pos = dropletIndex.value
+                    val vel = (dropletIndex.velocity / 8.5f).coerceIn(-1.6f, 1.6f)
+                    val signedDelta = (clampedSelected.toFloat() - pos).coerceIn(-1.8f, 1.8f)
+                    val motionEnergy = maxOf(abs(signedDelta) * 0.85f, abs(vel) * 0.92f).coerceIn(0f, 1.45f)
+                    (motionEnergy + dragVelocityBoostState.floatValue * 0.65f + touchFlex.value * 0.18f).coerceIn(0f, 1.45f)
+                }
+            }
+
+            PureWaterLiquidDroplet(
+                modifier = Modifier
+                    .width(slotWidth)
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        val pos = dropletIndex.value
+                        val vel = (dropletIndex.velocity / 8.5f).coerceIn(-1.6f, 1.6f)
+                        val signedDelta = (clampedSelected.toFloat() - pos).coerceIn(-1.8f, 1.8f)
+                        val stretch = computeStretch()
+                        val squish = if (isLowPowerMode) 0f else dropletSquish.value
+                        val flex = if (isLowPowerMode) 0f else touchFlex.value
+                        val dirBias = if (abs(vel) > 0.05f) vel else signedDelta
+                        val pivotX = (0.5f - dirBias.coerceIn(-1f, 1f) * 0.16f).coerceIn(0.32f, 0.68f)
+
+                        transformOrigin = TransformOrigin(pivotX, 0.5f)
+                        translationX = pos * slotWidthPx
+                        translationY = -stretch * 2.1f + squish * 1.1f
+                        scaleX = 1f + stretch * 0.36f - squish * 0.11f + flex * 0.07f
+                        scaleY = 1f - stretch * 0.16f + squish * 0.11f - flex * 0.05f
+                        rotationZ = if (isLowPowerMode) 0f else signedDelta * 2.6f + vel * 1.4f
+                        cameraDistance = 12f * density.density
+                    },
+                shape = RoundedCornerShape(innerCornerRadius),
+                motionPhaseProvider = {
+                    dropletIndex.value * 1.45f + dragVelocityBoostState.floatValue * 1.2f
+                },
+                stretchProvider = computeStretch,
+                animateAmbientRipple = false,
+                textureIntensity = 4.0f,
+                bubble3D = true,
+                ecoMode = isLowPowerMode
+            )
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEachIndexed { idx, item ->
+                    val isHighlighted by remember(idx) {
+                        derivedStateOf { abs(dropletIndex.value - idx.toFloat()) < 0.45f }
+                    }
+                    val itemScale by animateFloatAsState(
+                        targetValue = if (isHighlighted) 1.04f else 0.96f,
+                        animationSpec = if (isLowPowerMode) {
+                            tween(durationMillis = 120)
+                        } else {
+                            spring(dampingRatio = 0.48f, stiffness = 260f)
+                        },
+                        label = "segLabelScale_$idx"
+                    )
+                    val activeTextColor = item.activeColor ?: if (colors.isDark) colors.accentPrimary else Color(0xFF0F172A)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(innerCornerRadius))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = ripple(color = colors.accentPrimary.copy(alpha = 0.22f)),
+                                onClick = { onSelectIndex(idx) }
+                            )
+                            .testTag(item.testTag),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = item.label,
+                            style = resolvedTextStyle,
+                            color = when {
+                                isHighlighted -> activeTextColor
+                                colors.isDark -> colors.textSecondary
+                                else -> Color(0xFF475569)
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .graphicsLayer {
+                                    scaleX = itemScale
+                                    scaleY = itemScale
+                                }
+                                .padding(horizontal = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -1106,75 +1558,240 @@ fun AnimatedWaveformBars(
     modifier: Modifier = Modifier,
     barColor: Color? = null
 ) {
-    val resolvedColor = barColor ?: AuraGlassTheme.colors.accentPrimary
+    val colors = AuraGlassTheme.colors
+    val resolvedColor = barColor ?: colors.accentPrimary
+    val secondaryColor = colors.accentEmerald
+    val context = LocalContext.current
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val shouldAnimate = isPlaying && !ecoMode && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
-    val transition = rememberInfiniteTransition(label = "eqBars")
+    val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    val isPowerSaver = remember(lifecycleState) {
+        runCatching {
+            (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode
+        }.getOrDefault(false)
+    }
+    val shouldAnimate = isPlaying && !ecoMode && isResumed && !isPowerSaver
+    val phaseState = remember { mutableFloatStateOf(0.8f) }
 
-    val bar1 by if (shouldAnimate) {
-        transition.animateFloat(
-            initialValue = 0.25f,
-            targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(420, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "b1"
-        )
-    } else remember(isPlaying) { mutableFloatStateOf(if (isPlaying) 0.72f else 0.30f) }
+    val activeEnvelope by animateFloatAsState(
+        targetValue = if (isPlaying) 1.0f else 0.16f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 140f),
+        label = "waveformEnvelope"
+    )
 
-    val bar2 by if (shouldAnimate) {
-        transition.animateFloat(
-            initialValue = 0.95f,
-            targetValue = 0.30f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(560, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "b2"
-        )
-    } else remember(isPlaying) { mutableFloatStateOf(if (isPlaying) 0.95f else 0.45f) }
+    LaunchedEffect(shouldAnimate) {
+        if (!shouldAnimate) return@LaunchedEffect
+        var lastNanos = 0L
+        while (isActive) {
+            withFrameNanos { frameNanos ->
+                if (lastNanos != 0L) {
+                    val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    phaseState.floatValue += dt * 4.8f
+                }
+                lastNanos = frameNanos
+            }
+        }
+    }
 
-    val bar3 by if (shouldAnimate) {
-        transition.animateFloat(
-            initialValue = 0.35f,
-            targetValue = 0.90f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(370, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "b3"
-        )
-    } else remember(isPlaying) { mutableFloatStateOf(if (isPlaying) 0.55f else 0.28f) }
-
-    val bar4 by if (shouldAnimate) {
-        transition.animateFloat(
-            initialValue = 0.80f,
-            targetValue = 0.25f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(490, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "b4"
-        )
-    } else remember(isPlaying) { mutableFloatStateOf(if (isPlaying) 0.80f else 0.38f) }
-
-    val heights = listOf(bar1, bar2, bar3, bar4)
-
-    Row(
-        modifier = modifier.height(18.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
-        verticalAlignment = Alignment.Bottom
+    Canvas(
+        modifier = modifier
+            .width(20.dp)
+            .height(18.dp)
     ) {
-        heights.forEach { frac ->
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height((18f * frac).dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(resolvedColor)
+        val barCount = 4
+        val gap = 2.4.dp.toPx()
+        val barWidth = ((size.width - gap * (barCount - 1)) / barCount).coerceAtLeast(2f)
+        val corner = CornerRadius(barWidth / 2f, barWidth / 2f)
+        val t = phaseState.floatValue
+        val env = activeEnvelope
+
+        for (i in 0 until barCount) {
+            val w1 = sin(t * (1.15f + i * 0.24f) + i * 1.1f)
+            val w2 = cos(t * (1.85f - i * 0.15f) + i * 0.7f)
+            val normalized = (0.50f + 0.34f * w1 + 0.16f * w2).coerceIn(0.14f, 1.0f)
+            val frac = (0.20f + (normalized - 0.20f) * env).coerceIn(0.16f, 1.0f)
+            val barH = size.height * frac
+            val x = i * (barWidth + gap)
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(resolvedColor, secondaryColor.copy(alpha = 0.85f))
+                ),
+                topLeft = Offset(x, size.height - barH),
+                size = Size(barWidth, barH),
+                cornerRadius = corner
             )
         }
+    }
+}
+
+/**
+ * Ultra-smooth 120fps GPU-composited Home Screen Music Beat Spectrum & Harmonic Wave Graph.
+ * Rises and falls smoothly ("upper niche") whenever a song is playing, settles gently on pause,
+ * and stops background frame ticks automatically when paused or backgrounded.
+ */
+@Composable
+fun HomeMusicBeatGraph(
+    isPlaying: Boolean,
+    trackSeed: Int,
+    playbackSpeed: Float,
+    ecoMode: Boolean,
+    modifier: Modifier = Modifier,
+    height: Dp = 64.dp,
+    barCount: Int = 24,
+    testTag: String = "home_music_beat_graph"
+) {
+    val colors = AuraGlassTheme.colors
+    val context = LocalContext.current
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    val isPowerSaver = remember(lifecycleState) {
+        runCatching {
+            (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode
+        }.getOrDefault(false)
+    }
+    val shouldAnimate = isPlaying && !ecoMode && isResumed && !isPowerSaver
+    val phaseState = remember { mutableFloatStateOf((abs(trackSeed) % 100) * 0.12f) }
+    val wavePath = remember { Path() }
+    val fillPath = remember { Path() }
+
+    val beatEnvelope by animateFloatAsState(
+        targetValue = if (isPlaying) 1.0f else 0.12f,
+        animationSpec = spring(
+            dampingRatio = 0.56f,
+            stiffness = 115f
+        ),
+        label = "homeBeatEnvelope"
+    )
+
+    LaunchedEffect(shouldAnimate, playbackSpeed) {
+        if (!shouldAnimate) return@LaunchedEffect
+        var lastNanos = 0L
+        val speedFactor = playbackSpeed.coerceIn(0.6f, 1.8f)
+        while (isActive) {
+            withFrameNanos { frameNanos ->
+                if (lastNanos != 0L) {
+                    val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    phaseState.floatValue += dt * 4.4f * speedFactor
+                }
+                lastNanos = frameNanos
+            }
+        }
+    }
+
+    val barStart = colors.accentPrimary
+    val barMid = colors.accentEmerald
+    val barPeak = colors.accentCoral
+    val trackSeedOffset = remember(trackSeed) { (abs(trackSeed) % 360) * 0.035f }
+    val safeBarCount = barCount.coerceIn(10, 40)
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .testTag(testTag)
+    ) {
+        val w = size.width
+        val h = size.height
+        if (w <= 8f || h <= 8f) return@Canvas
+
+        val gap = (if (safeBarCount > 24) 2.5.dp else 4.dp).toPx()
+        val barWidth = ((w - gap * (safeBarCount - 1)) / safeBarCount).coerceAtLeast(2.2f)
+        val t = phaseState.floatValue + trackSeedOffset
+        val env = beatEnvelope
+        val baseFloor = h * 0.88f
+
+        // 1. Subtle horizontal zero-line floor
+        drawLine(
+            color = colors.trackInactive.copy(alpha = if (colors.isDark) 0.70f else 0.48f),
+            start = Offset(0f, baseFloor),
+            end = Offset(w, baseFloor),
+            strokeWidth = 0.85.dp.toPx()
+        )
+
+        wavePath.reset()
+        fillPath.reset()
+
+        val globalBeatPulse = 0.78f + 0.22f * sin(t * 2.15f)
+        var prevX = 0f
+        var prevY = baseFloor
+        val minBarH = (h * 0.08f).coerceAtLeast(2.dp.toPx())
+        val waveLift = (h * 0.05f).coerceIn(1.5.dp.toPx(), 3.dp.toPx())
+
+        for (i in 0 until safeBarCount) {
+            val u = i.toFloat() / (safeBarCount - 1).coerceAtLeast(1)
+            // Center-weighted musical spectrum shape + 3 harmonic waves (Bass, Mid, Treble)
+            val contour = 0.70f + 0.30f * sin(u * Math.PI.toFloat())
+            val bass = sin(t * 1.9f + u * 4.8f) * 0.30f
+            val mid = cos(t * 3.1f - u * 8.2f + trackSeedOffset) * 0.22f
+            val treble = sin(t * 4.9f + u * 13.5f) * 0.14f
+            val rawLevel = (0.48f + bass + mid + treble).coerceIn(0.10f, 1.0f) * contour * globalBeatPulse
+            val level = (0.09f + rawLevel * env * 0.91f).coerceIn(0.08f, 1.0f)
+
+            val barH = (h * 0.82f * level).coerceAtLeast(minBarH)
+            val x = i * (barWidth + gap)
+            val topY = baseFloor - barH
+            val centerX = x + barWidth / 2f
+
+            // Soft glow halo underneath active peak
+            if (env > 0.25f) {
+                drawRoundRect(
+                    color = barStart.copy(alpha = if (colors.isDark) 0.14f * level else 0.10f * level),
+                    topLeft = Offset(x - 1.dp.toPx(), topY - 1.5.dp.toPx()),
+                    size = Size(barWidth + 2.dp.toPx(), barH + 1.5.dp.toPx()),
+                    cornerRadius = CornerRadius(barWidth, barWidth)
+                )
+            }
+
+            // Crisp 8K rounded vertical beat bar rising and falling smoothly
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        if (level > 0.76f) barPeak else barStart,
+                        barMid,
+                        barStart.copy(alpha = if (colors.isDark) 0.55f else 0.42f)
+                    ),
+                    startY = topY,
+                    endY = baseFloor
+                ),
+                topLeft = Offset(x, topY),
+                size = Size(barWidth, barH),
+                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+            )
+
+            // Smooth harmonic beat spline connecting bar crests
+            val waveY = (topY - waveLift).coerceAtLeast(1.5.dp.toPx())
+            if (i == 0) {
+                wavePath.moveTo(centerX, waveY)
+                fillPath.moveTo(centerX, baseFloor)
+                fillPath.lineTo(centerX, waveY)
+            } else {
+                val midX = (prevX + centerX) / 2f
+                wavePath.cubicTo(midX, prevY, midX, waveY, centerX, waveY)
+                fillPath.cubicTo(midX, prevY, midX, waveY, centerX, waveY)
+            }
+            prevX = centerX
+            prevY = waveY
+        }
+
+        fillPath.lineTo(prevX, baseFloor)
+        fillPath.close()
+
+        // 2. Silky translucent beat aura under the harmonic wave
+        drawPath(
+            path = fillPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    barStart.copy(alpha = if (colors.isDark) 0.18f * env else 0.14f * env),
+                    Color.Transparent
+                )
+            )
+        )
+
+        // 3. Crisp 8K smooth harmonic beat ribbon over peaks
+        drawPath(
+            path = wavePath,
+            brush = Brush.horizontalGradient(listOf(barStart, barMid, barPeak)),
+            style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
     }
 }
 

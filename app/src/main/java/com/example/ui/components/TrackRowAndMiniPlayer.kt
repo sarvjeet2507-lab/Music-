@@ -257,6 +257,16 @@ fun GlassTrackRow(
             }
 
             if (isActive) {
+                HomeMusicBeatGraph(
+                    isPlaying = isPlaying,
+                    trackSeed = track.id.hashCode(),
+                    playbackSpeed = 1.0f,
+                    ecoMode = ecoMode,
+                    height = 18.dp,
+                    barCount = 30,
+                    testTag = "track_row_beat_graph_${track.id}",
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -444,6 +454,17 @@ fun FloatingGlassMiniPlayer(
                     )
                 }
             }
+
+            HomeMusicBeatGraph(
+                isPlaying = playback.isPlaying,
+                trackSeed = track.id.hashCode(),
+                playbackSpeed = playback.playbackSpeed,
+                ecoMode = ecoMode,
+                height = 22.dp,
+                barCount = 28,
+                testTag = "mini_player_beat_graph",
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
+            )
         }
     }
 }

@@ -6,21 +6,15 @@ import android.content.Context
 import android.content.Intent
 import android.media.audiofx.AudioEffect
 import android.os.Build
-import android.os.PowerManager
 import android.widget.Toast
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,35 +35,26 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.currentStateAsState
 import com.example.R
 import com.example.data.local.AppThemeMode
 import com.example.player.RepeatModeState
 import com.example.player.SoundQualityProfile
 import com.example.ui.components.GlassPanel
-import com.example.ui.components.PureWaterLiquidDroplet
-import com.example.ui.components.drawDock3DSurfaceTexture
+import com.example.ui.components.LiquidSegmentItem
+import com.example.ui.components.LiquidWaterSegmentedBar
 import com.example.ui.components.formatAlbumDuration
 import com.example.ui.components.formatBytesMb
 import com.example.ui.components.formatTimeMs
@@ -77,7 +62,6 @@ import com.example.ui.theme.AuraGlassTheme
 import com.example.ui.theme.AuraIcons
 import com.example.ui.viewmodel.MusicUiState
 import com.example.widget.AuraMusicWidgetProvider
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 @Composable
@@ -553,32 +537,22 @@ fun SettingsScreen(
                             color = colors.textPrimary
                         )
                         val speeds = listOf(0.75f to "0.75x", 1.0f to "1.0x", 1.25f to "1.25x", 1.5f to "1.5x")
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            speeds.forEach { (speedVal, label) ->
-                                val isActive = abs(playback.playbackSpeed - speedVal) < 0.05f
-                                GlassPanel(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("settings_speed_${label.replace(".", "_")}"),
-                                    shape = RoundedCornerShape(14.dp),
-                                    tintColor = if (isActive) colors.accentPrimary.copy(alpha = 0.22f) else colors.glassSubtle,
-                                    accentBorder = if (isActive) colors.accentPrimary else null,
-                                    onClick = { onSelectPlaybackSpeed(speedVal) }
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (isActive) colors.accentPrimary else colors.textSecondary,
-                                        modifier = Modifier
-                                            .align(Alignment.Center)
-                                            .padding(vertical = 10.dp)
-                                    )
-                                }
-                            }
-                        }
+                        val activeSpeedIdx = speeds.indexOfFirst { abs(playback.playbackSpeed - it.first) < 0.05f }.coerceAtLeast(1)
+                        LiquidWaterSegmentedBar(
+                            items = speeds.map { (_, label) ->
+                                LiquidSegmentItem(
+                                    label = label,
+                                    testTag = "settings_speed_${label.replace(".", "_")}",
+                                    activeColor = colors.accentPrimary
+                                )
+                            },
+                            selectedIndex = activeSpeedIdx,
+                            ecoMode = settings.ecoBatteryMode,
+                            onSelectIndex = { idx -> onSelectPlaybackSpeed(speeds[idx].first) },
+                            height = 48.dp,
+                            outerCornerRadius = 24.dp,
+                            textStyle = MaterialTheme.typography.labelLarge
+                        )
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -592,32 +566,22 @@ fun SettingsScreen(
                             RepeatModeState.ALL to "Repeat All",
                             RepeatModeState.ONE to "Repeat One"
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            repeatOptions.forEach { (mode, label) ->
-                                val isActive = playback.repeatMode == mode
-                                GlassPanel(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("settings_repeat_${mode.name.lowercase()}"),
-                                    shape = RoundedCornerShape(14.dp),
-                                    tintColor = if (isActive) colors.accentEmerald.copy(alpha = 0.22f) else colors.glassSubtle,
-                                    accentBorder = if (isActive) colors.accentEmerald else null,
-                                    onClick = { onSelectRepeatMode(mode) }
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (isActive) colors.accentEmerald else colors.textSecondary,
-                                        modifier = Modifier
-                                            .align(Alignment.Center)
-                                            .padding(vertical = 10.dp)
-                                    )
-                                }
-                            }
-                        }
+                        val activeRepeatIdx = repeatOptions.indexOfFirst { it.first == playback.repeatMode }.coerceAtLeast(0)
+                        LiquidWaterSegmentedBar(
+                            items = repeatOptions.map { (mode, label) ->
+                                LiquidSegmentItem(
+                                    label = label,
+                                    testTag = "settings_repeat_${mode.name.lowercase()}",
+                                    activeColor = colors.accentEmerald
+                                )
+                            },
+                            selectedIndex = activeRepeatIdx,
+                            ecoMode = settings.ecoBatteryMode,
+                            onSelectIndex = { idx -> onSelectRepeatMode(repeatOptions[idx].first) },
+                            height = 48.dp,
+                            outerCornerRadius = 24.dp,
+                            textStyle = MaterialTheme.typography.labelMedium
+                        )
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -652,34 +616,26 @@ fun SettingsScreen(
                         }
 
                         val timerOptions = listOf(0 to "Off", 15 to "15m", 30 to "30m", 45 to "45m", 60 to "60m")
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            timerOptions.forEach { (mins, label) ->
-                                val isActive = (mins == 0 && playback.sleepTimerRemainingMs == 0L) ||
-                                    (mins > 0 && playback.sleepTimerRemainingMs > 0L &&
-                                        ((playback.sleepTimerRemainingMs + 59_000L) / 60_000L).toInt() in (mins - 14)..mins)
-                                GlassPanel(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("settings_sleep_timer_$mins"),
-                                    shape = RoundedCornerShape(14.dp),
-                                    tintColor = if (isActive) colors.accentCoral.copy(alpha = 0.22f) else colors.glassSubtle,
-                                    accentBorder = if (isActive) colors.accentCoral else null,
-                                    onClick = { onSelectSleepTimer(mins) }
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (isActive) colors.accentCoral else colors.textSecondary,
-                                        modifier = Modifier
-                                            .align(Alignment.Center)
-                                            .padding(vertical = 10.dp)
-                                    )
-                                }
-                            }
-                        }
+                        val activeTimerIdx = timerOptions.indexOfFirst { (mins, _) ->
+                            (mins == 0 && playback.sleepTimerRemainingMs == 0L) ||
+                                (mins > 0 && playback.sleepTimerRemainingMs > 0L &&
+                                    ((playback.sleepTimerRemainingMs + 59_000L) / 60_000L).toInt() in (mins - 14)..mins)
+                        }.coerceAtLeast(0)
+                        LiquidWaterSegmentedBar(
+                            items = timerOptions.map { (mins, label) ->
+                                LiquidSegmentItem(
+                                    label = label,
+                                    testTag = "settings_sleep_timer_$mins",
+                                    activeColor = colors.accentCoral
+                                )
+                            },
+                            selectedIndex = activeTimerIdx,
+                            ecoMode = settings.ecoBatteryMode,
+                            onSelectIndex = { idx -> onSelectSleepTimer(timerOptions[idx].first) },
+                            height = 48.dp,
+                            outerCornerRadius = 24.dp,
+                            textStyle = MaterialTheme.typography.labelLarge
+                        )
                     }
                 }
             }
@@ -948,150 +904,24 @@ private fun LiquidWaterThemeSwitcher(
     onSelectThemeMode: (AppThemeMode) -> Unit
 ) {
     val colors = AuraGlassTheme.colors
-    val liquidGlass = AuraGlassTheme.liquidGlassEnabled
-    val context = LocalContext.current
     val modes = AppThemeMode.entries
     val selectedIndex = modes.indexOf(selectedMode).coerceAtLeast(0)
-    val dropletIndex = remember { Animatable(selectedIndex.toFloat()) }
-    val dropletSquish = remember { Animatable(0f) }
-    val density = LocalDensity.current
 
-    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
-    val isSystemPowerSaver = remember(lifecycleState) {
-        runCatching {
-            (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode
-        }.getOrDefault(false)
-    }
-    val isLowPowerMode = ecoMode || isSystemPowerSaver
-
-    // Bouncy, flexible ultra-smooth water droplet glide with 0% idle CPU/GPU drain
-    LaunchedEffect(selectedIndex, isResumed, isLowPowerMode) {
-        if (!isResumed) {
-            dropletIndex.snapTo(selectedIndex.toFloat())
-            dropletSquish.snapTo(0f)
-        } else if (isLowPowerMode) {
-            dropletSquish.snapTo(0f)
-            dropletIndex.animateTo(
-                targetValue = selectedIndex.toFloat(),
-                animationSpec = tween(durationMillis = 140)
+    LiquidWaterSegmentedBar(
+        items = modes.map { mode ->
+            LiquidSegmentItem(
+                label = mode.label,
+                testTag = "settings_theme_${mode.name.lowercase()}",
+                activeColor = if (colors.isDark) colors.accentPrimary else Color(0xFF0F172A)
             )
-        } else {
-            launch {
-                dropletSquish.snapTo(1f)
-                dropletSquish.animateTo(
-                    targetValue = 0f,
-                    animationSpec = spring(dampingRatio = 0.42f, stiffness = 340f)
-                )
-            }
-            dropletIndex.animateTo(
-                targetValue = selectedIndex.toFloat(),
-                animationSpec = spring(dampingRatio = 0.54f, stiffness = 215f)
-            )
-        }
-    }
-
-    GlassPanel(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(52.dp)
-            .then(
-                if (liquidGlass && !isLowPowerMode) {
-                    Modifier.shadow(
-                        elevation = if (colors.isDark) 10.dp else 10.dp,
-                        shape = RoundedCornerShape(26.dp),
-                        ambientColor = if (colors.isDark) Color.Black.copy(alpha = 0.90f) else Color(0xFF0F172A).copy(alpha = 0.14f),
-                        spotColor = if (colors.isDark) Color.Black.copy(alpha = 0.84f) else Color(0xFF0F172A).copy(alpha = 0.10f)
-                    )
-                } else Modifier
-            ),
-        shape = RoundedCornerShape(26.dp),
-        tintColor = if (colors.isDark) Color(0xFF000000) else Color(0xFFF6F9FC),
-        borderWidth = 1.35.dp,
-        accentBorder = if (colors.isDark) Color(0xFF222224) else Color.White,
-        waterTextureIntensity = 0.0f
-    ) {
-        // Pure-plane 3D Black (Dark Mode) / Pure-plane 3D White (Light Mode)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape(26.dp))
-                .drawBehind {
-                    drawDock3DSurfaceTexture(
-                        isDark = colors.isDark,
-                        cornerRadiusPx = 26.dp.toPx()
-                    )
-                }
-        )
-
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(4.dp)
-        ) {
-            val slotWidth = maxWidth / modes.size
-            val slotWidthPx = with(density) { slotWidth.toPx() }
-
-            PureWaterLiquidDroplet(
-                modifier = Modifier
-                    .width(slotWidth)
-                    .fillMaxHeight()
-                    .graphicsLayer {
-                        val pos = dropletIndex.value
-                        val vel = (dropletIndex.velocity / 10f).coerceIn(-1.4f, 1.4f)
-                        val signedDelta = (selectedIndex.toFloat() - pos).coerceIn(-1.5f, 1.5f)
-                        val motionEnergy = maxOf(abs(signedDelta) * 0.72f, abs(vel) * 0.85f).coerceIn(0f, 1.25f)
-                        val stretch = if (isLowPowerMode) 0f else motionEnergy
-                        val squish = if (isLowPowerMode) 0f else dropletSquish.value
-                        translationX = pos * slotWidthPx
-                        translationY = -stretch * 1.8f + squish * 0.9f
-                        scaleX = 1f + stretch * 0.20f - squish * 0.07f
-                        scaleY = 1f - stretch * 0.10f + squish * 0.09f
-                        rotationZ = if (isLowPowerMode) 0f else signedDelta * 2.0f + vel * 1.1f
-                        cameraDistance = 12f * density.density
-                    },
-                shape = RoundedCornerShape(22.dp),
-                motionPhaseProvider = { dropletIndex.value * 1.35f },
-                animateAmbientRipple = false,
-                textureIntensity = 4.0f,
-                bubble3D = true,
-                ecoMode = isLowPowerMode
-            )
-
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                modes.forEachIndexed { idx, mode ->
-                    val isHighlighted by remember(idx) {
-                        derivedStateOf { abs(dropletIndex.value - idx.toFloat()) < 0.45f }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(22.dp))
-                            .clickable { onSelectThemeMode(mode) }
-                            .testTag("settings_theme_${mode.name.lowercase()}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = mode.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = when {
-                                isHighlighted && colors.isDark -> colors.accentPrimary
-                                isHighlighted -> Color(0xFF0F172A)
-                                colors.isDark -> colors.textSecondary
-                                else -> Color(0xFF475569)
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-    }
+        },
+        selectedIndex = selectedIndex,
+        ecoMode = ecoMode,
+        onSelectIndex = { idx -> onSelectThemeMode(modes[idx]) },
+        height = 56.dp,
+        outerCornerRadius = 28.dp,
+        textStyle = MaterialTheme.typography.labelLarge
+    )
 }
 
 @Composable

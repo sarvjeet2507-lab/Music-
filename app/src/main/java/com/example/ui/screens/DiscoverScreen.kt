@@ -1,8 +1,13 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -76,8 +81,12 @@ import com.example.R
 import com.example.data.local.TrackEntity
 import com.example.data.remote.MusicCategory
 import com.example.data.remote.SongEra
+import com.example.ui.components.AnimatedWaveformBars
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.GlassTrackRow
+import com.example.ui.components.HomeMusicBeatGraph
+import com.example.ui.components.LiquidSegmentItem
+import com.example.ui.components.LiquidWaterSegmentedBar
 import com.example.ui.components.PureWaterLiquidDroplet
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.formatTimeMs
@@ -102,6 +111,8 @@ fun DiscoverScreen(
     onRefreshHome: () -> Unit,
     onRefreshRecommendations: () -> Unit = {},
     onLoadMoreSongs: () -> Unit,
+    onTogglePlayPause: () -> Unit = {},
+    onOpenFullPlayer: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = AuraGlassTheme.colors
@@ -283,21 +294,50 @@ fun DiscoverScreen(
             }
         }
 
-        // 3. Sculpted Liquid Glass Category Droplets
+        // 2B. Live Home Screen Song & Ultra-Smooth Music Beat Visualizer Graph
+        item(key = "home_live_beat_graph") {
+            val activeTrack = uiState.playback.currentTrack
+            AnimatedVisibility(
+                visible = activeTrack != null,
+                enter = expandVertically(spring(dampingRatio = 0.78f, stiffness = 260f)) + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                activeTrack?.let { playingTrack ->
+                    HomeLiveMusicBeatGraphCard(
+                        track = playingTrack,
+                        isPlaying = uiState.playback.isPlaying,
+                        showPauseButton = uiState.playback.showPauseButton,
+                        positionMs = uiState.playback.positionMs,
+                        durationMs = uiState.playback.durationMs,
+                        playbackSpeed = uiState.playback.playbackSpeed,
+                        ecoMode = uiState.settings.ecoBatteryMode,
+                        onTogglePlayPause = onTogglePlayPause,
+                        onOpenFullPlayer = onOpenFullPlayer
+                    )
+                }
+            }
+        }
+
+        // 3. Sculpted 8K Liquid Glass Category Droplets
         item(key = "categories") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(MusicCategory.entries, key = { it.name }) { category ->
                     val selected = uiState.selectedCategory == category
+                    val chipScale by animateFloatAsState(
+                        targetValue = if (selected) 1.05f else 1.0f,
+                        animationSpec = spring(
+                            dampingRatio = 0.42f,
+                            stiffness = 240f
+                        ),
+                        label = "catChipScale_${category.name}"
+                    )
                     GlassPanel(
                         shape = CircleShape,
-                        tintColor = if (selected) {
-                            colors.accentPrimary.copy(alpha = if (colors.isDark) 0.24f else 0.20f)
-                        } else {
-                            colors.glassMedium
-                        },
-                        borderWidth = if (selected) 1.25.dp else 1.dp,
+                        tintColor = if (colors.isDark) Color(0xFF000000) else colors.glassMedium,
+                        borderWidth = if (selected) 1.3.dp else 1.dp,
                         accentBorder = if (selected) colors.accentPrimary else null,
                         elevationShadow = if (selected) 10.dp else 0.dp,
+                        waterTextureIntensity = if (selected) 0f else null,
                         onClick = {
                             val now = SystemClock.elapsedRealtime()
                             val isDoubleTap = lastTappedCategory == category && (now - lastCategoryTapTimeMs) <= 450L
@@ -314,8 +354,23 @@ fun DiscoverScreen(
                                 }
                             }
                         },
-                        modifier = Modifier.testTag("category_chip_${category.name.lowercase()}")
+                        modifier = Modifier
+                            .graphicsLayer {
+                                scaleX = chipScale
+                                scaleY = chipScale
+                            }
+                            .testTag("category_chip_${category.name.lowercase()}")
                     ) {
+                        if (selected) {
+                            PureWaterLiquidDroplet(
+                                modifier = Modifier.matchParentSize(),
+                                shape = CircleShape,
+                                animateAmbientRipple = false,
+                                textureIntensity = 4.0f,
+                                bubble3D = true,
+                                ecoMode = uiState.settings.ecoBatteryMode
+                            )
+                        }
                         Row(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -332,11 +387,12 @@ fun DiscoverScreen(
             }
         }
 
-        // 4. Unified Sliding Liquid Glass Segmented Era Switcher (1950s–Dec 2026)
+        // 4. Unified Sliding 4K Liquid Glass Segmented Era Switcher (1950s–Dec 2026)
         if (uiState.selectedCategory.supportsEraFilter && !uiState.settings.offlineOnlyMode) {
             item(key = "song_era_filter") {
                 LiquidSegmentedEraBar(
                     selectedEra = uiState.selectedEra,
+                    ecoMode = uiState.settings.ecoBatteryMode,
                     onSelectEra = onSelectEra
                 )
             }
@@ -735,78 +791,28 @@ fun DiscoverScreen(
 @Composable
 private fun LiquidSegmentedEraBar(
     selectedEra: SongEra,
+    ecoMode: Boolean,
     onSelectEra: (SongEra) -> Unit
 ) {
     val colors = AuraGlassTheme.colors
     val eras = SongEra.entries
     val selectedIndex = eras.indexOf(selectedEra).coerceAtLeast(0)
-    val animatedIndex by animateFloatAsState(
-        targetValue = selectedIndex.toFloat(),
-        animationSpec = spring(
-            dampingRatio = 0.78f,
-            stiffness = 320f
-        ),
-        label = "eraDropletSlide"
-    )
-    val density = LocalDensity.current
 
-    GlassPanel(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(44.dp),
-        shape = RoundedCornerShape(22.dp),
-        tintColor = colors.glassMedium,
-        borderWidth = 1.dp
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(4.dp)
-        ) {
-            val slotWidth = maxWidth / eras.size
-            val slotWidthPx = with(density) { slotWidth.toPx() }
-
-            // Sliding 100% pure crystal-clear liquid water droplet indicator
-            PureWaterLiquidDroplet(
-                modifier = Modifier
-                    .width(slotWidth)
-                    .fillMaxHeight()
-                    .graphicsLayer {
-                        translationX = animatedIndex * slotWidthPx
-                    },
-                shape = RoundedCornerShape(18.dp),
-                motionPhase = animatedIndex,
-                animateAmbientRipple = true
+    LiquidWaterSegmentedBar(
+        items = eras.map { era ->
+            LiquidSegmentItem(
+                label = era.shortLabel,
+                testTag = "era_chip_${era.name.lowercase()}",
+                activeColor = colors.accentEmerald
             )
-
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                eras.forEach { era ->
-                    val selected = era == selectedEra
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable { onSelectEra(era) }
-                            .testTag("era_chip_${era.name.lowercase()}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = era.shortLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (selected) colors.accentEmerald else colors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
+        },
+        selectedIndex = selectedIndex,
+        ecoMode = ecoMode,
+        onSelectIndex = { idx -> onSelectEra(eras[idx]) },
+        height = 48.dp,
+        outerCornerRadius = 24.dp,
+        textStyle = MaterialTheme.typography.labelMedium
+    )
 }
 
 /**
@@ -1311,6 +1317,140 @@ private fun TrendingRecommendedCard(
                 color = colors.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeLiveMusicBeatGraphCard(
+    track: TrackEntity,
+    isPlaying: Boolean,
+    showPauseButton: Boolean,
+    positionMs: Long,
+    durationMs: Long,
+    playbackSpeed: Float,
+    ecoMode: Boolean,
+    onTogglePlayPause: () -> Unit,
+    onOpenFullPlayer: () -> Unit
+) {
+    val colors = AuraGlassTheme.colors
+    val effectiveDuration = durationMs.takeIf { it > 0L } ?: track.durationMs.coerceAtLeast(1L)
+
+    GlassPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_live_beat_graph_card"),
+        shape = RoundedCornerShape(24.dp),
+        tintColor = if (colors.isDark) Color(0xFF000000) else colors.glassStrong,
+        borderWidth = 1.25.dp,
+        accentBorder = if (isPlaying) colors.accentPrimary.copy(alpha = 0.72f) else colors.accentEmerald.copy(alpha = 0.42f),
+        elevationShadow = if (colors.isDark) 12.dp else 10.dp,
+        onClick = onOpenFullPlayer
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(
+                            width = 0.85.dp,
+                            color = colors.accentPrimary.copy(alpha = 0.42f),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                ) {
+                    TrackArtwork(
+                        artworkUrl = track.artworkUrl,
+                        localKey = track.localArtworkKey,
+                        contentDescription = "${track.title} cover art",
+                        modifier = Modifier.matchParentSize()
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = if (isPlaying) "LIVE BEAT" else "PAUSED",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isPlaying) colors.accentEmerald else colors.textMuted
+                        )
+                        Text(
+                            text = "• ${formatTimeMs(positionMs)} / ${formatTimeMs(effectiveDuration)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.accentPrimary,
+                            maxLines = 1
+                        )
+                    }
+                    Text(
+                        text = track.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = track.artist,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                AnimatedWaveformBars(
+                    isPlaying = isPlaying,
+                    ecoMode = ecoMode,
+                    barColor = colors.accentPrimary
+                )
+
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .clickable(onClick = onTogglePlayPause)
+                        .padding(4.dp)
+                        .testTag("home_beat_card_play_pause_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(colors.accentPrimary, colors.accentEmerald)
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (showPauseButton) AuraIcons.Pause else AuraIcons.Play,
+                            contentDescription = if (showPauseButton) "Pause ${track.title}" else "Play ${track.title}",
+                            tint = colors.onAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            HomeMusicBeatGraph(
+                isPlaying = isPlaying,
+                trackSeed = track.id.hashCode(),
+                playbackSpeed = playbackSpeed,
+                ecoMode = ecoMode
             )
         }
     }
