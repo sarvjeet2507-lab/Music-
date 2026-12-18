@@ -474,47 +474,11 @@ fun DiscoverScreen(
                         }
 
                         if (uiState.isLoadingSuggestions && suggestedTracks.isEmpty()) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(13.dp),
-                                color = colors.accentEmerald,
-                                strokeWidth = 1.6.dp
+                            Text(
+                                text = "Loading…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.accentEmerald
                             )
-                        } else {
-                            GlassPanel(
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("home_refresh_recommendations_button"),
-                                shape = CircleShape,
-                                tintColor = colors.accentEmerald.copy(alpha = if (colors.isDark) 0.16f else 0.12f),
-                                accentBorder = colors.accentEmerald.copy(alpha = 0.50f),
-                                onClick = onRefreshRecommendations
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    if (uiState.isLoadingSuggestions) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(9.dp),
-                                            color = colors.accentEmerald,
-                                            strokeWidth = 1.4.dp
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = AuraIcons.Shuffle,
-                                            contentDescription = null,
-                                            tint = colors.accentEmerald,
-                                            modifier = Modifier.size(9.dp)
-                                        )
-                                    }
-                                    Text(
-                                        text = "Refresh",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.accentEmerald
-                                    )
-                                }
-                            }
                         }
                     }
 

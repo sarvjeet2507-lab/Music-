@@ -77,6 +77,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -164,8 +165,8 @@ private fun AuraPlayRootHost(
     val isDark = resolveDarkTheme(themeMode)
     val view = LocalView.current
 
-    SideEffect {
-        val window = (view.context as? Activity)?.window ?: return@SideEffect
+    LaunchedEffect(isDark, view) {
+        val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
         window.setBackgroundDrawable(ColorDrawable(if (isDark) AndroidColor.BLACK else AndroidColor.WHITE))
         val insetsController = WindowCompat.getInsetsController(window, view)
         insetsController.isAppearanceLightStatusBars = !isDark
@@ -646,6 +647,7 @@ private fun LiquidGlassFloatingDock(
     val dropletIndex = remember { Animatable(selectedIndex.toFloat()) }
     val dropletSquish = remember { Animatable(0f) }
     val touchFlex = remember { Animatable(0f) }
+    val lensLift = remember { Animatable(0f) }
     var isDragging by remember { mutableStateOf(false) }
     val dragVelocityBoostState = remember { mutableFloatStateOf(0f) }
 
@@ -658,38 +660,50 @@ private fun LiquidGlassFloatingDock(
     }
     val isLowPowerMode = ecoMode || isSystemPowerSaver
 
-    // Ultra-stretchy, bouncy, flexible 4K water drop glide + 0% idle/background battery drain
+    // iPhone dialer (Recents / Contacts) Liquid Glass spring & lift physics
     LaunchedEffect(selectedIndex, isDragging, isResumed, isLowPowerMode) {
         if (!isResumed) {
             isDragging = false
             dragVelocityBoostState.floatValue = 0f
             touchFlex.snapTo(0f)
+            lensLift.snapTo(0f)
             dropletIndex.snapTo(selectedIndex.toFloat())
             dropletSquish.snapTo(0f)
         } else if (!isDragging) {
             if (isLowPowerMode) {
                 dropletSquish.snapTo(0f)
                 touchFlex.snapTo(0f)
+                lensLift.snapTo(0f)
                 dropletIndex.animateTo(
                     targetValue = selectedIndex.toFloat(),
                     animationSpec = tween(durationMillis = 150)
                 )
             } else {
-                launch {
-                    dropletSquish.snapTo(1f)
-                    dropletSquish.animateTo(
-                        targetValue = 0f,
-                        animationSpec = spring(
-                            dampingRatio = 0.30f,
-                            stiffness = 225f
+                val jumping = abs(selectedIndex.toFloat() - dropletIndex.value) > 0.08f
+                if (jumping) {
+                    launch {
+                        lensLift.animateTo(
+                            targetValue = 0.88f,
+                            animationSpec = spring(dampingRatio = 0.70f, stiffness = 420f)
                         )
-                    )
+                        lensLift.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(dampingRatio = 0.56f, stiffness = 210f)
+                        )
+                    }
+                    launch {
+                        dropletSquish.snapTo(0.85f)
+                        dropletSquish.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(dampingRatio = 0.42f, stiffness = 240f)
+                        )
+                    }
                 }
                 dropletIndex.animateTo(
                     targetValue = selectedIndex.toFloat(),
                     animationSpec = spring(
-                        dampingRatio = 0.44f,
-                        stiffness = 175f
+                        dampingRatio = 0.58f,
+                        stiffness = 235f
                     )
                 )
             }
@@ -698,27 +712,43 @@ private fun LiquidGlassFloatingDock(
 
     val dockShape = RoundedCornerShape(36.dp)
     val dockBackgroundColor = if (colors.isDark) {
-        Color.Black.copy(alpha = 0.30f)
+        Color.Black.copy(alpha = 0.85f)
     } else {
-        Color.White.copy(alpha = 0.40f)
+        Color.White.copy(alpha = 0.22f)
     }
-    val dockBorderColor = if (colors.isDark) {
-        Color(0xFF1F1F24).copy(alpha = 0.45f)
-    } else {
-        Color.White.copy(alpha = 0.42f)
-    }
+    val dockBorderBrush = Brush.verticalGradient(
+        colors = if (colors.isDark) {
+            listOf(
+                Color(0xFF334155).copy(alpha = 0.48f),
+                Color(0xFF1F1F24).copy(alpha = 0.45f),
+                Color.Black.copy(alpha = 0.38f),
+                Color(0xFF1E293B).copy(alpha = 0.34f)
+            )
+        } else {
+            listOf(
+                Color(0xFF38BDF8).copy(alpha = 0.36f),
+                Color(0xFF94A3B8).copy(alpha = 0.28f),
+                Color(0xFFCBD5E1).copy(alpha = 0.22f),
+                Color(0xFF0EA5E9).copy(alpha = 0.26f)
+            )
+        }
+    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(72.dp)
             .graphicsLayer {
                 if (!isLowPowerMode) {
-                    translationX = (dropletIndex.velocity * 0.16f).coerceIn(-2.5f, 2.5f)
+                    val flex = touchFlex.value
+                    val rubberX = (dropletIndex.velocity * 0.24f).coerceIn(-5.0f, 5.0f)
+                    translationX = rubberX
+                    scaleX = 1f + flex * 0.018f
+                    scaleY = 1f + flex * 0.022f
                 }
             }
             .clip(dockShape)
             .background(dockBackgroundColor)
-            .border(0.8.dp, dockBorderColor, dockShape)
+            .border(0.85.dp, dockBorderBrush, dockShape)
             .testTag("liquid_glass_dock")
     ) {
 
@@ -737,7 +767,13 @@ private fun LiquidGlassFloatingDock(
                                     launch {
                                         touchFlex.animateTo(
                                             targetValue = 1f,
-                                            animationSpec = spring(dampingRatio = 0.50f, stiffness = 420f)
+                                            animationSpec = spring(dampingRatio = 0.58f, stiffness = 420f)
+                                        )
+                                    }
+                                    launch {
+                                        lensLift.animateTo(
+                                            targetValue = 1f,
+                                            animationSpec = spring(dampingRatio = 0.62f, stiffness = 380f)
                                         )
                                     }
                                 }
@@ -749,7 +785,7 @@ private fun LiquidGlassFloatingDock(
                         },
                         onHorizontalDrag = { change, dragAmount ->
                             change.consume()
-                            dragVelocityBoostState.floatValue = (abs(dragAmount) / 18f).coerceIn(0f, 1.35f)
+                            dragVelocityBoostState.floatValue = (abs(dragAmount) / 16f).coerceIn(0f, 1.35f)
                             val nextPos = (dropletIndex.value + dragAmount / slotPx)
                                 .coerceIn(0f, (items.size - 1).toFloat())
                             scope.launch { dropletIndex.snapTo(nextPos) }
@@ -760,16 +796,24 @@ private fun LiquidGlassFloatingDock(
                             val snappedIndex = dropletIndex.value.roundToInt().coerceIn(0, items.lastIndex)
                             onSelectTab(items[snappedIndex].tab)
                             scope.launch {
-                                touchFlex.animateTo(
-                                    targetValue = 0f,
-                                    animationSpec = spring(dampingRatio = 0.36f, stiffness = 280f)
-                                )
+                                launch {
+                                    touchFlex.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = spring(dampingRatio = 0.52f, stiffness = 280f)
+                                    )
+                                }
+                                launch {
+                                    lensLift.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = spring(dampingRatio = 0.54f, stiffness = 220f)
+                                    )
+                                }
                                 if (!isLowPowerMode) {
                                     launch {
-                                        dropletSquish.snapTo(1f)
+                                        dropletSquish.snapTo(0.85f)
                                         dropletSquish.animateTo(
                                             targetValue = 0f,
-                                            animationSpec = spring(dampingRatio = 0.30f, stiffness = 225f)
+                                            animationSpec = spring(dampingRatio = 0.42f, stiffness = 240f)
                                         )
                                     }
                                 }
@@ -779,8 +823,8 @@ private fun LiquidGlassFloatingDock(
                                         tween(durationMillis = 140)
                                     } else {
                                         spring(
-                                            dampingRatio = 0.44f,
-                                            stiffness = 175f
+                                            dampingRatio = 0.58f,
+                                            stiffness = 235f
                                         )
                                     }
                                 )
@@ -790,13 +834,18 @@ private fun LiquidGlassFloatingDock(
                             isDragging = false
                             dragVelocityBoostState.floatValue = 0f
                             scope.launch {
-                                touchFlex.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 320f))
+                                launch {
+                                    touchFlex.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = 320f))
+                                }
+                                launch {
+                                    lensLift.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = 260f))
+                                }
                                 dropletIndex.animateTo(
                                     targetValue = selectedIndex.toFloat(),
                                     animationSpec = if (isLowPowerMode) {
                                         tween(durationMillis = 140)
                                     } else {
-                                        spring(dampingRatio = 0.44f, stiffness = 175f)
+                                        spring(dampingRatio = 0.58f, stiffness = 235f)
                                     }
                                 )
                             }
@@ -812,44 +861,48 @@ private fun LiquidGlassFloatingDock(
                     0f
                 } else {
                     val pos = dropletIndex.value
-                    val vel = (dropletIndex.velocity / 8.5f).coerceIn(-1.6f, 1.6f)
-                    val signedDelta = (selectedIndex.toFloat() - pos).coerceIn(-1.8f, 1.8f)
-                    val motionEnergy = maxOf(abs(signedDelta) * 0.85f, abs(vel) * 0.92f).coerceIn(0f, 1.45f)
-                    (motionEnergy + dragVelocityBoostState.floatValue * 0.65f + touchFlex.value * 0.18f).coerceIn(0f, 1.45f)
+                    val vel = (dropletIndex.velocity / 7.5f).coerceIn(-1.5f, 1.5f)
+                    val signedDelta = (selectedIndex.toFloat() - pos).coerceIn(-1.6f, 1.6f)
+                    val motionEnergy = maxOf(abs(signedDelta) * 0.72f, abs(vel) * 0.90f).coerceIn(0f, 1.35f)
+                    (motionEnergy + dragVelocityBoostState.floatValue * 0.60f).coerceIn(0f, 1.40f)
                 }
             }
+            val computeLift = {
+                if (isLowPowerMode) 0f else lensLift.value.coerceIn(0f, 1f)
+            }
 
-            // 100% GPU-composited ultra-stretchy, bouncy, flexible 4K water drop: 0 idle CPU/GPU frames
+            // iPhone dialer Liquid Glass sliding optical lens pill (0 idle CPU/GPU frames)
             PureWaterLiquidDroplet(
                 modifier = Modifier
                     .width(slotWidthDp)
                     .fillMaxHeight()
                     .graphicsLayer {
                         val pos = dropletIndex.value
-                        val vel = (dropletIndex.velocity / 8.5f).coerceIn(-1.6f, 1.6f)
-                        val signedDelta = (selectedIndex.toFloat() - pos).coerceIn(-1.8f, 1.8f)
+                        val vel = (dropletIndex.velocity / 7.5f).coerceIn(-1.5f, 1.5f)
+                        val signedDelta = (selectedIndex.toFloat() - pos).coerceIn(-1.6f, 1.6f)
                         val stretch = computeStretch()
+                        val lift = computeLift()
                         val squish = if (isLowPowerMode) 0f else dropletSquish.value
-                        val flex = if (isLowPowerMode) 0f else touchFlex.value
                         val dirBias = if (abs(vel) > 0.05f) vel else signedDelta
-                        val pivotX = (0.5f - dirBias.coerceIn(-1f, 1f) * 0.16f).coerceIn(0.32f, 0.68f)
+                        val pivotX = (0.5f - dirBias.coerceIn(-1f, 1f) * 0.20f).coerceIn(0.28f, 0.72f)
 
                         transformOrigin = TransformOrigin(pivotX, 0.5f)
                         translationX = pos * slotWidthPx
-                        translationY = -stretch * 2.8f + squish * 1.4f
-                        scaleX = 1f + stretch * 0.42f - squish * 0.12f + flex * 0.08f
-                        scaleY = 1f - stretch * 0.18f + squish * 0.12f - flex * 0.05f
-                        rotationZ = if (isLowPowerMode) 0f else signedDelta * 3.0f + vel * 1.6f
-                        cameraDistance = 12f * density.density
+                        translationY = -lift * 1.4f + squish * 0.6f
+                        // Swells gracefully upward & outward when lifted/dragged like iOS 26 Phone lens
+                        scaleX = 1f + lift * 0.14f + stretch * 0.28f - squish * 0.08f
+                        scaleY = 1f + lift * 0.12f - stretch * 0.06f + squish * 0.07f
+                        rotationZ = if (isLowPowerMode) 0f else signedDelta * 1.6f + vel * 1.1f
+                        cameraDistance = 14f * density.density
                     },
                 shape = RoundedCornerShape(30.dp),
                 motionPhaseProvider = {
-                    dropletIndex.value * 1.45f + dragVelocityBoostState.floatValue * 1.2f
+                    dropletIndex.value * 1.55f + dragVelocityBoostState.floatValue * 1.35f
                 },
                 stretchProvider = computeStretch,
+                lensLiftProvider = computeLift,
                 animateAmbientRipple = false,
-                textureIntensity = 4.0f,
-                bubble3D = true,
+                iosDialerLens = true,
                 ecoMode = isLowPowerMode
             )
 
@@ -858,22 +911,9 @@ private fun LiquidGlassFloatingDock(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 items.forEachIndexed { idx, item ->
-                    val selected = selectedTab == item.tab
                     val isHighlighted by remember(idx) {
-                        derivedStateOf { abs(dropletIndex.value - idx.toFloat()) < 0.45f }
+                        derivedStateOf { abs(dropletIndex.value - idx.toFloat()) < 0.48f }
                     }
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.16f else 0.96f,
-                        animationSpec = if (isLowPowerMode) {
-                            tween(durationMillis = 120)
-                        } else {
-                            spring(
-                                dampingRatio = 0.44f,
-                                stiffness = 260f
-                            )
-                        },
-                        label = "dockIconScale_$idx"
-                    )
                     val interactionSource = remember { MutableInteractionSource() }
                     val labelColor = when {
                         isHighlighted -> colors.accentPrimary
@@ -889,7 +929,7 @@ private fun LiquidGlassFloatingDock(
                             .clip(RoundedCornerShape(28.dp))
                             .clickable(
                                 interactionSource = interactionSource,
-                                indication = ripple(color = colors.accentPrimary.copy(alpha = 0.22f)),
+                                indication = ripple(color = colors.accentPrimary.copy(alpha = 0.20f)),
                                 onClick = { onSelectTab(item.tab) }
                             )
                             .testTag("nav_tab_${item.tab.route}"),
@@ -899,11 +939,11 @@ private fun LiquidGlassFloatingDock(
                         Box(
                             modifier = Modifier.graphicsLayer {
                                 val prox = (1f - abs(dropletIndex.value - idx.toFloat())).coerceIn(0f, 1f)
-                                scaleX = iconScale
-                                scaleY = iconScale
-                                translationY = -prox * 1.8f
-                                rotationX = if (isLowPowerMode) 0f else -12f * prox
-                                cameraDistance = 12f * density.density
+                                val lift = if (isLowPowerMode) 0f else lensLift.value
+                                val lensMagnify = 0.96f + prox * (0.16f + 0.08f * lift)
+                                scaleX = lensMagnify
+                                scaleY = lensMagnify
+                                translationY = -prox * (1.2f + 1.4f * lift)
                             },
                             contentAlignment = Alignment.TopEnd
                         ) {
@@ -935,7 +975,14 @@ private fun LiquidGlassFloatingDock(
                             style = MaterialTheme.typography.labelSmall,
                             color = labelColor,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.graphicsLayer {
+                                val prox = (1f - abs(dropletIndex.value - idx.toFloat())).coerceIn(0f, 1f)
+                                val lift = if (isLowPowerMode) 0f else lensLift.value
+                                val textMagnify = 1f + prox * (0.04f + 0.05f * lift)
+                                scaleX = textMagnify
+                                scaleY = textMagnify
+                            }
                         )
                     }
                 }
@@ -1063,14 +1110,14 @@ private fun GlassSideNavigationRail(
 
     val railShape = RoundedCornerShape(28.dp)
     val railBackgroundColor = if (colors.isDark) {
-        Color.Black.copy(alpha = 0.30f)
+        Color.Black.copy(alpha = 0.85f)
     } else {
-        Color.White.copy(alpha = 0.40f)
+        Color.White.copy(alpha = 0.22f)
     }
     val railBorderColor = if (colors.isDark) {
         Color(0xFF1F1F24).copy(alpha = 0.45f)
     } else {
-        Color.White.copy(alpha = 0.42f)
+        Color(0xFF38BDF8).copy(alpha = 0.30f)
     }
     Box(
         modifier = Modifier
@@ -1169,27 +1216,27 @@ private fun GlassSideNavigationRail(
                     .height(slotHeightDp)
                     .graphicsLayer {
                         val pos = dropletIndex.value
-                        val vel = (dropletIndex.velocity / 8.5f).coerceIn(-1.6f, 1.6f)
-                        val signedDelta = (selectedIndex.toFloat() - pos).coerceIn(-1.8f, 1.8f)
+                        val vel = (dropletIndex.velocity / 7.5f).coerceIn(-1.5f, 1.5f)
+                        val signedDelta = (selectedIndex.toFloat() - pos).coerceIn(-1.6f, 1.6f)
                         val stretch = computeStretch()
                         val squish = if (isLowPowerMode) 0f else dropletSquish.value
                         val dirBias = if (abs(vel) > 0.05f) vel else signedDelta
-                        val pivotY = (0.5f - dirBias.coerceIn(-1f, 1f) * 0.16f).coerceIn(0.32f, 0.68f)
+                        val pivotY = (0.5f - dirBias.coerceIn(-1f, 1f) * 0.20f).coerceIn(0.28f, 0.72f)
 
                         transformOrigin = TransformOrigin(0.5f, pivotY)
                         translationY = pos * slotHeightPx
-                        scaleY = 1f + stretch * 0.36f - squish * 0.11f
-                        scaleX = 1f - stretch * 0.16f + squish * 0.11f
-                        cameraDistance = 12f * density.density
+                        scaleY = 1f + stretch * 0.28f - squish * 0.08f
+                        scaleX = 1f + (if (isDragging) 0.12f else 0f) - stretch * 0.05f + squish * 0.07f
+                        cameraDistance = 14f * density.density
                     },
                 shape = RoundedCornerShape(18.dp),
                 motionPhaseProvider = {
-                    dropletIndex.value * 1.45f + dragVelocityBoostState.floatValue * 1.2f
+                    dropletIndex.value * 1.55f + dragVelocityBoostState.floatValue * 1.35f
                 },
                 stretchProvider = computeStretch,
+                lensLiftProvider = { if (isDragging) 1f else computeStretch().coerceIn(0f, 0.85f) },
                 animateAmbientRipple = false,
-                textureIntensity = 4.0f,
-                bubble3D = true,
+                iosDialerLens = true,
                 ecoMode = isLowPowerMode
             )
 

@@ -181,17 +181,33 @@ fun DynamicAuraBackground(
         remember { mutableFloatStateOf(0.85f) }
     }
 
+    var ambientBlurReady by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        ambientBlurReady = true
+    }
+
     Box(modifier = modifier.fillMaxSize().background(bgBase)) {
-        if (dynamicBlurEnabled && !isSystemPowerSaver && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            TrackArtwork(
-                artworkUrl = artworkUrl,
-                localKey = artworkKey,
-                contentDescription = null,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .blur(radius = 76.dp)
-                    .alpha(if (colors.isDark) 0.34f else 0.11f)
-            )
+        if (ambientBlurReady && dynamicBlurEnabled && !isSystemPowerSaver && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // Render at 1/4 resolution (1/16th pixels) and GPU-upscale 4x for silky 20.dp blur with near-zero cost
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                TrackArtwork(
+                    artworkUrl = artworkUrl,
+                    localKey = artworkKey,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .fillMaxSize(0.25f)
+                        .blur(radius = 20.dp)
+                        .graphicsLayer {
+                            scaleX = 4f
+                            scaleY = 4f
+                            alpha = if (colors.isDark) 0.34f else 0.11f
+                        }
+                )
+            }
         }
 
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -798,10 +814,127 @@ private fun DrawScope.drawBubble3DSpecularOptics(
 }
 
 /**
+ * Renders the optical volume & chromatic rim dispersion of an iPhone dialer Liquid Glass lens pill:
+ * transparent curved refractive interior when lifted/sliding, luminous razor-thin meniscus lip,
+ * soft cyan/iris dispersion along edges during velocity glide, and zero white dots.
+ */
+private fun DrawScope.drawIosLiquidGlassVolume(
+    isDark: Boolean,
+    refractionPhase: Float,
+    stretchAmount: Float,
+    liftAmount: Float
+) {
+    val w = size.width
+    val h = size.height
+    if (w <= 4f || h <= 4f) return
+    val activeStretch = stretchAmount.coerceIn(0f, 1.5f)
+    val lift = liftAmount.coerceIn(0f, 1f)
+    val motionIntensity = maxOf(activeStretch * 0.85f, lift).coerceIn(0f, 1f)
+    val sweepX = sin(refractionPhase) * w * (0.20f + activeStretch * 0.12f)
+
+    // Smooth curved crystal water-glass interior (zero white fill, zero white wash)
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = if (isDark) {
+                listOf(
+                    Color(0xFF38BDF8).copy(alpha = 0.12f + 0.06f * lift),
+                    Color(0xFF0EA5E9).copy(alpha = 0.05f + 0.03f * lift),
+                    Color.Transparent,
+                    Color.Black.copy(alpha = 0.20f * (1f - lift * 0.5f)),
+                    Color(0xFF1E293B).copy(alpha = 0.14f + 0.06f * motionIntensity)
+                )
+            } else {
+                listOf(
+                    Color(0xFF7DD3FC).copy(alpha = 0.24f - 0.06f * lift),
+                    Color(0xFF38BDF8).copy(alpha = 0.14f - 0.04f * lift),
+                    Color(0xFF0EA5E9).copy(alpha = 0.08f),
+                    Color(0xFF0284C7).copy(alpha = 0.12f),
+                    Color(0xFF38BDF8).copy(alpha = 0.20f - 0.04f * lift)
+                )
+            }
+        )
+    )
+
+    // Fluid diagonal aqua water refraction glide synced to drag / spring velocity (no white glare)
+    val sheenColor = if (isDark) Color(0xFF38BDF8) else Color(0xFF0EA5E9)
+    drawRect(
+        brush = Brush.linearGradient(
+            colors = listOf(
+                Color.Transparent,
+                sheenColor.copy(alpha = (if (isDark) 0.12f else 0.18f) * (0.40f + motionIntensity * 0.65f)),
+                Color.Transparent
+            ),
+            start = Offset(w * 0.18f + sweepX, 0f),
+            end = Offset(w * 0.82f + sweepX * 0.6f, h)
+        )
+    )
+}
+
+private fun DrawScope.drawIosLiquidGlassRimOptics(
+    isDark: Boolean,
+    stretchAmount: Float,
+    liftAmount: Float
+) {
+    val w = size.width
+    val h = size.height
+    if (w <= 4f || h <= 4f) return
+    val activeStretch = stretchAmount.coerceIn(0f, 1.5f)
+    val lift = liftAmount.coerceIn(0f, 1f)
+    val energy = maxOf(activeStretch * 0.78f, lift).coerceIn(0f, 1f)
+
+    // 1. Prismatic chromatic rim dispersion (cyan <-> violet-blue water edge while sliding, zero white)
+    if (energy > 0.04f) {
+        val rimPad = 1.4.dp.toPx()
+        val corner = ((h - rimPad * 2f) / 2f).coerceAtLeast(8f)
+        drawRoundRect(
+            brush = Brush.horizontalGradient(
+                colors = listOf(
+                    Color(0xFF38BDF8).copy(alpha = (if (isDark) 0.34f else 0.30f) * energy),
+                    Color(0xFF0EA5E9).copy(alpha = (if (isDark) 0.22f else 0.24f) * energy),
+                    Color(0xFF818CF8).copy(alpha = (if (isDark) 0.28f else 0.24f) * energy),
+                    Color(0xFF22D3EE).copy(alpha = (if (isDark) 0.24f else 0.22f) * energy)
+                )
+            ),
+            topLeft = Offset(rimPad, rimPad),
+            size = Size((w - rimPad * 2f).coerceAtLeast(1f), (h - rimPad * 2f).coerceAtLeast(1f)),
+            cornerRadius = CornerRadius(corner, corner),
+            style = Stroke(width = (1.1.dp.toPx() + 0.5.dp.toPx() * energy))
+        )
+    }
+
+    // 2. Continuous razor-thin optical water-glass edge (no rounded-cap arcs or dot highlights)
+    val outerInset = 0.6.dp.toPx()
+    val outerCorner = ((h - outerInset * 2f) / 2f).coerceAtLeast(8f)
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            colors = if (isDark) {
+                listOf(
+                    Color(0xFF38BDF8).copy(alpha = 0.30f + 0.20f * energy),
+                    Color(0xFF1E293B).copy(alpha = 0.28f),
+                    Color.Black.copy(alpha = 0.42f),
+                    Color(0xFF0EA5E9).copy(alpha = 0.18f + 0.16f * energy)
+                )
+            } else {
+                listOf(
+                    Color(0xFF38BDF8).copy(alpha = 0.44f + 0.20f * energy),
+                    Color(0xFF0EA5E9).copy(alpha = 0.22f + 0.14f * energy),
+                    Color(0xFF64748B).copy(alpha = 0.18f),
+                    Color(0xFF0284C7).copy(alpha = 0.30f + 0.16f * energy)
+                )
+            }
+        ),
+        topLeft = Offset(outerInset, outerInset),
+        size = Size((w - outerInset * 2f).coerceAtLeast(1f), (h - outerInset * 2f).coerceAtLeast(1f)),
+        cornerRadius = CornerRadius(outerCorner, outerCorner),
+        style = Stroke(width = 0.9.dp.toPx())
+    )
+}
+
+/**
  * Pure Crystal-Clear Sliding Liquid Glass Droplet Lens.
- * Setting [bubble3D] = true renders an 8K Ultra-HD pure-plane sculpted 3D Obsidian Black water bead
- * in Dark Mode and an 8K Ultra-HD pure-plane sculpted 3D Ceramic White water bead in Light Mode,
- * with zero idle CPU/GPU drain.
+ * Setting [iosDialerLens] = true renders the iPhone dialer (Recents / Contacts) Liquid Glass
+ * sliding capsule with lifted optical refraction, subtle chromatic rim dispersion during glide,
+ * and zero white dots or white color. Setting [bubble3D] = true renders the sculpted 3D water bead.
  */
 @Composable
 fun PureWaterLiquidDroplet(
@@ -810,10 +943,12 @@ fun PureWaterLiquidDroplet(
     motionPhase: Float = 0f,
     motionPhaseProvider: (() -> Float)? = null,
     stretchProvider: (() -> Float)? = null,
+    lensLiftProvider: (() -> Float)? = null,
     animateAmbientRipple: Boolean = true,
     textureIntensity: Float? = null,
     pureAquaLens: Boolean = false,
     bubble3D: Boolean = false,
+    iosDialerLens: Boolean = false,
     ecoMode: Boolean = false
 ) {
     val colors = AuraGlassTheme.colors
@@ -830,8 +965,8 @@ fun PureWaterLiquidDroplet(
             (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode
         }.getOrDefault(false)
     }
-    // Dock & Switcher bubble3D stays 100% idle (0 CPU/GPU ticks) unless user is actively moving/sliding
-    val shouldRunAmbientLoop = liquidGlass && isSuperWaterDroplet && !bubble3D &&
+    // Dock & Switcher bubble3D / iosDialerLens stay 100% idle (0 CPU/GPU ticks) unless sliding
+    val shouldRunAmbientLoop = liquidGlass && isSuperWaterDroplet && !bubble3D && !iosDialerLens &&
         animateAmbientRipple && isResumed && !ecoMode && !isPowerSaver
     val ambientPhaseState = if (shouldRunAmbientLoop) {
         val transition = rememberInfiniteTransition(label = "waterLensRefraction")
@@ -853,6 +988,25 @@ fun PureWaterLiquidDroplet(
             .clip(shape)
             .background(
                 when {
+                    iosDialerLens -> if (colors.isDark) {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xFF1E293B).copy(alpha = 0.44f),
+                                Color(0xFF0F172A).copy(alpha = 0.32f),
+                                Color(0xFF020617).copy(alpha = 0.28f),
+                                Color(0xFF1E293B).copy(alpha = 0.38f)
+                            )
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xFF7DD3FC).copy(alpha = 0.26f),
+                                Color(0xFF38BDF8).copy(alpha = 0.16f),
+                                Color(0xFF0EA5E9).copy(alpha = 0.12f),
+                                Color(0xFF38BDF8).copy(alpha = 0.22f)
+                            )
+                        )
+                    }
                     bubble3D && liquidGlass -> Brush.verticalGradient(
                         colors = if (colors.isDark) {
                             listOf(
@@ -929,9 +1083,16 @@ fun PureWaterLiquidDroplet(
             .drawWithContent {
                 val activeMotion = motionPhaseProvider?.invoke() ?: motionPhase
                 val activeStretch = stretchProvider?.invoke() ?: 0f
+                val activeLift = lensLiftProvider?.invoke() ?: 0f
                 val combinedPhase = ambientPhaseState.value + activeMotion * 1.45f
-                if (liquidGlass) {
+                if (liquidGlass || iosDialerLens) {
                     when {
+                        iosDialerLens -> drawIosLiquidGlassVolume(
+                            isDark = colors.isDark,
+                            refractionPhase = combinedPhase,
+                            stretchAmount = activeStretch,
+                            liftAmount = activeLift
+                        )
                         bubble3D -> drawBubble3DWaterVolume(
                             isDark = colors.isDark,
                             refractionPhase = combinedPhase,
@@ -953,15 +1114,19 @@ fun PureWaterLiquidDroplet(
                     }
                 }
                 drawContent()
-                if (liquidGlass) {
-                    if (bubble3D) {
-                        drawBubble3DSpecularOptics(
+                if (liquidGlass || iosDialerLens) {
+                    when {
+                        iosDialerLens -> drawIosLiquidGlassRimOptics(
+                            isDark = colors.isDark,
+                            stretchAmount = activeStretch,
+                            liftAmount = activeLift
+                        )
+                        bubble3D -> drawBubble3DSpecularOptics(
                             isDark = colors.isDark,
                             boostScale = rawIntensity,
                             stretchAmount = activeStretch
                         )
-                    } else {
-                        drawPureWaterLiquidEdgeRims(
+                        else -> drawPureWaterLiquidEdgeRims(
                             isDark = colors.isDark,
                             intensity = if (isSuperWaterDroplet) 0.45f else resolvedWhiteAlpha,
                             pureAquaLens = pureAquaLens
@@ -971,11 +1136,29 @@ fun PureWaterLiquidDroplet(
             }
             .border(
                 width = when {
+                    iosDialerLens -> 0.8.dp
                     bubble3D && liquidGlass -> 1.25.dp
                     isSuperWaterDroplet && liquidGlass -> 1.45.dp
                     else -> 1.15.dp
                 },
                 brush = when {
+                    iosDialerLens -> Brush.linearGradient(
+                        colors = if (colors.isDark) {
+                            listOf(
+                                Color(0xFF38BDF8).copy(alpha = 0.34f),
+                                Color(0xFF1E293B).copy(alpha = 0.42f),
+                                Color(0xFF0F172A).copy(alpha = 0.30f),
+                                Color(0xFF38BDF8).copy(alpha = 0.24f)
+                            )
+                        } else {
+                            listOf(
+                                Color(0xFF38BDF8).copy(alpha = 0.52f),
+                                Color(0xFF0EA5E9).copy(alpha = 0.32f),
+                                Color(0xFF64748B).copy(alpha = 0.22f),
+                                Color(0xFF0284C7).copy(alpha = 0.44f)
+                            )
+                        }
+                    )
                     bubble3D && liquidGlass -> Brush.linearGradient(
                         colors = if (colors.isDark) {
                             listOf(
