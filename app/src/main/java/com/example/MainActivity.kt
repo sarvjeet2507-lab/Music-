@@ -651,6 +651,7 @@ private fun LiquidGlassFloatingDock(
     }
     val selectedIndex = items.indexOfFirst { it.tab == selectedTab }.coerceAtLeast(0)
     val dropletIndex = remember { Animatable(selectedIndex.toFloat()) }
+    val dropletSquish = remember { Animatable(0f) }
     var isDragging by remember { mutableStateOf(false) }
     val dragVelocityBoostState = remember { mutableFloatStateOf(0f) }
 
@@ -663,24 +664,39 @@ private fun LiquidGlassFloatingDock(
     }
     val isLowPowerMode = ecoMode || isSystemPowerSaver
 
-    // Zero background activity & zero idle drain: snap immediately if backgrounded, glide smoothly only on active change
+    // Bouncy, flexible ultra-smooth water drop glide + 0% idle/background battery drain
     LaunchedEffect(selectedIndex, isDragging, isResumed, isLowPowerMode) {
         if (!isResumed) {
             isDragging = false
             dragVelocityBoostState.floatValue = 0f
             dropletIndex.snapTo(selectedIndex.toFloat())
+            dropletSquish.snapTo(0f)
         } else if (!isDragging) {
-            dropletIndex.animateTo(
-                targetValue = selectedIndex.toFloat(),
-                animationSpec = if (isLowPowerMode) {
-                    tween(durationMillis = 150)
-                } else {
-                    spring(
-                        dampingRatio = 0.70f,
-                        stiffness = 240f
+            if (isLowPowerMode) {
+                dropletSquish.snapTo(0f)
+                dropletIndex.animateTo(
+                    targetValue = selectedIndex.toFloat(),
+                    animationSpec = tween(durationMillis = 150)
+                )
+            } else {
+                launch {
+                    dropletSquish.snapTo(1f)
+                    dropletSquish.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(
+                            dampingRatio = 0.42f,
+                            stiffness = 340f
+                        )
                     )
                 }
-            )
+                dropletIndex.animateTo(
+                    targetValue = selectedIndex.toFloat(),
+                    animationSpec = spring(
+                        dampingRatio = 0.54f,
+                        stiffness = 215f
+                    )
+                )
+            }
         }
     }
 
@@ -694,19 +710,19 @@ private fun LiquidGlassFloatingDock(
                     Modifier.shadow(
                         elevation = if (colors.isDark) 12.dp else 14.dp,
                         shape = RoundedCornerShape(36.dp),
-                        ambientColor = if (colors.isDark) Color.Black.copy(alpha = 0.85f) else Color(0xFF0F172A).copy(alpha = 0.16f),
-                        spotColor = if (colors.isDark) Color.Black.copy(alpha = 0.78f) else Color(0xFF0F172A).copy(alpha = 0.12f)
+                        ambientColor = if (colors.isDark) Color.Black.copy(alpha = 0.90f) else Color(0xFF0F172A).copy(alpha = 0.16f),
+                        spotColor = if (colors.isDark) Color.Black.copy(alpha = 0.84f) else Color(0xFF0F172A).copy(alpha = 0.12f)
                     )
                 } else Modifier
             )
             .testTag("liquid_glass_dock"),
         shape = RoundedCornerShape(36.dp),
-        tintColor = if (colors.isDark) Color(0xFF06080C) else Color(0xFFF6F9FC),
+        tintColor = if (colors.isDark) Color(0xFF000000) else Color(0xFFF6F9FC),
         borderWidth = 1.4.dp,
-        accentBorder = if (colors.isDark) Color(0xFF2D3644) else Color.White,
+        accentBorder = if (colors.isDark) Color(0xFF222224) else Color.White,
         waterTextureIntensity = 0.0f
     ) {
-        // 3D Black carbon-obsidian texture (Dark Mode) / 3D White ceramic-satin texture (Light Mode)
+        // Pure-plane 3D Black (Dark Mode) / Pure-plane 3D White (Light Mode)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -749,14 +765,23 @@ private fun LiquidGlassFloatingDock(
                             val snappedIndex = dropletIndex.value.roundToInt().coerceIn(0, items.lastIndex)
                             onSelectTab(items[snappedIndex].tab)
                             scope.launch {
+                                if (!isLowPowerMode) {
+                                    launch {
+                                        dropletSquish.snapTo(1f)
+                                        dropletSquish.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(dampingRatio = 0.42f, stiffness = 340f)
+                                        )
+                                    }
+                                }
                                 dropletIndex.animateTo(
                                     targetValue = snappedIndex.toFloat(),
                                     animationSpec = if (isLowPowerMode) {
                                         tween(durationMillis = 140)
                                     } else {
                                         spring(
-                                            dampingRatio = 0.70f,
-                                            stiffness = 240f
+                                            dampingRatio = 0.54f,
+                                            stiffness = 215f
                                         )
                                     }
                                 )
@@ -771,7 +796,7 @@ private fun LiquidGlassFloatingDock(
                                     animationSpec = if (isLowPowerMode) {
                                         tween(durationMillis = 140)
                                     } else {
-                                        spring(dampingRatio = 0.70f, stiffness = 240f)
+                                        spring(dampingRatio = 0.54f, stiffness = 215f)
                                     }
                                 )
                             }
@@ -782,25 +807,27 @@ private fun LiquidGlassFloatingDock(
             val slotWidthDp = maxWidth / items.size
             val slotWidthPx = with(density) { slotWidthDp.toPx() }
 
-            // 100% GPU-composited pure mirror-water drop: 0 idle CPU/GPU frames, 0 recompositions during glide
+            // 100% GPU-composited bouncy, flexible water drop: 0 idle CPU/GPU frames
             PureWaterLiquidDroplet(
                 modifier = Modifier
                     .width(slotWidthDp)
                     .fillMaxHeight()
                     .graphicsLayer {
                         val pos = dropletIndex.value
-                        val signedDelta = (selectedIndex.toFloat() - pos).coerceIn(-1.4f, 1.4f)
-                        val motionDelta = abs(signedDelta).coerceIn(0f, 1f)
+                        val vel = (dropletIndex.velocity / 10f).coerceIn(-1.4f, 1.4f)
+                        val signedDelta = (selectedIndex.toFloat() - pos).coerceIn(-1.5f, 1.5f)
+                        val motionEnergy = maxOf(abs(signedDelta) * 0.72f, abs(vel) * 0.85f).coerceIn(0f, 1.25f)
                         val stretch = if (isLowPowerMode) {
                             0f
                         } else {
-                            (motionDelta * 0.85f + dragVelocityBoostState.floatValue * 0.65f).coerceIn(0f, 1f)
+                            (motionEnergy + dragVelocityBoostState.floatValue * 0.65f).coerceIn(0f, 1.25f)
                         }
+                        val squish = if (isLowPowerMode) 0f else dropletSquish.value
                         translationX = pos * slotWidthPx
-                        translationY = -stretch * 2.0f
-                        scaleX = 1f + stretch * 0.16f
-                        scaleY = 1f - stretch * 0.075f
-                        rotationZ = if (isLowPowerMode) 0f else signedDelta * 1.8f
+                        translationY = -stretch * 2.2f + squish * 1.1f
+                        scaleX = 1f + stretch * 0.22f - squish * 0.08f
+                        scaleY = 1f - stretch * 0.11f + squish * 0.10f
+                        rotationZ = if (isLowPowerMode) 0f else signedDelta * 2.2f + vel * 1.2f
                         cameraDistance = 12f * density.density
                     },
                 shape = RoundedCornerShape(30.dp),
@@ -1033,8 +1060,8 @@ private fun GlassSideNavigationRail(
             .navigationBarsPadding()
             .padding(vertical = 12.dp, horizontal = 10.dp),
         shape = RoundedCornerShape(28.dp),
-        tintColor = if (colors.isDark) Color(0xFF06080C) else Color(0xFFF6F9FC),
-        accentBorder = if (colors.isDark) Color(0xFF2D3644) else Color.White,
+        tintColor = if (colors.isDark) Color(0xFF000000) else Color(0xFFF6F9FC),
+        accentBorder = if (colors.isDark) Color(0xFF222224) else Color.White,
         waterTextureIntensity = 0.0f
     ) {
         Box(

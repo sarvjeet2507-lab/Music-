@@ -77,6 +77,7 @@ import com.example.ui.theme.AuraGlassTheme
 import com.example.ui.theme.AuraIcons
 import com.example.ui.viewmodel.MusicUiState
 import com.example.widget.AuraMusicWidgetProvider
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 @Composable
@@ -952,6 +953,7 @@ private fun LiquidWaterThemeSwitcher(
     val modes = AppThemeMode.entries
     val selectedIndex = modes.indexOf(selectedMode).coerceAtLeast(0)
     val dropletIndex = remember { Animatable(selectedIndex.toFloat()) }
+    val dropletSquish = remember { Animatable(0f) }
     val density = LocalDensity.current
 
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
@@ -963,18 +965,28 @@ private fun LiquidWaterThemeSwitcher(
     }
     val isLowPowerMode = ecoMode || isSystemPowerSaver
 
-    // 100% optimized: zero idle CPU/GPU ticks and instant background snap
+    // Bouncy, flexible ultra-smooth water droplet glide with 0% idle CPU/GPU drain
     LaunchedEffect(selectedIndex, isResumed, isLowPowerMode) {
         if (!isResumed) {
             dropletIndex.snapTo(selectedIndex.toFloat())
-        } else {
+            dropletSquish.snapTo(0f)
+        } else if (isLowPowerMode) {
+            dropletSquish.snapTo(0f)
             dropletIndex.animateTo(
                 targetValue = selectedIndex.toFloat(),
-                animationSpec = if (isLowPowerMode) {
-                    tween(durationMillis = 140)
-                } else {
-                    spring(dampingRatio = 0.70f, stiffness = 240f)
-                }
+                animationSpec = tween(durationMillis = 140)
+            )
+        } else {
+            launch {
+                dropletSquish.snapTo(1f)
+                dropletSquish.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(dampingRatio = 0.42f, stiffness = 340f)
+                )
+            }
+            dropletIndex.animateTo(
+                targetValue = selectedIndex.toFloat(),
+                animationSpec = spring(dampingRatio = 0.54f, stiffness = 215f)
             )
         }
     }
@@ -988,18 +1000,18 @@ private fun LiquidWaterThemeSwitcher(
                     Modifier.shadow(
                         elevation = if (colors.isDark) 10.dp else 10.dp,
                         shape = RoundedCornerShape(26.dp),
-                        ambientColor = if (colors.isDark) Color.Black.copy(alpha = 0.85f) else Color(0xFF0F172A).copy(alpha = 0.14f),
-                        spotColor = if (colors.isDark) Color.Black.copy(alpha = 0.78f) else Color(0xFF0F172A).copy(alpha = 0.10f)
+                        ambientColor = if (colors.isDark) Color.Black.copy(alpha = 0.90f) else Color(0xFF0F172A).copy(alpha = 0.14f),
+                        spotColor = if (colors.isDark) Color.Black.copy(alpha = 0.84f) else Color(0xFF0F172A).copy(alpha = 0.10f)
                     )
                 } else Modifier
             ),
         shape = RoundedCornerShape(26.dp),
-        tintColor = if (colors.isDark) Color(0xFF06080C) else Color(0xFFF6F9FC),
+        tintColor = if (colors.isDark) Color(0xFF000000) else Color(0xFFF6F9FC),
         borderWidth = 1.35.dp,
-        accentBorder = if (colors.isDark) Color(0xFF2D3644) else Color.White,
+        accentBorder = if (colors.isDark) Color(0xFF222224) else Color.White,
         waterTextureIntensity = 0.0f
     ) {
-        // 3D Black carbon-obsidian texture (Dark Mode) / 3D White ceramic-satin texture (Light Mode)
+        // Pure-plane 3D Black (Dark Mode) / Pure-plane 3D White (Light Mode)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1026,14 +1038,16 @@ private fun LiquidWaterThemeSwitcher(
                     .fillMaxHeight()
                     .graphicsLayer {
                         val pos = dropletIndex.value
-                        val signedDelta = (selectedIndex.toFloat() - pos).coerceIn(-1.4f, 1.4f)
-                        val motionDelta = abs(signedDelta).coerceIn(0f, 1f)
-                        val stretch = if (isLowPowerMode) 0f else (motionDelta * 0.85f).coerceIn(0f, 1f)
+                        val vel = (dropletIndex.velocity / 10f).coerceIn(-1.4f, 1.4f)
+                        val signedDelta = (selectedIndex.toFloat() - pos).coerceIn(-1.5f, 1.5f)
+                        val motionEnergy = maxOf(abs(signedDelta) * 0.72f, abs(vel) * 0.85f).coerceIn(0f, 1.25f)
+                        val stretch = if (isLowPowerMode) 0f else motionEnergy
+                        val squish = if (isLowPowerMode) 0f else dropletSquish.value
                         translationX = pos * slotWidthPx
-                        translationY = -stretch * 1.6f
-                        scaleX = 1f + stretch * 0.14f
-                        scaleY = 1f - stretch * 0.065f
-                        rotationZ = if (isLowPowerMode) 0f else signedDelta * 1.6f
+                        translationY = -stretch * 1.8f + squish * 0.9f
+                        scaleX = 1f + stretch * 0.20f - squish * 0.07f
+                        scaleY = 1f - stretch * 0.10f + squish * 0.09f
+                        rotationZ = if (isLowPowerMode) 0f else signedDelta * 2.0f + vel * 1.1f
                         cameraDistance = 12f * density.density
                     },
                 shape = RoundedCornerShape(22.dp),

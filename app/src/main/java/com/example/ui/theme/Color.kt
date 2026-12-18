@@ -5,7 +5,7 @@ import androidx.compose.ui.graphics.Color
 // Core 100% Pure Black AMOLED Canvas (True OLED Pixels-Off Black)
 val ObsidianDeep = Color(0xFF000000)
 val ObsidianSurface = Color(0xFF000000)
-val ObsidianElevated = Color(0xFF060606)
+val ObsidianElevated = Color(0xFF040404)
 
 // Core Crystal Water Light Canvas (Luminous Glacial Ice Mist so white liquid glass gleams clearly)
 val CrystalLightBg = Color(0xFFF1F7FE)
@@ -27,13 +27,13 @@ val CrystalCoral = Color(0xFFDC3660)
 val CrystalAmber = Color(0xFFD47206)
 val CrystalIndigo = Color(0xFF3958D6)
 
-// Frosted Pure Water Liquid Glass Tokens (Pure Dark Defaults - Zero White Glare)
+// Pure Black Liquid Glass Tokens (True OLED Black Defaults - Zero Blue/Grey Wash)
 val GlassFillSubtle = Color(0xFF000000)
-val GlassFillMedium = Color(0xFF04070A)
-val GlassFillStrong = Color(0xFF070C10)
-val GlassBorderTop = Color(0x45266885)
-val GlassBorderBottom = Color(0x26113040)
-val GlassHighlight = Color(0x221C5873)
+val GlassFillMedium = Color(0xFF020202)
+val GlassFillStrong = Color(0xFF050505)
+val GlassBorderTop = Color(0xFF1E1E1E)
+val GlassBorderBottom = Color(0xFF0E0E0E)
+val GlassHighlight = Color(0xFF0B0B0B)
 
 // Typography Tokens (Pure Dark Defaults - High-Contrast Crisp Readability)
 val TextPrimary = Color(0xFFEAF4FA)
@@ -74,16 +74,16 @@ val DarkAuraGlassColors = AuraGlassColors(
     accentAmber = SolsticeAmber,
     onAccent = ObsidianDeep,
     glassSubtle = Color(0xFF000000),
-    glassMedium = Color(0xFF04070A),
-    glassStrong = Color(0xFF070C10),
-    glassBorderTop = Color(0x45266885),
-    glassBorderBottom = Color(0x24113040),
-    glassMeniscus = Color(0x1E1B5670),
+    glassMedium = Color(0xFF020202),
+    glassStrong = Color(0xFF050505),
+    glassBorderTop = Color(0xFF1E1E1E),
+    glassBorderBottom = Color(0xFF0E0E0E),
+    glassMeniscus = Color(0xFF050505),
     glassBottomDepth = Color(0xFF000000),
     textPrimary = Color(0xFFEAF4FA),
     textSecondary = Color(0xFFB5C9D8),
     textMuted = Color(0xFF7F99AD),
-    trackInactive = Color(0x3B1A3C50)
+    trackInactive = Color(0xFF161616)
 )
 
 val LightAuraGlassColors = AuraGlassColors(

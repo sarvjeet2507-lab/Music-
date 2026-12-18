@@ -278,6 +278,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val seenSuggestedIds = mutableSetOf<String>()
     private val seenSuggestedTitles = mutableSetOf<String>()
     private val categoryRefreshSeeds = mutableMapOf<MusicCategory, Int>()
+    private val trendingRecRefreshSeeds = mutableMapOf<MusicCategory, Int>()
+    private val seenTrendingRecIdsByCategory = mutableMapOf<MusicCategory, ArrayDeque<String>>()
+    private val seenTrendingRecTitlesByCategory = mutableMapOf<MusicCategory, ArrayDeque<String>>()
     private var searchJob: Job? = null
     private var artistJob: Job? = null
     private var artistLoadMoreJob: Job? = null
@@ -1019,34 +1022,80 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshCategoryRecommendations() {
         val activeCategory = _selectedCategory.value
+        val nextSeed = (trendingRecRefreshSeeds[activeCategory] ?: 0) + 1
+        trendingRecRefreshSeeds[activeCategory] = nextSeed
+
         if (uiState.value.settings.offlineOnlyMode || !_isOnline.value) {
-            _suggestedTracks.value = uiState.value.offlineTracks.shuffled().take(12)
-            _snackbarMessages.tryEmit("Shuffled offline recommendations")
+            val currentIds = _suggestedTracks.value.map { it.id }.toSet()
+            val offlinePool = uiState.value.offlineTracks
+            val unseenOffline = offlinePool.filter { it.id !in currentIds }
+            val rotatedOffline = if (unseenOffline.size >= 4) {
+                (unseenOffline.shuffled() + offlinePool.filter { it.id in currentIds }.shuffled()).take(12)
+            } else {
+                offlinePool.shuffled().take(12)
+            }
+            if (rotatedOffline.isNotEmpty()) {
+                _suggestedTracks.value = rotatedOffline
+            }
+            _snackbarMessages.tryEmit("Shuffled offline recommendations (#$nextSeed)")
             return
         }
-        val nextSeed = (categoryRefreshSeeds[activeCategory] ?: 0) + 1
-        categoryRefreshSeeds[activeCategory] = nextSeed
+
         categoryRecommendationJob?.cancel()
-        categoryRecommendationJob = viewModelScope.launch {
+        lateinit var jobRef: Job
+        jobRef = viewModelScope.launch {
             _isLoadingSuggestions.value = true
-            val excludeIds = _catalogTracks.value.map { it.id }.toSet() + _suggestedTracks.value.map { it.id }.toSet()
-            val excludeTitles = TrackDeduplicator.titleKeysOf(_catalogTracks.value + _suggestedTracks.value)
-            repository.fetchCategoryTrendingRecommended(
-                category = activeCategory,
-                refreshSeed = nextSeed,
-                excludeIds = excludeIds,
-                excludeTitleKeys = excludeTitles
-            ).onSuccess { recs ->
-                if (_selectedCategory.value == activeCategory && recs.isNotEmpty()) {
-                    _suggestedTracks.value = recs
-                    val label = if (activeCategory == MusicCategory.ALL_SONGS) "Trending" else "${activeCategory.label} Trending"
-                    _snackbarMessages.tryEmit("Updated $label recommendations (${recs.size} songs)")
+            try {
+                val seenIdsQueue = seenTrendingRecIdsByCategory.getOrPut(activeCategory) { ArrayDeque() }
+                val seenTitlesQueue = seenTrendingRecTitlesByCategory.getOrPut(activeCategory) { ArrayDeque() }
+                val excludeIds = _catalogTracks.value.map { it.id }.toSet() +
+                    _suggestedTracks.value.map { it.id }.toSet() +
+                    seenIdsQueue.toSet()
+                val excludeTitles = TrackDeduplicator.titleKeysOf(_catalogTracks.value + _suggestedTracks.value) +
+                    seenTitlesQueue.toSet()
+
+                repository.fetchCategoryTrendingRecommended(
+                    category = activeCategory,
+                    refreshSeed = nextSeed,
+                    excludeIds = excludeIds,
+                    excludeTitleKeys = excludeTitles
+                ).onSuccess { recs ->
+                    if (_selectedCategory.value == activeCategory && recs.isNotEmpty()) {
+                        recs.forEach { track ->
+                            seenIdsQueue.addLast(track.id)
+                            while (seenIdsQueue.size > 96) seenIdsQueue.removeFirst()
+                            val tKey = TrackDeduplicator.titleKeysOf(listOf(track)).firstOrNull()
+                            if (tKey != null) {
+                                seenTitlesQueue.addLast(tKey)
+                                while (seenTitlesQueue.size > 96) seenTitlesQueue.removeFirst()
+                            }
+                        }
+                        _suggestedTracks.value = recs
+                        val label = if (activeCategory == MusicCategory.ALL_SONGS) "Trending" else "${activeCategory.label} Trending"
+                        _snackbarMessages.tryEmit("Refreshed $label (#$nextSeed • ${recs.size} songs)")
+                    }
+                }.onFailure {
+                    // Graceful fallback from local/cached tracks not currently shown if network briefly fails
+                    val currentIds = _suggestedTracks.value.map { it.id }.toSet()
+                    val fallback = (uiState.value.allLibraryTracks + _catalogTracks.value)
+                        .distinctBy { it.id }
+                        .filter { it.id !in currentIds }
+                        .shuffled()
+                        .take(12)
+                    if (fallback.isNotEmpty()) {
+                        _suggestedTracks.value = fallback
+                        _snackbarMessages.tryEmit("Refreshed recommendations (#$nextSeed)")
+                    } else {
+                        _snackbarMessages.tryEmit("Could not refresh recommendations right now")
+                    }
                 }
-            }.onFailure {
-                _snackbarMessages.tryEmit("Could not refresh recommendations right now")
+            } finally {
+                if (categoryRecommendationJob === jobRef) {
+                    _isLoadingSuggestions.value = false
+                }
             }
-            _isLoadingSuggestions.value = false
         }
+        categoryRecommendationJob = jobRef
     }
 
     /**

@@ -496,7 +496,14 @@ fun DiscoverScreen(
                     }
 
                     if (suggestedTracks.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val recRowState = rememberLazyListState()
+                        LaunchedEffect(suggestedTracks.firstOrNull()?.id, suggestedTracks.size) {
+                            recRowState.scrollToItem(0)
+                        }
+                        LazyRow(
+                            state = recRowState,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             itemsIndexed(suggestedTracks.take(16), key = { _, t -> "rec_home_${t.id}" }) { index, track ->
                                 val isActive = uiState.playback.currentTrack?.id == track.id
                                 TrendingRecommendedCard(
@@ -1059,10 +1066,10 @@ private fun AuraPlay3DMusicIcon(
 ) {
     val colors = AuraGlassTheme.colors
     val density = LocalDensity.current
-    val baseExtrudeColor = lerp(colors.accentPrimary, Color(0xFF041426), if (colors.isDark) 0.72f else 0.62f)
+    val baseExtrudeColor = if (colors.isDark) Color(0xFF020202) else lerp(colors.accentPrimary, Color(0xFF041426), 0.62f)
     val midSphereDeep = lerp(colors.accentEmerald, Color(0xFF06253A), 0.55f)
-    val noteDeepExtrude = lerp(colors.accentPrimary, Color(0xFF031424), 0.78f)
-    val noteMidExtrude = lerp(colors.accentPrimary, Color(0xFF082E4A), 0.55f)
+    val noteDeepExtrude = if (colors.isDark) Color(0xFF030303) else lerp(colors.accentPrimary, Color(0xFF031424), 0.78f)
+    val noteMidExtrude = if (colors.isDark) Color(0xFF0D0D0F) else lerp(colors.accentPrimary, Color(0xFF082E4A), 0.55f)
 
     Box(
         modifier = modifier
@@ -1083,24 +1090,28 @@ private fun AuraPlay3DMusicIcon(
                 .background(baseExtrudeColor)
         )
 
-        // 2. Sculpted 3D glossy crystal sphere body
+        // 2. Sculpted 3D glossy crystal sphere body (pure obsidian black in Dark Mode)
         Box(
             modifier = Modifier
                 .size(42.dp)
-                .shadow(
-                    elevation = if (colors.isDark) 16.dp else 10.dp,
-                    shape = CircleShape,
-                    ambientColor = colors.accentPrimary.copy(alpha = 0.55f),
-                    spotColor = colors.accentEmerald.copy(alpha = 0.45f)
+                .then(
+                    if (!colors.isDark) {
+                        Modifier.shadow(
+                            elevation = 10.dp,
+                            shape = CircleShape,
+                            ambientColor = colors.accentPrimary.copy(alpha = 0.55f),
+                            spotColor = colors.accentEmerald.copy(alpha = 0.45f)
+                        )
+                    } else Modifier
                 )
                 .clip(CircleShape)
                 .background(
                     Brush.verticalGradient(
                         colors = if (colors.isDark) {
                             listOf(
-                                Color(0xFF1A4F68),
-                                Color(0xFF0A2433),
-                                Color(0xFF030B12)
+                                Color(0xFF101012),
+                                Color(0xFF050506),
+                                Color(0xFF000000)
                             )
                         } else {
                             listOf(
@@ -1114,35 +1125,37 @@ private fun AuraPlay3DMusicIcon(
                 )
                 .drawWithContent {
                     drawContent()
-                    // Subtle top convex bevel sheen (deep aqua in Dark Mode — zero white dots/glare)
-                    drawOval(
-                        brush = Brush.verticalGradient(
-                            colors = if (colors.isDark) {
-                                listOf(
-                                    colors.accentPrimary.copy(alpha = 0.24f),
-                                    Color.Transparent
-                                )
-                            } else {
-                                listOf(
+                    if (!colors.isDark) {
+                        drawOval(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
                                     Color.White.copy(alpha = 0.36f),
                                     Color.Transparent
-                                )
-                            },
-                            startY = 0f,
-                            endY = size.height * 0.44f
-                        ),
-                        topLeft = Offset(size.width * 0.16f, size.height * 0.06f),
-                        size = Size(size.width * 0.68f, size.height * 0.34f)
-                    )
+                                ),
+                                startY = 0f,
+                                endY = size.height * 0.44f
+                            ),
+                            topLeft = Offset(size.width * 0.16f, size.height * 0.06f),
+                            size = Size(size.width * 0.68f, size.height * 0.34f)
+                        )
+                    }
                 }
                 .border(
                     width = 1.25.dp,
                     brush = Brush.linearGradient(
-                        colors = listOf(
-                            if (colors.isDark) colors.accentPrimary.copy(alpha = 0.68f) else Color.White.copy(alpha = 0.85f),
-                            colors.accentPrimary.copy(alpha = 0.42f),
-                            Color.Black.copy(alpha = if (colors.isDark) 0.72f else 0.35f)
-                        )
+                        colors = if (colors.isDark) {
+                            listOf(
+                                Color(0xFF28282B),
+                                Color(0xFF141416),
+                                Color(0xFF000000)
+                            )
+                        } else {
+                            listOf(
+                                Color.White.copy(alpha = 0.85f),
+                                colors.accentPrimary.copy(alpha = 0.42f),
+                                Color.Black.copy(alpha = 0.35f)
+                            )
+                        }
                     ),
                     shape = CircleShape
                 ),
