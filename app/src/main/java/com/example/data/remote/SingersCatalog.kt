@@ -306,11 +306,18 @@ object SingersCatalog {
     }
 
     /**
-     * Searches Apple iTunes Search API (India storefront) for mainstream Bollywood/Hindi/Punjabi/Bhojpuri/Global songs.
+     * Searches Apple iTunes Search API for mainstream Bollywood/Hindi/Punjabi/Bhojpuri/Global songs.
      */
-    fun searchItunesTracks(query: String, genreLabel: String = "Music", fallbackArtKey: String = "aurora", limit: Int = 15): List<TrackEntity> {
+    fun searchItunesTracks(
+        query: String,
+        genreLabel: String = "Music",
+        fallbackArtKey: String = "aurora",
+        limit: Int = 15,
+        country: String = "IN"
+    ): List<TrackEntity> {
         val encoded = URLEncoder.encode(query.trim(), "UTF-8")
-        val body = httpGet("https://itunes.apple.com/search?term=$encoded&media=music&entity=song&country=IN&limit=$limit")
+        val encodedCountry = URLEncoder.encode(country.trim().ifBlank { "IN" }, "UTF-8")
+        val body = httpGet("https://itunes.apple.com/search?term=$encoded&media=music&entity=song&country=$encodedCountry&limit=$limit")
             ?: return emptyList()
         return runCatching {
             val results = JSONObject(body).optJSONArray("results") ?: JSONArray()

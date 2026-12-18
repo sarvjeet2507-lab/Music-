@@ -77,13 +77,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -110,9 +103,7 @@ import com.example.data.local.TrackEntity
 import com.example.data.remote.SpotifyApi
 import com.example.ui.components.DynamicAuraBackground
 import com.example.ui.components.FloatingGlassMiniPlayer
-import com.example.ui.components.GlassPanel
 import com.example.ui.components.PureWaterLiquidDroplet
-import com.example.ui.components.drawDock3DSurfaceTexture
 import com.example.ui.screens.AddAudioSourceDialog
 import com.example.ui.screens.AddToPlaylistDialog
 import com.example.ui.screens.AlbumDetailOverlay
@@ -705,8 +696,18 @@ private fun LiquidGlassFloatingDock(
         }
     }
 
-    val liquidGlass = AuraGlassTheme.liquidGlassEnabled
-    GlassPanel(
+    val dockShape = RoundedCornerShape(36.dp)
+    val dockBackgroundColor = if (colors.isDark) {
+        Color.Black.copy(alpha = 0.30f)
+    } else {
+        Color.White.copy(alpha = 0.40f)
+    }
+    val dockBorderColor = if (colors.isDark) {
+        Color(0xFF1F1F24).copy(alpha = 0.45f)
+    } else {
+        Color.White.copy(alpha = 0.42f)
+    }
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(72.dp)
@@ -715,35 +716,11 @@ private fun LiquidGlassFloatingDock(
                     translationX = (dropletIndex.velocity * 0.16f).coerceIn(-2.5f, 2.5f)
                 }
             }
-            .then(
-                if (liquidGlass && !isLowPowerMode) {
-                    Modifier.shadow(
-                        elevation = if (colors.isDark) 14.dp else 15.dp,
-                        shape = RoundedCornerShape(36.dp),
-                        ambientColor = if (colors.isDark) Color.Black.copy(alpha = 0.92f) else Color(0xFF0F172A).copy(alpha = 0.16f),
-                        spotColor = if (colors.isDark) Color.Black.copy(alpha = 0.86f) else Color(0xFF0F172A).copy(alpha = 0.12f)
-                    )
-                } else Modifier
-            )
-            .testTag("liquid_glass_dock"),
-        shape = RoundedCornerShape(36.dp),
-        tintColor = if (colors.isDark) Color(0xFF000000) else Color(0xFFF6F9FC),
-        borderWidth = 1.4.dp,
-        accentBorder = if (colors.isDark) Color(0xFF242428) else Color.White,
-        waterTextureIntensity = 0.0f
+            .clip(dockShape)
+            .background(dockBackgroundColor)
+            .border(0.8.dp, dockBorderColor, dockShape)
+            .testTag("liquid_glass_dock")
     ) {
-        // Pure-plane 4K 3D Black (Dark Mode) / Pure-plane 4K 3D White (Light Mode)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape(36.dp))
-                .drawBehind {
-                    drawDock3DSurfaceTexture(
-                        isDark = colors.isDark,
-                        cornerRadiusPx = 36.dp.toPx()
-                    )
-                }
-        )
 
         BoxWithConstraints(
             modifier = Modifier
@@ -984,47 +961,11 @@ private fun Dock3DIcon(
         colors.isDark -> Color(0xFFE4ECF5)
         else -> Color(0xFF1E3245)
     }
-    val extrudeColor = lerp(primaryColor, Color.Black, if (colors.isDark) 0.52f else 0.44f)
-    val shadowColor = Color.Black.copy(alpha = if (colors.isDark) 0.78f else 0.30f)
+    val extrudeColor = lerp(primaryColor, Color.Black, if (colors.isDark) 0.52f else 0.40f)
+    val shadowColor = Color.Black.copy(alpha = if (colors.isDark) 0.72f else 0.24f)
 
     Box(
-        modifier = Modifier
-            .size(size + 9.dp)
-            .then(
-                if (colors.isDark) {
-                    // Zero circular dots/halos behind Dock icons in Dark Mode
-                    Modifier
-                } else {
-                    Modifier
-                        .clip(CircleShape)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = if (isActive) {
-                                    listOf(
-                                        Color.White.copy(alpha = 0.82f),
-                                        colors.accentPrimary.copy(alpha = 0.14f)
-                                    )
-                                } else {
-                                    listOf(
-                                        Color.White.copy(alpha = 0.36f),
-                                        Color.Transparent
-                                    )
-                                }
-                            )
-                        )
-                        .border(
-                            width = if (isActive) 0.9.dp else 0.6.dp,
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = if (isActive) 0.78f else 0.36f),
-                                    Color.Transparent,
-                                    Color.Black.copy(alpha = 0.16f)
-                                )
-                            ),
-                            shape = CircleShape
-                        )
-                }
-            ),
+        modifier = Modifier.size(size + 9.dp),
         contentAlignment = Alignment.Center
     ) {
         // Layer 1: Cast 3D floating shadow
@@ -1051,19 +992,6 @@ private fun Dock3DIcon(
             contentDescription = contentDescription,
             tint = primaryColor,
             modifier = Modifier.size(size)
-        )
-        // Layer 4: Top-left 3D specular gloss edge highlight (zero white highlight in Dark Mode)
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (colors.isDark) {
-                colors.accentPrimary.copy(alpha = if (isActive) 0.28f else 0.12f)
-            } else {
-                Color.White.copy(alpha = if (isActive) 0.44f else 0.24f)
-            },
-            modifier = Modifier
-                .size(size)
-                .offset(x = (-0.5).dp, y = (-0.65).dp)
         )
     }
 }
@@ -1133,29 +1061,28 @@ private fun GlassSideNavigationRail(
         }
     }
 
-    GlassPanel(
+    val railShape = RoundedCornerShape(28.dp)
+    val railBackgroundColor = if (colors.isDark) {
+        Color.Black.copy(alpha = 0.30f)
+    } else {
+        Color.White.copy(alpha = 0.40f)
+    }
+    val railBorderColor = if (colors.isDark) {
+        Color(0xFF1F1F24).copy(alpha = 0.45f)
+    } else {
+        Color.White.copy(alpha = 0.42f)
+    }
+    Box(
         modifier = Modifier
             .fillMaxHeight()
             .width(96.dp)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(vertical = 12.dp, horizontal = 10.dp),
-        shape = RoundedCornerShape(28.dp),
-        tintColor = if (colors.isDark) Color(0xFF000000) else Color(0xFFF6F9FC),
-        accentBorder = if (colors.isDark) Color(0xFF242428) else Color.White,
-        waterTextureIntensity = 0.0f
+            .padding(vertical = 12.dp, horizontal = 10.dp)
+            .clip(railShape)
+            .background(railBackgroundColor)
+            .border(0.8.dp, railBorderColor, railShape)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape(28.dp))
-                .drawBehind {
-                    drawDock3DSurfaceTexture(
-                        isDark = colors.isDark,
-                        cornerRadiusPx = 28.dp.toPx()
-                    )
-                }
-        )
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()

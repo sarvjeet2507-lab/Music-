@@ -218,8 +218,8 @@ object SaavnCatalogApi {
             val durationSec = moreInfo?.optString("duration", "")?.trim()?.toLongOrNull()
                 ?: obj.optString("duration", "").trim().toLongOrNull()
                 ?: 220L
-            // Filter out tiny clips; allow real full songs (>= 45s)
-            if (durationSec in 1L..44L) continue
+            // Filter out tiny clips; allow real full songs (>= 60s)
+            if (durationSec in 1L..59L) continue
 
             val artist = decodeHtml(
                 extractArtistsFromMoreInfo(moreInfo)
@@ -261,7 +261,7 @@ object SaavnCatalogApi {
                 artist = artist,
                 album = album,
                 genre = resolvedGenre,
-                durationMs = durationSec.coerceAtLeast(45L) * 1000L,
+                durationMs = durationSec.coerceAtLeast(60L) * 1000L,
                 streamUrl = streamUrl,
                 artworkUrl = artUrl,
                 localArtworkKey = artKeys[(baseIdx + i) % artKeys.size],

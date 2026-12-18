@@ -26,6 +26,7 @@ import com.example.data.remote.SpotifySessionState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
@@ -39,9 +40,12 @@ class MusicRepository(private val context: Context) {
     val preferences = PreferencesRepository(context)
 
     val allTracks: Flow<List<TrackEntity>> = dao.observeAllTracks()
+        .map { list -> list.filter { LatestMusicApi.isFullLengthPlayableTrack(it) } }
     val offlineTracks: Flow<List<TrackEntity>> = dao.observeOfflineTracks()
     val favoriteTracks: Flow<List<TrackEntity>> = dao.observeFavoriteTracks()
+        .map { list -> list.filter { LatestMusicApi.isFullLengthPlayableTrack(it) } }
     val recentlyPlayedTracks: Flow<List<TrackEntity>> = dao.observeRecentlyPlayedTracks()
+        .map { list -> list.filter { LatestMusicApi.isFullLengthPlayableTrack(it) } }
     val searchHistory: Flow<List<SearchHistoryEntity>> = dao.observeSearchHistory()
     val playlistsWithTracks: Flow<List<PlaylistWithTracks>> = dao.observePlaylistsWithTracks()
     val userSettings: Flow<UserSettings> = preferences.settingsFlow
@@ -80,9 +84,15 @@ class MusicRepository(private val context: Context) {
     }
 
     suspend fun updateTrackDuration(trackId: String, durationMs: Long) {
-        if (durationMs > 1_000L) {
-            dao.updateTrackDuration(trackId, durationMs)
+        if (durationMs <= 1_000L) return
+        val existing = dao.getTrackById(trackId)
+        if (durationMs < 60_000L && existing != null && !existing.isOfflineAvailable &&
+            existing.sourceType != TrackSourceType.LOCAL_FILE
+        ) {
+            dao.deleteTrackById(trackId)
+            return
         }
+        dao.updateTrackDuration(trackId, durationMs)
     }
 
     suspend fun fetchLatestCategory(
@@ -108,9 +118,7 @@ class MusicRepository(private val context: Context) {
             strictExclude = strictExclude
         )
         result.getOrNull()?.let { fetched ->
-            if (fetched.isNotEmpty()) {
-                dao.insertTracksIgnore(fetched)
-            }
+            cacheTracks(fetched)
         }
         return result
     }
@@ -123,9 +131,7 @@ class MusicRepository(private val context: Context) {
     ): Result<List<com.example.data.remote.MusicAlbum>> {
         val result = api.fetchCategoryAlbums(category, seedTracks, refreshSeed = refreshSeed, era = era)
         result.getOrNull()?.forEach { album ->
-            if (album.tracks.isNotEmpty()) {
-                dao.insertTracksIgnore(album.tracks)
-            }
+            cacheTracks(album.tracks)
         }
         return result
     }
@@ -133,9 +139,7 @@ class MusicRepository(private val context: Context) {
     suspend fun searchLiveAlbums(query: String): Result<List<com.example.data.remote.MusicAlbum>> {
         val result = api.searchAlbums(query = query)
         result.getOrNull()?.forEach { album ->
-            if (album.tracks.isNotEmpty()) {
-                dao.insertTracksIgnore(album.tracks)
-            }
+            cacheTracks(album.tracks)
         }
         return result
     }
@@ -143,9 +147,7 @@ class MusicRepository(private val context: Context) {
     suspend fun fetchAlbumTracks(album: com.example.data.remote.MusicAlbum): Result<List<TrackEntity>> {
         val result = api.fetchAlbumTracks(album)
         result.getOrNull()?.let { tracks ->
-            if (tracks.isNotEmpty()) {
-                dao.insertTracksIgnore(tracks)
-            }
+            cacheTracks(tracks)
         }
         return result
     }
@@ -153,9 +155,7 @@ class MusicRepository(private val context: Context) {
     suspend fun searchLiveMusic(query: String): Result<List<TrackEntity>> {
         val result = api.searchTracks(query = query, limit = 55)
         result.getOrNull()?.let { fetched ->
-            if (fetched.isNotEmpty()) {
-                dao.insertTracksIgnore(fetched)
-            }
+            cacheTracks(fetched)
         }
         return result
     }
@@ -168,9 +168,7 @@ class MusicRepository(private val context: Context) {
         val result = api.fetchArtistProfile(artist)
         result.getOrNull()?.let { enriched ->
             val combined = (enriched.tracks + enriched.lofiTracks).distinctBy { it.id }
-            if (combined.isNotEmpty()) {
-                dao.insertTracksIgnore(combined)
-            }
+            cacheTracks(combined)
         }
         return result
     }
@@ -188,9 +186,7 @@ class MusicRepository(private val context: Context) {
             excludeTitleKeys = excludeTitleKeys
         )
         result.getOrNull()?.let { extra ->
-            if (extra.isNotEmpty()) {
-                dao.insertTracksIgnore(extra)
-            }
+            cacheTracks(extra)
         }
         return result
     }
@@ -208,22 +204,24 @@ class MusicRepository(private val context: Context) {
             excludeTitleKeys = excludeTitleKeys
         )
         result.getOrNull()?.let { extra ->
-            if (extra.isNotEmpty()) {
-                dao.insertTracksIgnore(extra)
-            }
+            cacheTracks(extra)
         }
         return result
     }
 
     suspend fun cacheTracks(tracks: List<TrackEntity>) {
-        if (tracks.isNotEmpty()) {
-            dao.insertTracksIgnore(tracks)
+        val fullLength = tracks.filter { LatestMusicApi.isFullLengthPlayableTrack(it) }
+        if (fullLength.isNotEmpty()) {
+            dao.insertTracksIgnore(fullLength)
         }
     }
 
     suspend fun resolvePlayableTrack(track: TrackEntity): TrackEntity {
         val resolved = api.resolvePlayableStreamForTrack(track)
-        if (resolved.streamUrl.startsWith("https://") && resolved.streamUrl != track.streamUrl) {
+        if (resolved.streamUrl.startsWith("https://") &&
+            LatestMusicApi.isFullLengthPlayableTrack(resolved) &&
+            resolved.streamUrl != track.streamUrl
+        ) {
             dao.upsertTrack(resolved)
         }
         return resolved
@@ -249,9 +247,7 @@ class MusicRepository(private val context: Context) {
     ): Result<List<TrackEntity>> {
         val result = api.fetchSuggestedNewMusic(seed, vibeFilter, excludeIds, excludeTitleKeys)
         result.getOrNull()?.let { fetched ->
-            if (fetched.isNotEmpty()) {
-                dao.insertTracksIgnore(fetched)
-            }
+            cacheTracks(fetched)
         }
         return result
     }
@@ -269,21 +265,17 @@ class MusicRepository(private val context: Context) {
             excludeTitleKeys = excludeTitleKeys
         )
         result.getOrNull()?.let { fetched ->
-            if (fetched.isNotEmpty()) {
-                dao.insertTracksIgnore(fetched)
-            }
+            cacheTracks(fetched)
         }
         return result
     }
 
     suspend fun saveTrackToLibrary(track: TrackEntity) {
-        dao.insertTracksIgnore(listOf(track))
+        cacheTracks(listOf(track))
     }
 
     suspend fun saveTracksToLibrary(tracks: List<TrackEntity>) {
-        if (tracks.isNotEmpty()) {
-            dao.insertTracksIgnore(tracks)
-        }
+        cacheTracks(tracks)
     }
 
     data class RestoredPlaybackSession(
@@ -324,7 +316,9 @@ class MusicRepository(private val context: Context) {
             if (snapshot != null) {
                 val allIds = (listOf(snapshot.trackId) + snapshot.queueIds).distinct().take(40)
                 val fetchedById = if (allIds.isNotEmpty()) {
-                    dao.getTracksByIds(allIds).associateBy { it.id }
+                    dao.getTracksByIds(allIds)
+                        .filter { LatestMusicApi.isFullLengthPlayableTrack(it) }
+                        .associateBy { it.id }
                 } else {
                     emptyMap()
                 }
@@ -346,7 +340,9 @@ class MusicRepository(private val context: Context) {
                     )
                 }
             }
-            val fallbackRecent = dao.getMostRecentlyPlayedTrack() ?: return@runCatching null
+            val fallbackRecent = dao.getMostRecentlyPlayedTrack()
+                ?.takeIf { LatestMusicApi.isFullLengthPlayableTrack(it) }
+                ?: return@runCatching null
             RestoredPlaybackSession(
                 queue = listOf(fallbackRecent),
                 startIndex = 0,

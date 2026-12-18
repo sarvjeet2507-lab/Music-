@@ -121,7 +121,10 @@ data class MusicUiState(
                 catalogTracks.isNotEmpty() -> catalogTracks
                 else -> allLibraryTracks
             }
-            return TrackDeduplicator.deduplicate(source.map { libraryById[it.id] ?: it })
+            return TrackDeduplicator.deduplicate(
+                source.map { libraryById[it.id] ?: it }
+                    .filter { com.example.data.remote.LatestMusicApi.isFullLengthPlayableTrack(it) }
+            )
         }
 
     val displayedSearchTracks: List<TrackEntity>
@@ -140,13 +143,17 @@ data class MusicUiState(
             } else {
                 searchResults + localMatches
             }
-            return TrackDeduplicator.deduplicate(merged.map { libraryById[it.id] ?: it })
+            return TrackDeduplicator.deduplicate(
+                merged.map { libraryById[it.id] ?: it }
+                    .filter { com.example.data.remote.LatestMusicApi.isFullLengthPlayableTrack(it) }
+            )
         }
 
     val displayedSuggestedTracks: List<TrackEntity>
         get() {
             val libraryById = allLibraryTracks.associateBy { it.id }
             return suggestedTracks.map { libraryById[it.id] ?: it }
+                .filter { com.example.data.remote.LatestMusicApi.isFullLengthPlayableTrack(it) }
         }
 
     val displayedCatalogAlbums: List<MusicAlbum>
@@ -1359,20 +1366,25 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             !target.streamUrl.startsWith("https://") ||
                 rawTargetId.startsWith("dz_") ||
                 rawTargetId.startsWith("itunes_") ||
-                rawTargetId.startsWith("spotify_")
+                rawTargetId.startsWith("spotify_") ||
+                !com.example.data.remote.LatestMusicApi.isFullLengthPlayableTrack(target)
             )
         if (!offlineOnly && needsFullStreamResolve) {
             viewModelScope.launch {
                 val resolved = repository.resolvePlayableTrack(target)
-                if (!resolved.streamUrl.startsWith("https://")) {
-                    _snackbarMessages.tryEmit("Unable to stream \"${target.title}\" right now")
+                if (!resolved.streamUrl.startsWith("https://") ||
+                    !com.example.data.remote.LatestMusicApi.isFullLengthPlayableTrack(resolved)
+                ) {
+                    _snackbarMessages.tryEmit("Full-duration stream unavailable for \"${target.title}\" right now")
                     return@launch
                 }
                 val updatedList = tracks.mapIndexed { idx, item -> if (idx == startIndex) resolved else item }
+                    .filter { it.id == resolved.id || com.example.data.remote.LatestMusicApi.isFullLengthPlayableTrack(it) }
+                val resolvedIdx = updatedList.indexOfFirst { it.id == resolved.id }.coerceAtLeast(0)
                 startPlaybackWithCategoryMatch(
                     selectedTrack = resolved,
                     sourceTracks = updatedList,
-                    startIndex = startIndex,
+                    startIndex = resolvedIdx,
                     shuffle = shuffle,
                     offlineOnly = false,
                     albumTitle = albumTitle,
@@ -1382,10 +1394,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        val fullLengthQueue = tracks.filter {
+            it.id == target.id || com.example.data.remote.LatestMusicApi.isFullLengthPlayableTrack(it)
+        }.ifEmpty { listOf(target) }
+        val safeIdx = fullLengthQueue.indexOfFirst { it.id == target.id }.coerceAtLeast(0)
         startPlaybackWithCategoryMatch(
             selectedTrack = target,
-            sourceTracks = tracks,
-            startIndex = startIndex,
+            sourceTracks = fullLengthQueue,
+            startIndex = safeIdx,
             shuffle = shuffle,
             offlineOnly = offlineOnly,
             albumTitle = albumTitle,

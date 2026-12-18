@@ -229,8 +229,7 @@ class SpotifyApi(private val authManager: SpotifyAuthManager) {
             val albumObj = obj.optJSONObject("album")
             val albumTitle = albumObj?.optString("name", "")?.trim()?.ifBlank { fallbackAlbum } ?: fallbackAlbum
             val artUrl = pickBestImage(albumObj?.optJSONArray("images")).ifBlank { fallbackArtwork }
-            val durationMs = obj.optLong("duration_ms", 210_000L).coerceAtLeast(30_000L)
-            val previewUrl = obj.optString("preview_url", "").trim().takeIf { it.startsWith("https://") }.orEmpty()
+            val durationMs = obj.optLong("duration_ms", 210_000L).coerceAtLeast(60_000L)
 
             result.add(
                 TrackEntity(
@@ -240,7 +239,7 @@ class SpotifyApi(private val authManager: SpotifyAuthManager) {
                     album = albumTitle,
                     genre = genreLabel,
                     durationMs = durationMs,
-                    streamUrl = previewUrl,
+                    streamUrl = "",
                     artworkUrl = artUrl,
                     localArtworkKey = artKeys[i % artKeys.size],
                     sourceType = TrackSourceType.SPOTIFY_CATALOG,

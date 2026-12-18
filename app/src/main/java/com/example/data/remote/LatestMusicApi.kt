@@ -113,12 +113,32 @@ data class MusicAlbum(
 class LatestMusicApi(
     private val spotifyApi: SpotifyApi? = null
 ) {
+    @Volatile
+    private var cachedNetflixDeewana: TrackEntity? = null
+
+    @Volatile
+    private var netflixDeewanaCheckedAtMs: Long = 0L
 
     companion object {
         private const val AUDIUS_BASE = "https://api.audius.co/v1"
         private const val APP_NAME = "AuraPlay"
         private const val MIN_FULL_SONG_SECONDS = 60
         const val LOFI_VERSION_ID_PREFIX = "lofi_ver_"
+
+        fun isFullLengthPlayableTrack(track: TrackEntity): Boolean {
+            if (track.isOfflineAvailable) return true
+            val rawId = track.id.removePrefix(LOFI_VERSION_ID_PREFIX)
+            if (rawId.startsWith("dz_") || rawId.startsWith("itunes_")) return false
+            val url = track.streamUrl.lowercase()
+            if (url.contains("cdns-preview") ||
+                url.contains("audio-ssl.itunes.apple.com") ||
+                url.contains("mzstatic.com") ||
+                url.contains("p.scdn.co/mp3-preview")
+            ) {
+                return false
+            }
+            return track.durationMs >= MIN_FULL_SONG_SECONDS * 1000L
+        }
 
         fun isLofiStyledTrack(track: TrackEntity): Boolean {
             if (track.id.startsWith(LOFI_VERSION_ID_PREFIX)) return true
@@ -199,7 +219,24 @@ class LatestMusicApi(
             else -> category.label
         }
 
-        when (category) {
+        val shouldIncludeNetflixDeewana = page == 1 &&
+            !strictExclude &&
+            (effectiveEra == SongEra.ALL || effectiveEra == SongEra.NEW) &&
+            category in setOf(
+                MusicCategory.LATEST_HITS,
+                MusicCategory.ALL_SONGS,
+                MusicCategory.HINDI,
+                MusicCategory.ROMANTIC,
+                MusicCategory.BOLLYWOOD
+            )
+
+        var featuredDeewana: TrackEntity? = null
+        coroutineScope {
+            val featuredDeewanaDef = if (shouldIncludeNetflixDeewana) {
+                async { fetchNetflixDeewanaTrack() }
+            } else null
+
+            when (category) {
             MusicCategory.LATEST_HITS -> {
                 val timeWindow = when (Math.abs(refreshSeed + page) % 3) {
                     1 -> "month"
@@ -354,9 +391,16 @@ class LatestMusicApi(
                 }
             }
         }
+            featuredDeewana = featuredDeewanaDef?.await()
+        }
 
-        // Strict canonical deduplication & non-Bhakti filtering
+        featuredDeewana?.let { featured ->
+            rawBatch.add(0, featured)
+        }
+
+        // Strict canonical deduplication, non-Bhakti filtering, and zero 30s previews
         val cleanBatch = TrackCategoryMatcher.filterNonBhakti(rawBatch)
+            .filter { isFullLengthPlayableTrack(it) }
         val strictlyUniqueNew = TrackDeduplicator.deduplicate(
             tracks = cleanBatch,
             excludeIds = excludeIds,
@@ -366,7 +410,21 @@ class LatestMusicApi(
         val finalTracks = when {
             strictExclude -> strictlyUniqueNew.take(limit)
             strictlyUniqueNew.isNotEmpty() -> {
-                if (refreshSeed > 0) strictlyUniqueNew.shuffled().take(limit) else strictlyUniqueNew.take(limit)
+                if (refreshSeed > 0) {
+                    val pinned = featuredDeewana?.let { feat ->
+                        strictlyUniqueNew.firstOrNull { it.id == feat.id }
+                    }
+                    if (pinned != null) {
+                        listOf(pinned) + strictlyUniqueNew
+                            .filterNot { it.id == pinned.id }
+                            .shuffled()
+                            .take((limit - 1).coerceAtLeast(0))
+                    } else {
+                        strictlyUniqueNew.shuffled().take(limit)
+                    }
+                } else {
+                    strictlyUniqueNew.take(limit)
+                }
             }
             else -> {
                 // Only if every single track in a manual refresh overlapped, still return deduplicated fresh order
@@ -950,12 +1008,10 @@ class LatestMusicApi(
             val saavnDef = async { SaavnCatalogApi.searchAlbums(trimmed, "Album", fallbackArtKey, limit) }
             val audiusDef = async { fetchAudiusSearchAlbums(trimmed, "Album", fallbackArtKey, limit) }
             val spotifyDef = async { spotifyApi?.searchAlbums(trimmed, limit = 6).orEmpty() }
-            val deezerDef = async { SingersCatalog.searchDeezerAlbums(trimmed, fallbackArtKey, 4) }
 
             saavnDef.await().forEach { collected.putIfAbsent(it.id, it) }
             spotifyDef.await().forEach { collected.putIfAbsent(it.id, it) }
             audiusDef.await().forEach { collected.putIfAbsent(it.id, it) }
-            deezerDef.await().forEach { collected.putIfAbsent(it.id, it) }
         }
 
         if (collected.size < 3) {
@@ -968,7 +1024,9 @@ class LatestMusicApi(
 
     suspend fun fetchAlbumTracks(album: MusicAlbum): Result<List<TrackEntity>> = withContext(Dispatchers.IO) {
         if (album.tracks.isNotEmpty()) {
-            return@withContext Result.success(TrackDeduplicator.deduplicate(album.tracks))
+            return@withContext Result.success(
+                TrackDeduplicator.deduplicate(album.tracks.filter { isFullLengthPlayableTrack(it) })
+            )
         }
         when {
             album.id.startsWith("saavn_album_") -> {
@@ -978,7 +1036,7 @@ class LatestMusicApi(
                         saavnAlbumId = rawId,
                         albumTitle = album.title,
                         fallbackArtKey = album.localArtworkKey
-                    )
+                    ).filter { isFullLengthPlayableTrack(it) }
                 )
                 return@withContext if (tracks.isNotEmpty()) Result.success(tracks)
                 else Result.failure(IllegalStateException("Album tracks unavailable right now."))
@@ -993,21 +1051,7 @@ class LatestMusicApi(
                         genreLabel = album.genre,
                         fallbackArtKey = album.localArtworkKey,
                         forcedAlbumTitle = album.title
-                    )
-                )
-                return@withContext if (tracks.isNotEmpty()) Result.success(tracks)
-                else Result.failure(IllegalStateException("Album tracks unavailable right now."))
-            }
-
-            album.id.startsWith("deezer_album_") -> {
-                val rawId = album.id.removePrefix("deezer_album_")
-                val tracks = TrackDeduplicator.deduplicate(
-                    SingersCatalog.fetchDeezerAlbumTracks(
-                        deezerAlbumId = rawId,
-                        albumTitle = album.title,
-                        artworkUrl = album.artworkUrl,
-                        fallbackArtKey = album.localArtworkKey
-                    )
+                    ).filter { isFullLengthPlayableTrack(it) }
                 )
                 return@withContext if (tracks.isNotEmpty()) Result.success(tracks)
                 else Result.failure(IllegalStateException("Album tracks unavailable right now."))
@@ -1017,6 +1061,7 @@ class LatestMusicApi(
                 val rawId = album.id.removePrefix("spotify_album_")
                 val tracks = TrackDeduplicator.deduplicate(
                     spotifyApi?.fetchAlbumTracks(rawId, album.title, album.artworkUrl).orEmpty()
+                        .filter { isFullLengthPlayableTrack(it) }
                 )
                 return@withContext if (tracks.isNotEmpty()) Result.success(tracks)
                 else Result.failure(IllegalStateException("Connect Spotify to load Spotify album tracks."))
@@ -1026,12 +1071,13 @@ class LatestMusicApi(
                 val rawId = album.id.removePrefix("spotify_playlist_")
                 val tracks = TrackDeduplicator.deduplicate(
                     spotifyApi?.fetchPlaylistTracks(rawId, album.title).orEmpty()
+                        .filter { isFullLengthPlayableTrack(it) }
                 )
                 return@withContext if (tracks.isNotEmpty()) Result.success(tracks)
                 else Result.failure(IllegalStateException("Connect Spotify to load Spotify playlist tracks."))
             }
         }
-        Result.success(TrackDeduplicator.deduplicate(album.tracks))
+        Result.success(TrackDeduplicator.deduplicate(album.tracks.filter { isFullLengthPlayableTrack(it) }))
     }
 
     suspend fun searchTracks(
@@ -1044,8 +1090,12 @@ class LatestMusicApi(
         if (trimmed.isEmpty()) return@withContext Result.success(emptyList())
 
         val rawBatch = ArrayList<TrackEntity>(limit * 2)
+        val isDeewanaLookup = isNetflixDeewanaQuery(trimmed)
 
         coroutineScope {
+            val netflixDeewanaDef = if (isDeewanaLookup) {
+                async { fetchNetflixDeewanaTrack() }
+            } else null
             val saavnPage1 = async {
                 SaavnCatalogApi.searchSongs(
                     query = trimmed,
@@ -1076,6 +1126,7 @@ class LatestMusicApi(
                 spotifyApi?.searchTracks(trimmed, limit = 16).orEmpty()
             }
 
+            netflixDeewanaDef?.await()?.let { rawBatch.add(it) }
             // Full-length Spotify alternative (Saavn page 1 + page 2) + Audius first, then Spotify
             rawBatch.addAll(saavnPage1.await())
             rawBatch.addAll(saavnPage2.await())
@@ -1083,30 +1134,9 @@ class LatestMusicApi(
             rawBatch.addAll(spotifyDef.await())
         }
 
-        var unique = TrackDeduplicator.deduplicate(TrackCategoryMatcher.filterNonBhakti(rawBatch))
-        if (unique.size < 14) {
-            coroutineScope {
-                val dzDef = async {
-                    SingersCatalog.searchDeezerTracks(
-                        query = trimmed,
-                        genreLabel = genreTag ?: "Singer Hits",
-                        fallbackArtKey = fallbackArtKey,
-                        limit = 14
-                    )
-                }
-                val itDef = async {
-                    SingersCatalog.searchItunesTracks(
-                        query = trimmed,
-                        genreLabel = genreTag ?: "Singer Hits",
-                        fallbackArtKey = fallbackArtKey,
-                        limit = 12
-                    )
-                }
-                rawBatch.addAll(dzDef.await())
-                rawBatch.addAll(itDef.await())
-            }
-            unique = TrackDeduplicator.deduplicate(TrackCategoryMatcher.filterNonBhakti(rawBatch))
-        }
+        var unique = TrackDeduplicator.deduplicate(
+            TrackCategoryMatcher.filterNonBhakti(rawBatch).filter { isFullLengthPlayableTrack(it) }
+        )
 
         if (unique.size < 10) {
             rawBatch.addAll(
@@ -1117,7 +1147,9 @@ class LatestMusicApi(
                     limit = 12
                 )
             )
-            unique = TrackDeduplicator.deduplicate(rawBatch)
+            unique = TrackDeduplicator.deduplicate(
+                TrackCategoryMatcher.filterNonBhakti(rawBatch).filter { isFullLengthPlayableTrack(it) }
+            )
         }
 
         Result.success(unique.take(limit))
@@ -1222,17 +1254,23 @@ class LatestMusicApi(
             }
             val audiusAllDef = async { fetchAudiusSearch("$name 2026", genreLabel, artist.localArtworkKey, 16) }
             val audiusLofiDef = async { fetchAudiusSearch("$name lofi slowed reverb", "Lo-Fi", "horizon", 24) }
-            val deezerArtistDef = async { SingersCatalog.fetchDeezerArtistTopTracks(artist, 20) }
+            val deezerPortraitDef = async {
+                SingersCatalog.searchDeezerArtists(name, limit = 3)
+                    .firstOrNull { it.name.equals(name, ignoreCase = true) }
+                    ?: SingersCatalog.searchDeezerArtists(name, limit = 1).firstOrNull()
+            }
             val spotifyAllDef = async { spotifyApi?.fetchArtistTopTracks(name, artist.spotifyArtistId, lofiOnly = false).orEmpty() }
             val spotifyLofiDef = async { spotifyApi?.fetchArtistTopTracks(name, artist.spotifyArtistId, lofiOnly = true).orEmpty() }
 
-            val (dzArtist, dzTopTracks) = deezerArtistDef.await()
+            val dzPortrait = deezerPortraitDef.await()
             val saavnArtistMatch = saavnArtistLookup.await()
                 .firstOrNull { it.name.equals(name, ignoreCase = true) }
                 ?: saavnArtistLookup.await().firstOrNull()
 
-            enrichedArtist = dzArtist.copy(
-                imageUrl = dzArtist.imageUrl.ifBlank { saavnArtistMatch?.imageUrl.orEmpty() }
+            enrichedArtist = artist.copy(
+                imageUrl = artist.imageUrl.ifBlank { dzPortrait?.imageUrl.orEmpty() }.ifBlank { saavnArtistMatch?.imageUrl.orEmpty() },
+                followersLabel = artist.followersLabel.ifBlank { dzPortrait?.followersLabel.orEmpty() },
+                deezerArtistId = artist.deezerArtistId ?: dzPortrait?.deezerArtistId
             )
 
             var seq = 0
@@ -1242,6 +1280,7 @@ class LatestMusicApi(
                 fromNewTrending: Boolean
             ) {
                 for (item in list) {
+                    if (!isFullLengthPlayableTrack(item.track)) continue
                     target.add(
                         RankedArtistCandidate(
                             track = item.track,
@@ -1262,6 +1301,7 @@ class LatestMusicApi(
                 fromNewTrending: Boolean
             ) {
                 for (t in list) {
+                    if (!isFullLengthPlayableTrack(t)) continue
                     target.add(
                         RankedArtistCandidate(
                             track = t,
@@ -1276,7 +1316,7 @@ class LatestMusicApi(
                 }
             }
 
-            // New & Trending queries first, then complete multi-page catalog
+            // New & Trending queries first, then complete multi-page full-length catalog
             addMetaList(candidates, saavnNew2026.await(), fromNewTrending = true)
             addMetaList(candidates, saavnTrending.await(), fromNewTrending = true)
             addMetaList(candidates, saavnLatest.await(), fromNewTrending = true)
@@ -1285,9 +1325,6 @@ class LatestMusicApi(
             addMetaList(candidates, saavnAllP3.await(), fromNewTrending = false)
             addPlainList(candidates, spotifyAllDef.await(), fromNewTrending = false)
             addPlainList(candidates, audiusAllDef.await(), fromNewTrending = false)
-            if (candidates.count { it.isDirectArtistMatch } < 18) {
-                addPlainList(candidates, dzTopTracks, fromNewTrending = false)
-            }
 
             // Collect ALL Lo-Fi / Slowed+Reverb songs for this artist
             addMetaList(rawLofiCandidates, saavnLofiP1.await(), fromNewTrending = true)
@@ -1325,7 +1362,9 @@ class LatestMusicApi(
             rankedMatched + rankedFallback
         }
 
-        val uniqueAll = TrackDeduplicator.deduplicate(TrackCategoryMatcher.filterNonBhakti(orderedAll))
+        val uniqueAll = TrackDeduplicator.deduplicate(
+            TrackCategoryMatcher.filterNonBhakti(orderedAll).filter { isFullLengthPlayableTrack(it) }
+        )
 
         // Build genuine online Lo-Fi / Slowed+Reverb matches first
         val lofiTaggedFromAll = uniqueAll.filter { isLofiStyledTrack(it) }
@@ -1341,6 +1380,7 @@ class LatestMusicApi(
 
         val uniqueOnlineLofi = TrackDeduplicator.deduplicate(
             TrackCategoryMatcher.filterNonBhakti(rankedOnlineLofi + lofiTaggedFromAll)
+                .filter { isFullLengthPlayableTrack(it) }
         )
 
         // Map EVERY song of this singer/artist into a Lo-Fi version inside the Lo-Fi section:
@@ -1430,7 +1470,7 @@ class LatestMusicApi(
             .map { it.track }
 
         val unique = TrackDeduplicator.deduplicate(
-            tracks = TrackCategoryMatcher.filterNonBhakti(matchedFirst),
+            tracks = TrackCategoryMatcher.filterNonBhakti(matchedFirst).filter { isFullLengthPlayableTrack(it) },
             excludeIds = excludeIds,
             excludeTitleKeys = excludeTitleKeys
         )
@@ -1485,7 +1525,7 @@ class LatestMusicApi(
             }
 
         val unique = TrackDeduplicator.deduplicate(
-            tracks = TrackCategoryMatcher.filterNonBhakti(matchedFirst),
+            tracks = TrackCategoryMatcher.filterNonBhakti(matchedFirst).filter { isFullLengthPlayableTrack(it) },
             excludeIds = excludeIds,
             excludeTitleKeys = excludeTitleKeys
         )
@@ -1502,46 +1542,190 @@ class LatestMusicApi(
         return tokens.all { cleanTrackArtist.contains(it) }
     }
 
+    private fun isNetflixDeewanaQuery(query: String): Boolean {
+        val q = query.lowercase()
+        return q.contains("deewana") ||
+            q.contains("diwana") ||
+            q.contains("bachay") ||
+            q.contains("samait") ||
+            q.contains("fawad") ||
+            q.contains("shae gill") ||
+            q.contains("rohail") ||
+            q.contains("netflix")
+    }
+
+    private fun isNetflixDeewanaTrack(track: TrackEntity): Boolean {
+        val title = track.title.lowercase()
+        if (!title.contains("deewana") && !title.contains("diwana")) return false
+        val combined = "${track.title} ${track.artist} ${track.album}".lowercase()
+        if (combined.contains("ali azmat") ||
+            combined.contains("coke studio") ||
+            combined.contains("social circus") ||
+            combined.contains("sonu nigam")
+        ) {
+            return false
+        }
+        val hasSeriesHint = combined.contains("jo bachay hain sang samait lo") ||
+            combined.contains("bachay hain sang") ||
+            combined.contains("samait lo") ||
+            combined.contains("netflix")
+        val hasArtistHint = combined.contains("fawad khan") ||
+            combined.contains("shae gill") ||
+            (combined.contains("fawad") && combined.contains("shae"))
+        return (hasSeriesHint || hasArtistHint) && isFullLengthPlayableTrack(track)
+    }
+
+    private fun normalizeNetflixDeewanaMetadata(track: TrackEntity): TrackEntity {
+        val cleanAlbum = if (track.album.contains("Jo Bachay", ignoreCase = true) &&
+            track.album.contains("Netflix", ignoreCase = true)
+        ) {
+            track.album
+        } else {
+            "Jo Bachay Hain Sang Samait Lo (Soundtrack from the Netflix Series)"
+        }
+        val cleanArtist = when {
+            track.artist.contains("Fawad", ignoreCase = true) &&
+                track.artist.contains("Shae", ignoreCase = true) -> track.artist
+            track.artist.isBlank() || track.artist.equals("Artist", ignoreCase = true) ->
+                "Fawad Khan, Shae Gill & Rohail Hyatt"
+            else -> track.artist
+        }
+        val cleanGenre = if (track.genre.isBlank() ||
+            track.genre.equals("Music", ignoreCase = true) ||
+            track.genre.equals("Singer Hits", ignoreCase = true) ||
+            track.genre.equals("Soundtrack", ignoreCase = true)
+        ) {
+            "Hindi"
+        } else {
+            track.genre
+        }
+        return track.copy(
+            artist = cleanArtist,
+            album = cleanAlbum,
+            genre = cleanGenre,
+            durationMs = if (track.durationMs >= MIN_FULL_SONG_SECONDS * 1000L) track.durationMs else 301_000L
+        )
+    }
+
+    private suspend fun fetchNetflixDeewanaTrack(): TrackEntity? {
+        val cached = cachedNetflixDeewana
+        val now = System.currentTimeMillis()
+        if (cached != null && isFullLengthPlayableTrack(cached) && now - netflixDeewanaCheckedAtMs < 30 * 60_000L) {
+            return cached
+        }
+        if (cached == null && netflixDeewanaCheckedAtMs > 0L && now - netflixDeewanaCheckedAtMs < 90_000L) {
+            return null
+        }
+        val resolved = coroutineScope {
+            val qFull = "Deewana Jo Bachay Hain Sang Samait Lo"
+            val qArtists = "Deewana Fawad Khan Shae Gill"
+            val qAlbum = "Jo Bachay Hain Sang Samait Lo"
+            val saavn1 = async { SaavnCatalogApi.searchSongs(qFull, "Hindi", "solstice", limit = 10, page = 1) }
+            val saavn2 = async { SaavnCatalogApi.searchSongs(qArtists, "Hindi", "solstice", limit = 10, page = 1) }
+            val saavn3 = async { SaavnCatalogApi.searchSongs(qAlbum, "Hindi", "solstice", limit = 12, page = 1) }
+            val saavnAlbumsDef = async { SaavnCatalogApi.searchAlbums(qAlbum, "Hindi", "solstice", limit = 4, page = 1) }
+            val audius1 = async { fetchAudiusSearch(qFull, "Hindi", "solstice", limit = 8) }
+            val audius2 = async { fetchAudiusSearch(qArtists, "Hindi", "solstice", limit = 8) }
+            val archive1 = async { fetchInternetArchiveFullSongs(qFull, "Hindi", "solstice", limit = 6) }
+            val spotify1 = async { spotifyApi?.searchTracks(qFull, limit = 6).orEmpty() }
+
+            val albumTracks = saavnAlbumsDef.await()
+                .filter { it.title.contains("Jo Bachay", ignoreCase = true) || it.title.contains("Samait Lo", ignoreCase = true) }
+                .flatMap { album ->
+                    val rawId = album.id.removePrefix("saavn_album_")
+                    SaavnCatalogApi.fetchAlbumTracks(rawId, album.title, album.localArtworkKey)
+                }
+
+            val directCandidates = (saavn1.await() +
+                saavn2.await() +
+                saavn3.await() +
+                albumTracks +
+                audius1.await() +
+                audius2.await() +
+                archive1.await())
+                .filter { isNetflixDeewanaTrack(it) && it.streamUrl.startsWith("https://") }
+
+            val directMatch = directCandidates.firstOrNull()?.let { normalizeNetflixDeewanaMetadata(it) }
+            if (directMatch != null) {
+                directMatch
+            } else {
+                val spotifyCandidate = spotify1.await().firstOrNull { isNetflixDeewanaTrack(it) }
+                if (spotifyCandidate != null) {
+                    val upgraded = resolvePlayableStreamForTrack(spotifyCandidate)
+                    if (upgraded.streamUrl.startsWith("https://") && isFullLengthPlayableTrack(upgraded)) {
+                        normalizeNetflixDeewanaMetadata(upgraded)
+                    } else null
+                } else null
+            }
+        }
+        netflixDeewanaCheckedAtMs = System.currentTimeMillis()
+        cachedNetflixDeewana = resolved
+        return resolved
+    }
+
+    private fun isCompatibleStreamUpgrade(original: TrackEntity, candidate: TrackEntity): Boolean {
+        if (!candidate.streamUrl.startsWith("https://")) return false
+        if (!isFullLengthPlayableTrack(candidate)) return false
+        val origTitle = lofiBaseTitleKey(original.title)
+        val candTitle = lofiBaseTitleKey(candidate.title)
+        if (origTitle.isBlank() || candTitle.isBlank()) return false
+        val titleMatches = origTitle == candTitle ||
+            candTitle.contains(origTitle) ||
+            origTitle.contains(candTitle)
+        if (!titleMatches) return false
+
+        val origArtistTokens = original.artist.lowercase()
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.length >= 3 && it != "artist" && it != "feat" && it != "various" }
+        val candCombined = "${candidate.artist} ${candidate.album} ${candidate.title}".lowercase()
+        val artistMatches = if (origArtistTokens.isEmpty()) {
+            true
+        } else {
+            origArtistTokens.any { candCombined.contains(it) }
+        }
+        if (!artistMatches) return false
+
+        if (isNetflixDeewanaTrack(original) && !isNetflixDeewanaTrack(candidate)) {
+            return false
+        }
+        return true
+    }
+
     /**
-     * Resolves a real full-length HTTPS audio stream for Spotify tracks or 30s preview entries
-     * (dz_ / itunes_) using the full-length Spotify Alternative (Saavn) first, then Audius,
-     * ensuring every single song plays its full complete duration.
+     * Resolves a real full-length HTTPS audio stream (>= 60s) for Spotify tracks or legacy entries
+     * using full-length catalogs (Saavn first, then Audius). Never falls back to 30-second previews.
      */
     suspend fun resolvePlayableStreamForTrack(track: TrackEntity): TrackEntity = withContext(Dispatchers.IO) {
         val rawId = track.id.removePrefix(LOFI_VERSION_ID_PREFIX)
-        val isShortPreviewSource = rawId.startsWith("dz_") || rawId.startsWith("itunes_") || rawId.startsWith("spotify_")
-        if (track.isOfflineAvailable || (!isShortPreviewSource && track.streamUrl.startsWith("https://"))) {
+        val isLegacyPreviewOrExternal = rawId.startsWith("dz_") ||
+            rawId.startsWith("itunes_") ||
+            rawId.startsWith("spotify_") ||
+            !isFullLengthPlayableTrack(track)
+        if (track.isOfflineAvailable || (!isLegacyPreviewOrExternal && track.streamUrl.startsWith("https://"))) {
             return@withContext track
         }
         val cleanTitle = track.title.replace("(Lo-Fi Version)", "", ignoreCase = true).trim()
         val query = "$cleanTitle ${track.artist.substringBefore(',').trim()}"
-        val saavnMatch = SaavnCatalogApi.searchSongs(query, track.genre, track.localArtworkKey, limit = 5).firstOrNull()
+        val saavnMatch = SaavnCatalogApi.searchSongs(query, track.genre, track.localArtworkKey, limit = 8)
+            .firstOrNull { isCompatibleStreamUpgrade(track, it) }
         if (saavnMatch != null && saavnMatch.streamUrl.startsWith("https://")) {
             return@withContext track.copy(
                 streamUrl = saavnMatch.streamUrl,
-                durationMs = saavnMatch.durationMs.coerceAtLeast(45_000L),
+                durationMs = saavnMatch.durationMs.coerceAtLeast(MIN_FULL_SONG_SECONDS * 1000L),
                 artworkUrl = track.artworkUrl.ifBlank { saavnMatch.artworkUrl }
             )
         }
-        val audiusMatch = fetchAudiusSearch(query, track.genre, track.localArtworkKey, limit = 5).firstOrNull()
+        val audiusMatch = fetchAudiusSearch(query, track.genre, track.localArtworkKey, limit = 6)
+            .firstOrNull { isCompatibleStreamUpgrade(track, it) }
         if (audiusMatch != null && audiusMatch.streamUrl.startsWith("https://")) {
             return@withContext track.copy(
                 streamUrl = audiusMatch.streamUrl,
-                durationMs = audiusMatch.durationMs.coerceAtLeast(track.durationMs)
+                durationMs = audiusMatch.durationMs.coerceAtLeast(track.durationMs).coerceAtLeast(MIN_FULL_SONG_SECONDS * 1000L)
             )
         }
-        if (track.streamUrl.startsWith("https://")) {
-            return@withContext track
-        }
-        val deezerMatch = SingersCatalog.searchDeezerTracks(query, track.genre, track.localArtworkKey, limit = 3).firstOrNull()
-        if (deezerMatch != null && deezerMatch.streamUrl.startsWith("https://")) {
-            return@withContext track.copy(streamUrl = deezerMatch.streamUrl)
-        }
-        val itunesMatch = SingersCatalog.searchItunesTracks(query, track.genre, track.localArtworkKey, limit = 3).firstOrNull()
-        if (itunesMatch != null && itunesMatch.streamUrl.startsWith("https://")) {
-            return@withContext track.copy(streamUrl = itunesMatch.streamUrl)
-        }
-        track
+        // Never allow a 30-second preview stream to play
+        track.copy(streamUrl = "")
     }
 
     /**
@@ -1698,7 +1882,7 @@ class LatestMusicApi(
                 }
             }.awaitAll()
         }
-        val interleaved = interleaveLists(buckets)
+        val interleaved = interleaveLists(buckets).filter { isFullLengthPlayableTrack(it) }
         var unique = TrackDeduplicator.deduplicate(
             tracks = interleaved,
             excludeIds = excludeIds,
@@ -1712,7 +1896,7 @@ class LatestMusicApi(
                 }.awaitAll()
             }
             unique = TrackDeduplicator.deduplicate(
-                tracks = interleaved + interleaveLists(extra),
+                tracks = interleaved + interleaveLists(extra).filter { isFullLengthPlayableTrack(it) },
                 excludeIds = excludeIds,
                 excludeTitleKeys = excludeTitleKeys
             )
@@ -2045,13 +2229,35 @@ class LatestMusicApi(
                 async {
                     val saavn = SaavnCatalogApi.searchSongs(q, genre, art, limit = 16, page = pageNum)
                     val audius = if (saavn.size < 6) fetchAudiusSearch(q, genre, art, limit = 8) else emptyList()
-                    TrackCategoryMatcher.filterNonBhakti(saavn + audius)
+                    TrackCategoryMatcher.filterNonBhakti(saavn + audius).filter { isFullLengthPlayableTrack(it) }
                 }
             }.awaitAll()
         }
 
-        val primaryBuckets = fetchPool(primaryPoolIdx, saavnPage)
-        var interleaved = interleaveLists(primaryBuckets)
+        val includeFeaturedDeewana = category in setOf(
+            MusicCategory.ALL_SONGS,
+            MusicCategory.LATEST_HITS,
+            MusicCategory.HINDI,
+            MusicCategory.ROMANTIC,
+            MusicCategory.BOLLYWOOD
+        )
+
+        var featuredDeewana: TrackEntity? = null
+        val primaryBuckets: List<List<TrackEntity>>
+        coroutineScope {
+            val featuredDef = if (includeFeaturedDeewana) {
+                async { fetchNetflixDeewanaTrack() }
+            } else null
+            primaryBuckets = fetchPool(primaryPoolIdx, saavnPage)
+            featuredDeewana = featuredDef?.await()
+        }
+
+        val baseInterleaved = interleaveLists(primaryBuckets)
+        var interleaved = if (featuredDeewana != null) {
+            listOf(featuredDeewana!!) + baseInterleaved
+        } else {
+            baseInterleaved
+        }
         var unique = TrackDeduplicator.deduplicate(
             tracks = interleaved,
             excludeIds = excludeIds,
@@ -2064,9 +2270,13 @@ class LatestMusicApi(
             val secondaryPage = ((saavnPage + 1) % 4) + 1
             val secondaryBuckets = fetchPool(secondaryPoolIdx, secondaryPage)
             val combinedInterleaved = interleaveLists(primaryBuckets + secondaryBuckets)
-            interleaved = combinedInterleaved
+            interleaved = if (featuredDeewana != null) {
+                listOf(featuredDeewana!!) + combinedInterleaved
+            } else {
+                combinedInterleaved
+            }
             unique = TrackDeduplicator.deduplicate(
-                tracks = combinedInterleaved,
+                tracks = interleaved,
                 excludeIds = excludeIds,
                 excludeTitleKeys = excludeTitleKeys
             )
@@ -2079,7 +2289,18 @@ class LatestMusicApi(
             TrackDeduplicator.deduplicate(tracks = interleaved)
         }
         val seedRandom = kotlin.random.Random(absSeed.toLong() * 7919L + System.nanoTime())
-        Result.success(finalPool.shuffled(seedRandom).take(20))
+        val shuffledPool = finalPool.shuffled(seedRandom)
+        val resultTracks = if (refreshSeed == 0 && featuredDeewana != null) {
+            val match = finalPool.firstOrNull { it.id == featuredDeewana!!.id }
+            if (match != null) {
+                listOf(match) + shuffledPool.filterNot { it.id == match.id }.take(19)
+            } else {
+                shuffledPool.take(20)
+            }
+        } else {
+            shuffledPool.take(20)
+        }
+        Result.success(resultTracks)
     }
 
     private fun fetchAudiusTrendingAlbums(

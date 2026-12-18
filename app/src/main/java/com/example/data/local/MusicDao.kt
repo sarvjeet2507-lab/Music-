@@ -55,7 +55,18 @@ interface MusicDao {
     @Query("UPDATE tracks SET lastPlayedAt = 0")
     suspend fun clearPlayHistory()
 
-    @Query("DELETE FROM tracks WHERE id LIKE 'live_%' AND (localFilePath IS NULL OR localFilePath = '')")
+    @Query(
+        "DELETE FROM tracks WHERE (localFilePath IS NULL OR localFilePath = '') AND (" +
+            "id LIKE 'live_%' OR " +
+            "id LIKE 'dz_%' OR id LIKE 'lofi_ver_dz_%' OR " +
+            "id LIKE 'itunes_%' OR id LIKE 'lofi_ver_itunes_%' OR " +
+            "durationMs < 60000 OR " +
+            "streamUrl LIKE '%cdns-preview%' OR " +
+            "streamUrl LIKE '%audio-ssl.itunes.apple.com%' OR " +
+            "streamUrl LIKE '%mzstatic.com%' OR " +
+            "streamUrl LIKE '%p.scdn.co/mp3-preview%'" +
+            ")"
+    )
     suspend fun clearLegacyPreviewTracks()
 
     @Query("DELETE FROM tracks WHERE id = :trackId")
