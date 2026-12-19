@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,20 +26,69 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.data.local.TrackEntity
 import com.example.player.PlaybackState
 import com.example.ui.theme.AuraGlassTheme
 import com.example.ui.theme.AuraIcons
 import com.example.ui.theme.ObsidianDeep
+
+@Composable
+private fun LivePositionTimeText(
+    durationMs: Long,
+    color: Color
+) {
+    val posMs = LocalPlaybackPositionMsState.current.value
+    Text(
+        text = "• ${formatTimeMs(posMs)} / ${formatTimeMs(durationMs)}",
+        style = MaterialTheme.typography.labelMedium,
+        color = color,
+        maxLines = 1,
+        softWrap = false
+    )
+}
+
+@Composable
+private fun LiveCanvasProgressBar(
+    durationMs: Long,
+    startColor: Color,
+    endColor: Color,
+    inactiveColor: Color,
+    height: Dp = 2.5.dp,
+    modifier: Modifier = Modifier
+) {
+    val posState = LocalPlaybackPositionMsState.current
+    val activeBrush = remember(startColor, endColor) {
+        Brush.horizontalGradient(listOf(startColor, endColor))
+    }
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+    ) {
+        drawRect(color = inactiveColor, size = size)
+        val fraction = if (durationMs > 0L) {
+            (posState.value.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+        } else 0f
+        if (fraction > 0f) {
+            drawRect(
+                brush = activeBrush,
+                size = Size(width = size.width * fraction, height = size.height)
+            )
+        }
+    }
+}
 
 @Composable
 fun GlassTrackRow(
@@ -58,9 +108,12 @@ fun GlassTrackRow(
 ) {
     val colors = AuraGlassTheme.colors
     val effectiveDurationMs = if (isActive && activeDurationMs > 1_000L) activeDurationMs else track.durationMs
-    val rowProgress = if (isActive && effectiveDurationMs > 0L) {
-        (activePositionMs.toFloat() / effectiveDurationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
+    val playActiveBrush = remember(colors.accentPrimary, colors.accentEmerald) {
+        Brush.linearGradient(listOf(colors.accentPrimary, colors.accentEmerald))
+    }
+    val playIdleBrush = remember(colors.glassStrong, colors.glassMedium) {
+        Brush.linearGradient(listOf(colors.glassStrong, colors.glassMedium))
+    }
 
     GlassPanel(
         modifier = modifier
@@ -70,7 +123,7 @@ fun GlassTrackRow(
         tintColor = if (isActive) colors.glassStrong else colors.glassMedium,
         borderWidth = if (isActive) 1.25.dp else 1.dp,
         accentBorder = if (isActive) colors.accentPrimary else null,
-        elevationShadow = if (isActive) 12.dp else 4.dp,
+        elevationShadow = if (isActive) 10.dp else 0.dp,
         onClick = onPlayClick
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -143,17 +196,20 @@ fun GlassTrackRow(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        Text(
-                            text = if (isActive) {
-                                "• ${formatTimeMs(activePositionMs)} / ${formatTimeMs(effectiveDurationMs)}"
-                            } else {
-                                "• ${formatTimeMs(effectiveDurationMs)}"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (isActive) colors.accentPrimary else colors.textMuted,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                        if (isActive) {
+                            LivePositionTimeText(
+                                durationMs = effectiveDurationMs,
+                                color = colors.accentPrimary
+                            )
+                        } else {
+                            Text(
+                                text = "• ${formatTimeMs(effectiveDurationMs)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.textMuted,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
 
@@ -162,13 +218,7 @@ fun GlassTrackRow(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .background(
-                        if (isActive && isPlaying) {
-                            Brush.linearGradient(listOf(colors.accentPrimary, colors.accentEmerald))
-                        } else {
-                            Brush.linearGradient(listOf(colors.glassStrong, colors.glassMedium))
-                        }
-                    )
+                    .background(if (isActive && isPlaying) playActiveBrush else playIdleBrush)
                     .border(
                         width = 0.9.dp,
                         color = if (isActive && isPlaying) {
@@ -257,21 +307,12 @@ fun GlassTrackRow(
             }
 
             if (isActive) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.5.dp)
-                        .background(colors.trackInactive)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(rowProgress)
-                            .height(2.5.dp)
-                            .background(
-                                Brush.horizontalGradient(listOf(colors.accentPrimary, colors.accentEmerald))
-                            )
-                    )
-                }
+                LiveCanvasProgressBar(
+                    durationMs = effectiveDurationMs,
+                    startColor = colors.accentPrimary,
+                    endColor = colors.accentEmerald,
+                    inactiveColor = colors.trackInactive
+                )
             }
         }
     }
@@ -289,6 +330,9 @@ fun FloatingGlassMiniPlayer(
 ) {
     val track = playback.currentTrack ?: return
     val colors = AuraGlassTheme.colors
+    val playBtnBrush = remember(colors.accentPrimary, colors.accentEmerald) {
+        Brush.linearGradient(listOf(colors.accentPrimary, colors.accentEmerald))
+    }
 
     GlassPanel(
         modifier = modifier
@@ -302,21 +346,12 @@ fun FloatingGlassMiniPlayer(
         onClick = onOpenFullPlayer
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.5.dp)
-                    .background(colors.trackInactive)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(playback.progressFraction)
-                        .height(2.5.dp)
-                        .background(
-                            Brush.horizontalGradient(listOf(colors.accentPrimary, colors.accentCoral))
-                        )
-                )
-            }
+            LiveCanvasProgressBar(
+                durationMs = playback.durationMs,
+                startColor = colors.accentPrimary,
+                endColor = colors.accentCoral,
+                inactiveColor = colors.trackInactive
+            )
 
             Row(
                 modifier = Modifier
@@ -369,12 +404,9 @@ fun FloatingGlassMiniPlayer(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        Text(
-                            text = "• ${formatTimeMs(playback.positionMs)} / ${formatTimeMs(playback.durationMs)}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.accentPrimary,
-                            maxLines = 1,
-                            softWrap = false
+                        LivePositionTimeText(
+                            durationMs = playback.durationMs,
+                            color = colors.accentPrimary
                         )
                         if (playback.isPlaying) {
                             AnimatedWaveformBars(
@@ -407,7 +439,7 @@ fun FloatingGlassMiniPlayer(
                             ambientColor = colors.accentPrimary.copy(alpha = 0.45f)
                         )
                         .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(colors.accentPrimary, colors.accentEmerald)))
+                        .background(playBtnBrush)
                         .border(
                             width = 1.dp,
                             color = if (colors.isDark) colors.accentPrimary.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.65f),
@@ -447,3 +479,4 @@ fun FloatingGlassMiniPlayer(
         }
     }
 }
+

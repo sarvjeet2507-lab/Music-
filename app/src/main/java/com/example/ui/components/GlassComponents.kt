@@ -47,9 +47,12 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -62,7 +65,6 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -80,6 +82,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -103,6 +106,9 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+val LocalDisplayRefreshHz = compositionLocalOf { 120f }
+val LocalPlaybackPositionMsState = compositionLocalOf<State<Long>> { mutableLongStateOf(0L) }
 
 @DrawableRes
 fun artworkDrawableForKey(key: String): Int = when (key) {
@@ -164,21 +170,36 @@ fun DynamicAuraBackground(
         label = "bgBase"
     )
 
-    val shouldAnimateLiquid = dynamicBlurEnabled && !ecoMode && !isSystemPowerSaver && isResumed
-    val driftDurationMs = if (isPlaying) 16_000 else 28_000
-    val infiniteTransition = rememberInfiniteTransition(label = "liquidWaterDrift")
-    val phase by if (shouldAnimateLiquid) {
-        infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2f * Math.PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = driftDurationMs, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "liquidPhase"
+    val shouldAnimateLiquid = isPlaying && dynamicBlurEnabled && !ecoMode && !isSystemPowerSaver && isResumed
+    val phaseState = remember { mutableFloatStateOf(0.85f) }
+    LaunchedEffect(shouldAnimateLiquid) {
+        if (!shouldAnimateLiquid) return@LaunchedEffect
+        var lastTickNanos = 0L
+        while (isActive) {
+            withFrameNanos { frameNanos ->
+                if (lastTickNanos == 0L) {
+                    lastTickNanos = frameNanos
+                } else {
+                    val deltaNanos = frameNanos - lastTickNanos
+                    // Pace slow ambient aurora drift at ~24 FPS to slash GPU shader power while leaving UI/touch at 60-185 Hz
+                    if (deltaNanos >= 40_000_000L) {
+                        val dtSec = (deltaNanos / 1_000_000_000f).coerceIn(0f, 0.1f)
+                        phaseState.floatValue = (phaseState.floatValue + dtSec * 0.39f) % (2f * Math.PI.toFloat())
+                        lastTickNanos = frameNanos
+                    }
+                }
+            }
+        }
+    }
+
+    val veilBrush = remember(bgBase) {
+        Brush.verticalGradient(
+            colors = listOf(
+                bgBase.copy(alpha = 0.28f),
+                bgBase.copy(alpha = 0.50f),
+                bgBase.copy(alpha = 0.74f)
+            )
         )
-    } else {
-        remember { mutableFloatStateOf(0.85f) }
     }
 
     var ambientBlurReady by remember { mutableStateOf(false) }
@@ -204,13 +225,14 @@ fun DynamicAuraBackground(
                         .graphicsLayer {
                             scaleX = 4f
                             scaleY = 4f
-                            alpha = if (colors.isDark) 0.34f else 0.11f
+                            alpha = 0.11f
                         }
                 )
             }
         }
 
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val phase = phaseState.floatValue
             val w = size.width
             val h = size.height
             val dx1 = cos(phase) * w * 0.14f
@@ -223,8 +245,8 @@ fun DynamicAuraBackground(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        primaryGlow.copy(alpha = if (colors.isDark) 0.46f else 0.34f),
-                        primaryGlow.copy(alpha = if (colors.isDark) 0.12f else 0.10f),
+                        primaryGlow.copy(alpha = 0.34f),
+                        primaryGlow.copy(alpha = 0.10f),
                         Color.Transparent
                     ),
                     center = Offset(w * 0.16f + dx1, h * 0.12f + dy1),
@@ -238,8 +260,8 @@ fun DynamicAuraBackground(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        secondaryGlow.copy(alpha = if (colors.isDark) 0.36f else 0.28f),
-                        secondaryGlow.copy(alpha = if (colors.isDark) 0.08f else 0.07f),
+                        secondaryGlow.copy(alpha = 0.28f),
+                        secondaryGlow.copy(alpha = 0.07f),
                         Color.Transparent
                     ),
                     center = Offset(w * 0.88f + dx2, h * 0.42f + dy2),
@@ -253,7 +275,7 @@ fun DynamicAuraBackground(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        primaryGlow.copy(alpha = if (colors.isDark) 0.24f else 0.22f),
+                        primaryGlow.copy(alpha = 0.22f),
                         Color.Transparent
                     ),
                     center = Offset(w * 0.24f + dx3, h * 0.86f - dy1 * 0.5f),
@@ -264,23 +286,7 @@ fun DynamicAuraBackground(
             )
 
             // 4. Adaptive crystal veil (keeps text razor-sharp over soft ambient glow, zero waves)
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = if (colors.isDark) {
-                        listOf(
-                            bgBase.copy(alpha = 0.20f),
-                            bgBase.copy(alpha = 0.48f),
-                            bgBase.copy(alpha = 0.86f)
-                        )
-                    } else {
-                        listOf(
-                            bgBase.copy(alpha = 0.28f),
-                            bgBase.copy(alpha = 0.50f),
-                            bgBase.copy(alpha = 0.74f)
-                        )
-                    }
-                )
-            )
+            drawRect(brush = veilBrush)
         }
     }
 }
@@ -814,9 +820,9 @@ private fun DrawScope.drawBubble3DSpecularOptics(
 }
 
 /**
- * Renders the optical volume & chromatic rim dispersion of an iPhone dialer Liquid Glass lens pill:
- * transparent curved refractive interior when lifted/sliding, luminous razor-thin meniscus lip,
- * soft cyan/iris dispersion along edges during velocity glide, and zero white dots.
+ * Renders the 8K Ultra-HD optical volume & hydrodynamic caustic lens of a crystal water droplet:
+ * 12-stop band-free curved liquid dome gradient, moving internal elliptical caustic focus,
+ * silky multi-band diagonal aqua refraction, and zero white dots or white color.
  */
 private fun DrawScope.drawIosLiquidGlassVolume(
     isDark: Boolean,
@@ -827,45 +833,83 @@ private fun DrawScope.drawIosLiquidGlassVolume(
     val w = size.width
     val h = size.height
     if (w <= 4f || h <= 4f) return
-    val activeStretch = stretchAmount.coerceIn(0f, 1.5f)
+    val activeStretch = stretchAmount.coerceIn(0f, 1.75f)
     val lift = liftAmount.coerceIn(0f, 1f)
-    val motionIntensity = maxOf(activeStretch * 0.85f, lift).coerceIn(0f, 1f)
-    val sweepX = sin(refractionPhase) * w * (0.20f + activeStretch * 0.12f)
+    val motionIntensity = maxOf(activeStretch * 0.78f, lift).coerceIn(0f, 1f)
+    val phaseSin = sin(refractionPhase)
+    val phaseCos = cos(refractionPhase * 0.85f)
+    val sweepX = phaseSin * w * (0.24f + activeStretch * 0.16f)
 
-    // Smooth curved crystal water-glass interior (zero white fill, zero white wash)
+    // 1. 9-stop 8K Ultra-HD crystal-clear natural water droplet body ("pani ke rang") over white Dock
+    // Top translucent glacial aqua -> ultra-clear transparent optical core -> lower deep sky-water meniscus
     drawRect(
         brush = Brush.verticalGradient(
-            colors = if (isDark) {
-                listOf(
-                    Color(0xFF38BDF8).copy(alpha = 0.12f + 0.06f * lift),
-                    Color(0xFF0EA5E9).copy(alpha = 0.05f + 0.03f * lift),
-                    Color.Transparent,
-                    Color.Black.copy(alpha = 0.20f * (1f - lift * 0.5f)),
-                    Color(0xFF1E293B).copy(alpha = 0.14f + 0.06f * motionIntensity)
-                )
-            } else {
-                listOf(
-                    Color(0xFF7DD3FC).copy(alpha = 0.24f - 0.06f * lift),
-                    Color(0xFF38BDF8).copy(alpha = 0.14f - 0.04f * lift),
-                    Color(0xFF0EA5E9).copy(alpha = 0.08f),
-                    Color(0xFF0284C7).copy(alpha = 0.12f),
-                    Color(0xFF38BDF8).copy(alpha = 0.20f - 0.04f * lift)
-                )
-            }
+            colorStops = arrayOf(
+                0.00f to Color(0xFF7DD3FC).copy(alpha = (0.58f + 0.08f * lift + 0.06f * motionIntensity).coerceAtMost(0.74f)),
+                0.10f to Color(0xFF38BDF8).copy(alpha = 0.44f + 0.05f * motionIntensity),
+                0.24f to Color(0xFFBAE6FD).copy(alpha = 0.30f),
+                0.42f to Color(0xFFE0F4FF).copy(alpha = (0.22f - 0.04f * lift).coerceAtLeast(0.14f)),
+                0.56f to Color(0xFFBAE6FD).copy(alpha = 0.28f),
+                0.72f to Color(0xFF7DD3FC).copy(alpha = 0.40f + 0.06f * motionIntensity),
+                0.86f to Color(0xFF38BDF8).copy(alpha = 0.50f + 0.08f * motionIntensity),
+                0.95f to Color(0xFF0EA5E9).copy(alpha = 0.54f + 0.08f * motionIntensity),
+                1.00f to Color(0xFF0284C7).copy(alpha = (0.48f + 0.10f * motionIntensity).coerceAtMost(0.68f))
+            )
         )
     )
 
-    // Fluid diagonal aqua water refraction glide synced to drag / spring velocity (no white glare)
-    val sheenColor = if (isDark) Color(0xFF38BDF8) else Color(0xFF0EA5E9)
+    // 2. Primary hydrodynamic crystal-water internal caustic focus (expands as droplet stretches)
+    val causticRadius = maxOf(w, h) * (0.68f + 0.18f * activeStretch)
+    val causticCenter = Offset(
+        x = w * 0.50f - sweepX * 0.42f,
+        y = h * (0.48f - lift * 0.06f)
+    )
+    drawRect(
+        brush = Brush.radialGradient(
+            colorStops = arrayOf(
+                0.00f to Color(0xFF22D3EE).copy(alpha = 0.28f + 0.14f * motionIntensity),
+                0.36f to Color(0xFF38BDF8).copy(alpha = 0.18f + 0.08f * motionIntensity),
+                0.74f to Color(0xFF0EA5E9).copy(alpha = 0.07f),
+                1.00f to Color.Transparent
+            ),
+            center = causticCenter,
+            radius = causticRadius
+        )
+    )
+
+    // 3. Secondary counter-flowing aquatic ripple sheen when sliding/flexing
+    if (motionIntensity > 0.03f) {
+        val trailRadius = maxOf(w, h) * (0.54f + 0.12f * activeStretch)
+        val trailCenter = Offset(
+            x = w * 0.50f + sweepX * 0.34f + phaseCos * w * 0.08f,
+            y = h * 0.56f
+        )
+        drawRect(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.00f to Color(0xFF06B6D4).copy(alpha = 0.20f * motionIntensity),
+                    0.50f to Color(0xFF0EA5E9).copy(alpha = 0.10f * motionIntensity),
+                    1.00f to Color.Transparent
+                ),
+                center = trailCenter,
+                radius = trailRadius
+            )
+        )
+    }
+
+    // 4. Silky diagonal water refraction shimmer synced to slide velocity (zero white wash, zero dots)
+    val waveAlpha = 0.24f * (0.42f + motionIntensity * 0.80f)
     drawRect(
         brush = Brush.linearGradient(
-            colors = listOf(
-                Color.Transparent,
-                sheenColor.copy(alpha = (if (isDark) 0.12f else 0.18f) * (0.40f + motionIntensity * 0.65f)),
-                Color.Transparent
+            colorStops = arrayOf(
+                0.00f to Color.Transparent,
+                0.24f to Color(0xFF0284C7).copy(alpha = waveAlpha * 0.36f),
+                0.50f to Color(0xFF38BDF8).copy(alpha = waveAlpha),
+                0.76f to Color(0xFF0EA5E9).copy(alpha = waveAlpha * 0.38f),
+                1.00f to Color.Transparent
             ),
-            start = Offset(w * 0.18f + sweepX, 0f),
-            end = Offset(w * 0.82f + sweepX * 0.6f, h)
+            start = Offset(w * 0.10f + sweepX, 0f),
+            end = Offset(w * 0.90f + sweepX * 0.55f, h)
         )
     )
 }
@@ -878,62 +922,70 @@ private fun DrawScope.drawIosLiquidGlassRimOptics(
     val w = size.width
     val h = size.height
     if (w <= 4f || h <= 4f) return
-    val activeStretch = stretchAmount.coerceIn(0f, 1.5f)
+    val activeStretch = stretchAmount.coerceIn(0f, 1.75f)
     val lift = liftAmount.coerceIn(0f, 1f)
-    val energy = maxOf(activeStretch * 0.78f, lift).coerceIn(0f, 1f)
+    val energy = maxOf(activeStretch * 0.72f, lift).coerceIn(0f, 1f)
 
-    // 1. Prismatic chromatic rim dispersion (cyan <-> violet-blue water edge while sliding, zero white)
-    if (energy > 0.04f) {
-        val rimPad = 1.4.dp.toPx()
+    // 1. Subsurface prismatic aquatic dispersion ring while sliding/stretching
+    if (energy > 0.02f) {
+        val rimPad = 1.5.dp.toPx()
         val corner = ((h - rimPad * 2f) / 2f).coerceAtLeast(8f)
         drawRoundRect(
             brush = Brush.horizontalGradient(
-                colors = listOf(
-                    Color(0xFF38BDF8).copy(alpha = (if (isDark) 0.34f else 0.30f) * energy),
-                    Color(0xFF0EA5E9).copy(alpha = (if (isDark) 0.22f else 0.24f) * energy),
-                    Color(0xFF818CF8).copy(alpha = (if (isDark) 0.28f else 0.24f) * energy),
-                    Color(0xFF22D3EE).copy(alpha = (if (isDark) 0.24f else 0.22f) * energy)
+                colorStops = arrayOf(
+                    0.00f to Color(0xFF38BDF8).copy(alpha = 0.42f * energy),
+                    0.34f to Color(0xFF0EA5E9).copy(alpha = 0.34f * energy),
+                    0.68f to Color(0xFF06B6D4).copy(alpha = 0.34f * energy),
+                    1.00f to Color(0xFF0284C7).copy(alpha = 0.36f * energy)
                 )
             ),
             topLeft = Offset(rimPad, rimPad),
             size = Size((w - rimPad * 2f).coerceAtLeast(1f), (h - rimPad * 2f).coerceAtLeast(1f)),
             cornerRadius = CornerRadius(corner, corner),
-            style = Stroke(width = (1.1.dp.toPx() + 0.5.dp.toPx() * energy))
+            style = Stroke(width = (1.15.dp.toPx() + 0.55.dp.toPx() * energy))
         )
     }
 
-    // 2. Continuous razor-thin optical water-glass edge (no rounded-cap arcs or dot highlights)
-    val outerInset = 0.6.dp.toPx()
+    // 2. Inner subsurface optical water depth bevel (crystal sky top edge + deep ocean-water base)
+    val innerInset = 2.0.dp.toPx()
+    val innerCorner = ((h - innerInset * 2f) / 2f).coerceAtLeast(8f)
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFF7DD3FC).copy(alpha = 0.52f + 0.16f * energy),
+                Color.Transparent,
+                Color(0xFF0284C7).copy(alpha = 0.36f + 0.14f * energy)
+            )
+        ),
+        topLeft = Offset(innerInset, innerInset),
+        size = Size((w - innerInset * 2f).coerceAtLeast(1f), (h - innerInset * 2f).coerceAtLeast(1f)),
+        cornerRadius = CornerRadius(innerCorner, innerCorner),
+        style = Stroke(width = 0.90.dp.toPx())
+    )
+
+    // 3. Continuous razor-thin surface-tension water meniscus lip (zero white dots)
+    val outerInset = 0.55.dp.toPx()
     val outerCorner = ((h - outerInset * 2f) / 2f).coerceAtLeast(8f)
     drawRoundRect(
         brush = Brush.verticalGradient(
-            colors = if (isDark) {
-                listOf(
-                    Color(0xFF38BDF8).copy(alpha = 0.30f + 0.20f * energy),
-                    Color(0xFF1E293B).copy(alpha = 0.28f),
-                    Color.Black.copy(alpha = 0.42f),
-                    Color(0xFF0EA5E9).copy(alpha = 0.18f + 0.16f * energy)
-                )
-            } else {
-                listOf(
-                    Color(0xFF38BDF8).copy(alpha = 0.44f + 0.20f * energy),
-                    Color(0xFF0EA5E9).copy(alpha = 0.22f + 0.14f * energy),
-                    Color(0xFF64748B).copy(alpha = 0.18f),
-                    Color(0xFF0284C7).copy(alpha = 0.30f + 0.16f * energy)
-                )
-            }
+            colorStops = arrayOf(
+                0.00f to Color(0xFF38BDF8).copy(alpha = 0.72f + 0.20f * energy),
+                0.32f to Color(0xFF0EA5E9).copy(alpha = 0.48f + 0.14f * energy),
+                0.68f to Color(0xFF0284C7).copy(alpha = 0.44f + 0.14f * energy),
+                1.00f to Color(0xFF0369A1).copy(alpha = 0.60f + 0.18f * energy)
+            )
         ),
         topLeft = Offset(outerInset, outerInset),
         size = Size((w - outerInset * 2f).coerceAtLeast(1f), (h - outerInset * 2f).coerceAtLeast(1f)),
         cornerRadius = CornerRadius(outerCorner, outerCorner),
-        style = Stroke(width = 0.9.dp.toPx())
+        style = Stroke(width = 1.0.dp.toPx())
     )
 }
 
 /**
  * Pure Crystal-Clear Sliding Liquid Glass Droplet Lens.
  * Setting [iosDialerLens] = true renders the iPhone dialer (Recents / Contacts) Liquid Glass
- * sliding capsule with lifted optical refraction, subtle chromatic rim dispersion during glide,
+ * sliding capsule with 8K sub-pixel water dome optics, hydrodynamic caustics, smooth meniscus rim,
  * and zero white dots or white color. Setting [bubble3D] = true renders the sculpted 3D water bead.
  */
 @Composable
@@ -983,182 +1035,155 @@ fun PureWaterLiquidDroplet(
         remember { mutableFloatStateOf(0.55f) }
     }
 
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(
-                when {
-                    iosDialerLens -> if (colors.isDark) {
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xFF1E293B).copy(alpha = 0.44f),
-                                Color(0xFF0F172A).copy(alpha = 0.32f),
-                                Color(0xFF020617).copy(alpha = 0.28f),
-                                Color(0xFF1E293B).copy(alpha = 0.38f)
-                            )
+    val boxModifier = modifier.clip(shape)
+    val backgroundedModifier = if (iosDialerLens) {
+        // drawIosLiquidGlassVolume renders the entire 12-stop optical volume directly in Canvas (zero overdraw)
+        boxModifier
+    } else {
+        boxModifier.background(
+            when {
+                bubble3D && liquidGlass -> Brush.verticalGradient(
+                    colors = if (colors.isDark) {
+                        listOf(
+                            Color(0xFF282830),
+                            Color(0xFF1A1A20),
+                            Color(0xFF101014),
+                            Color(0xFF08080B),
+                            Color(0xFF020203),
+                            Color(0xFF000000),
+                            Color(0xFF07070A),
+                            Color(0xFF131318),
+                            Color(0xFF1F1F26)
                         )
                     } else {
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xFF7DD3FC).copy(alpha = 0.26f),
-                                Color(0xFF38BDF8).copy(alpha = 0.16f),
-                                Color(0xFF0EA5E9).copy(alpha = 0.12f),
-                                Color(0xFF38BDF8).copy(alpha = 0.22f)
-                            )
+                        listOf(
+                            Color(0xFFFFFFFF),
+                            Color(0xFFFCFEFF),
+                            Color(0xFFF8FBFF),
+                            Color(0xFFF2F7FC),
+                            Color(0xFFEBF2FA),
+                            Color(0xFFE3ECF6),
+                            Color(0xFFDBE6F2),
+                            Color(0xFFE8F1FA),
+                            Color(0xFFF8FBFF)
                         )
                     }
-                    bubble3D && liquidGlass -> Brush.verticalGradient(
-                        colors = if (colors.isDark) {
-                            listOf(
-                                Color(0xFF282830),
-                                Color(0xFF1A1A20),
-                                Color(0xFF101014),
-                                Color(0xFF08080B),
-                                Color(0xFF020203),
-                                Color(0xFF000000),
-                                Color(0xFF07070A),
-                                Color(0xFF131318),
-                                Color(0xFF1F1F26)
-                            )
-                        } else {
-                            listOf(
-                                Color(0xFFFFFFFF),
-                                Color(0xFFFCFEFF),
-                                Color(0xFFF8FBFF),
-                                Color(0xFFF2F7FC),
-                                Color(0xFFEBF2FA),
-                                Color(0xFFE3ECF6),
-                                Color(0xFFDBE6F2),
-                                Color(0xFFE8F1FA),
-                                Color(0xFFF8FBFF)
-                            )
-                        }
-                    )
-                    isSuperWaterDroplet && liquidGlass -> Brush.verticalGradient(
-                        colors = when {
-                            colors.isDark -> listOf(
-                                Color(0xFF1A1A1E),
-                                Color(0xFF0B0B0D),
-                                Color(0xFF000000),
-                                Color(0xFF131317)
-                            )
-                            pureAquaLens -> listOf(
-                                Color(0x6636C5E6),
-                                Color(0x441AA6CE),
-                                Color(0x380E8BB3),
-                                Color(0x5C2BC0E0)
-                            )
-                            else -> listOf(
-                                Color(0xEBFFFFFF),
-                                Color(0x9EF0FAFF),
-                                Color(0x78E0F4FF),
-                                Color(0xD8F5FBFF)
-                            )
-                        }
-                    )
-                    else -> Brush.verticalGradient(
-                        colors = when {
-                            colors.isDark -> listOf(
-                                Color(0xFF141417),
-                                Color(0xFF08080A),
-                                Color(0xFF000000),
-                                Color(0xFF0F0F12)
-                            )
-                            pureAquaLens -> listOf(
-                                Color(0xFF32BEE0).copy(alpha = 0.34f),
-                                Color(0xFF169EC4).copy(alpha = 0.22f),
-                                Color(0xFF0E88AD).copy(alpha = 0.18f),
-                                Color(0xFF28B5D9).copy(alpha = 0.30f)
-                            )
-                            else -> listOf(
-                                Color.White.copy(alpha = if (liquidGlass) (resolvedWhiteAlpha + 0.30f).coerceAtMost(0.78f) else 0.55f),
-                                Color(0xFFF3FAFF).copy(alpha = if (liquidGlass) resolvedWhiteAlpha else 0.35f),
-                                Color(0xFFE4F6FF).copy(alpha = if (liquidGlass) resolvedWhiteAlpha * 0.80f else 0.30f),
-                                Color.White.copy(alpha = if (liquidGlass) (resolvedWhiteAlpha + 0.20f).coerceAtMost(0.66f) else 0.45f)
-                            )
-                        }
-                    )
-                }
-            )
-            .drawWithContent {
-                val activeMotion = motionPhaseProvider?.invoke() ?: motionPhase
-                val activeStretch = stretchProvider?.invoke() ?: 0f
-                val activeLift = lensLiftProvider?.invoke() ?: 0f
-                val combinedPhase = ambientPhaseState.value + activeMotion * 1.45f
-                if (liquidGlass || iosDialerLens) {
-                    when {
-                        iosDialerLens -> drawIosLiquidGlassVolume(
-                            isDark = colors.isDark,
-                            refractionPhase = combinedPhase,
-                            stretchAmount = activeStretch,
-                            liftAmount = activeLift
+                )
+                isSuperWaterDroplet && liquidGlass -> Brush.verticalGradient(
+                    colors = when {
+                        colors.isDark -> listOf(
+                            Color(0xFF1A1A1E),
+                            Color(0xFF0B0B0D),
+                            Color(0xFF000000),
+                            Color(0xFF131317)
                         )
-                        bubble3D -> drawBubble3DWaterVolume(
-                            isDark = colors.isDark,
-                            refractionPhase = combinedPhase,
-                            boostScale = rawIntensity,
-                            stretchAmount = activeStretch
+                        pureAquaLens -> listOf(
+                            Color(0x6636C5E6),
+                            Color(0x441AA6CE),
+                            Color(0x380E8BB3),
+                            Color(0x5C2BC0E0)
                         )
-                        isSuperWaterDroplet -> drawSuperWaterDropletTexture(
-                            isDark = colors.isDark,
-                            refractionPhase = combinedPhase,
-                            boostScale = rawIntensity,
-                            pureAquaLens = pureAquaLens
-                        )
-                        else -> drawPureWaterLiquidTexture(
-                            isDark = colors.isDark,
-                            whiteTextureAlpha = resolvedWhiteAlpha,
-                            subtleAccent = if (colors.isDark) null else if (pureAquaLens) Color(0xFF22A0C4) else Color(0xFFEAF7FF),
-                            pureAquaLens = pureAquaLens
+                        else -> listOf(
+                            Color(0xEBFFFFFF),
+                            Color(0x9EF0FAFF),
+                            Color(0x78E0F4FF),
+                            Color(0xD8F5FBFF)
                         )
                     }
-                }
-                drawContent()
-                if (liquidGlass || iosDialerLens) {
-                    when {
-                        iosDialerLens -> drawIosLiquidGlassRimOptics(
-                            isDark = colors.isDark,
-                            stretchAmount = activeStretch,
-                            liftAmount = activeLift
+                )
+                else -> Brush.verticalGradient(
+                    colors = when {
+                        colors.isDark -> listOf(
+                            Color(0xFF141417),
+                            Color(0xFF08080A),
+                            Color(0xFF000000),
+                            Color(0xFF0F0F12)
                         )
-                        bubble3D -> drawBubble3DSpecularOptics(
-                            isDark = colors.isDark,
-                            boostScale = rawIntensity,
-                            stretchAmount = activeStretch
+                        pureAquaLens -> listOf(
+                            Color(0xFF32BEE0).copy(alpha = 0.34f),
+                            Color(0xFF169EC4).copy(alpha = 0.22f),
+                            Color(0xFF0E88AD).copy(alpha = 0.18f),
+                            Color(0xFF28B5D9).copy(alpha = 0.30f)
                         )
-                        else -> drawPureWaterLiquidEdgeRims(
-                            isDark = colors.isDark,
-                            intensity = if (isSuperWaterDroplet) 0.45f else resolvedWhiteAlpha,
-                            pureAquaLens = pureAquaLens
+                        else -> listOf(
+                            Color.White.copy(alpha = if (liquidGlass) (resolvedWhiteAlpha + 0.30f).coerceAtMost(0.78f) else 0.55f),
+                            Color(0xFFF3FAFF).copy(alpha = if (liquidGlass) resolvedWhiteAlpha else 0.35f),
+                            Color(0xFFE4F6FF).copy(alpha = if (liquidGlass) resolvedWhiteAlpha * 0.80f else 0.30f),
+                            Color.White.copy(alpha = if (liquidGlass) (resolvedWhiteAlpha + 0.20f).coerceAtMost(0.66f) else 0.45f)
                         )
                     }
-                }
+                )
             }
-            .border(
+        )
+    }
+
+    val drawnModifier = backgroundedModifier.drawWithContent {
+        val activeMotion = motionPhaseProvider?.invoke() ?: motionPhase
+        val activeStretch = stretchProvider?.invoke() ?: 0f
+        val activeLift = lensLiftProvider?.invoke() ?: 0f
+        val combinedPhase = ambientPhaseState.value + activeMotion * 1.45f
+        if (liquidGlass || iosDialerLens) {
+            when {
+                iosDialerLens -> drawIosLiquidGlassVolume(
+                    isDark = colors.isDark,
+                    refractionPhase = combinedPhase,
+                    stretchAmount = activeStretch,
+                    liftAmount = activeLift
+                )
+                bubble3D -> drawBubble3DWaterVolume(
+                    isDark = colors.isDark,
+                    refractionPhase = combinedPhase,
+                    boostScale = rawIntensity,
+                    stretchAmount = activeStretch
+                )
+                isSuperWaterDroplet -> drawSuperWaterDropletTexture(
+                    isDark = colors.isDark,
+                    refractionPhase = combinedPhase,
+                    boostScale = rawIntensity,
+                    pureAquaLens = pureAquaLens
+                )
+                else -> drawPureWaterLiquidTexture(
+                    isDark = colors.isDark,
+                    whiteTextureAlpha = resolvedWhiteAlpha,
+                    subtleAccent = if (colors.isDark) null else if (pureAquaLens) Color(0xFF22A0C4) else Color(0xFFEAF7FF),
+                    pureAquaLens = pureAquaLens
+                )
+            }
+        }
+        drawContent()
+        if (liquidGlass || iosDialerLens) {
+            when {
+                iosDialerLens -> drawIosLiquidGlassRimOptics(
+                    isDark = colors.isDark,
+                    stretchAmount = activeStretch,
+                    liftAmount = activeLift
+                )
+                bubble3D -> drawBubble3DSpecularOptics(
+                    isDark = colors.isDark,
+                    boostScale = rawIntensity,
+                    stretchAmount = activeStretch
+                )
+                else -> drawPureWaterLiquidEdgeRims(
+                    isDark = colors.isDark,
+                    intensity = if (isSuperWaterDroplet) 0.45f else resolvedWhiteAlpha,
+                    pureAquaLens = pureAquaLens
+                )
+            }
+        }
+    }
+
+    Box(
+        modifier = if (iosDialerLens) {
+            // drawIosLiquidGlassRimOptics renders the 3-layer optical meniscus border in Canvas (zero duplicate border stroke)
+            drawnModifier
+        } else {
+            drawnModifier.border(
                 width = when {
-                    iosDialerLens -> 0.8.dp
                     bubble3D && liquidGlass -> 1.25.dp
                     isSuperWaterDroplet && liquidGlass -> 1.45.dp
                     else -> 1.15.dp
                 },
                 brush = when {
-                    iosDialerLens -> Brush.linearGradient(
-                        colors = if (colors.isDark) {
-                            listOf(
-                                Color(0xFF38BDF8).copy(alpha = 0.34f),
-                                Color(0xFF1E293B).copy(alpha = 0.42f),
-                                Color(0xFF0F172A).copy(alpha = 0.30f),
-                                Color(0xFF38BDF8).copy(alpha = 0.24f)
-                            )
-                        } else {
-                            listOf(
-                                Color(0xFF38BDF8).copy(alpha = 0.52f),
-                                Color(0xFF0EA5E9).copy(alpha = 0.32f),
-                                Color(0xFF64748B).copy(alpha = 0.22f),
-                                Color(0xFF0284C7).copy(alpha = 0.44f)
-                            )
-                        }
-                    )
                     bubble3D && liquidGlass -> Brush.linearGradient(
                         colors = if (colors.isDark) {
                             listOf(
@@ -1227,6 +1252,7 @@ fun PureWaterLiquidDroplet(
                 },
                 shape = shape
             )
+        }
     )
 }
 
@@ -1274,6 +1300,8 @@ fun LiquidWaterSegmentedBar(
         }.getOrDefault(false)
     }
     val isLowPowerMode = ecoMode || isSystemPowerSaver
+    val displayRefreshHz = LocalDisplayRefreshHz.current
+    val hzScale = (displayRefreshHz / 120f).coerceIn(0.5f, 1.6f)
 
     LaunchedEffect(clampedSelected, isDragging, isResumed, isLowPowerMode) {
         if (!isResumed) {
@@ -1291,20 +1319,26 @@ fun LiquidWaterSegmentedBar(
                     animationSpec = tween(durationMillis = 140)
                 )
             } else {
-                launch {
-                    dropletSquish.snapTo(1f)
-                    dropletSquish.animateTo(
-                        targetValue = 0f,
-                        animationSpec = spring(
-                            dampingRatio = 0.30f,
-                            stiffness = 225f
+                val jumping = abs(clampedSelected.toFloat() - dropletIndex.value) > 0.08f
+                if (jumping) {
+                    launch {
+                        dropletSquish.animateTo(
+                            targetValue = 0.82f,
+                            animationSpec = tween(durationMillis = 70)
                         )
-                    )
+                        dropletSquish.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(
+                                dampingRatio = 0.36f,
+                                stiffness = 190f
+                            )
+                        )
+                    }
                 }
                 dropletIndex.animateTo(
                     targetValue = clampedSelected.toFloat(),
                     animationSpec = spring(
-                        dampingRatio = 0.44f,
+                        dampingRatio = 0.48f,
                         stiffness = 175f
                     )
                 )
@@ -1352,59 +1386,75 @@ fun LiquidWaterSegmentedBar(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 5.dp, vertical = 5.dp)
-                .pointerInput(items.size, isLowPowerMode) {
+                .pointerInput(items.size, isLowPowerMode, hzScale) {
                     val slotPx = (size.width.toFloat() / items.size).coerceAtLeast(1f)
+                    val velocityTracker = VelocityTracker()
+                    val dragFilter = (0.48f / hzScale).coerceIn(0.24f, 0.72f)
                     detectHorizontalDragGestures(
                         onDragStart = { offset ->
                             isDragging = true
+                            velocityTracker.resetTracking()
                             val target = ((offset.x / slotPx) - 0.5f).coerceIn(0f, (items.size - 1).toFloat())
                             scope.launch {
                                 if (!isLowPowerMode) {
                                     launch {
                                         touchFlex.animateTo(
                                             targetValue = 1f,
-                                            animationSpec = spring(dampingRatio = 0.52f, stiffness = 420f)
+                                            animationSpec = spring(dampingRatio = 0.56f, stiffness = 380f)
                                         )
                                     }
                                 }
                                 dropletIndex.animateTo(
                                     targetValue = target,
-                                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f)
+                                    animationSpec = spring(dampingRatio = 0.70f, stiffness = 380f)
                                 )
                             }
                         },
                         onHorizontalDrag = { change, dragAmount ->
                             change.consume()
-                            dragVelocityBoostState.floatValue = (abs(dragAmount) / 18f).coerceIn(0f, 1.35f)
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            val instantBoost = (abs(dragAmount) * hzScale / 13f).coerceIn(0f, 1.55f)
+                            dragVelocityBoostState.floatValue =
+                                dragVelocityBoostState.floatValue * (1f - dragFilter) + instantBoost * dragFilter
                             val nextPos = (dropletIndex.value + dragAmount / slotPx)
-                                .coerceIn(0f, (items.size - 1).toFloat())
+                                .coerceIn(-0.12f, (items.size - 0.88f))
                             scope.launch { dropletIndex.snapTo(nextPos) }
                         },
                         onDragEnd = {
                             isDragging = false
                             dragVelocityBoostState.floatValue = 0f
-                            val snappedIndex = dropletIndex.value.roundToInt().coerceIn(0, items.lastIndex)
-                            onSelectIndex(snappedIndex)
+                            val velocityPxPerSec = velocityTracker.calculateVelocity().x
+                            val velocitySlotsPerSec = (velocityPxPerSec / slotPx).coerceIn(-14f, 14f)
+                            val projectedIndex = (dropletIndex.value + velocitySlotsPerSec * 0.09f)
+                                .roundToInt()
+                                .coerceIn(0, items.lastIndex)
+                            onSelectIndex(projectedIndex)
                             scope.launch {
-                                touchFlex.animateTo(
-                                    targetValue = 0f,
-                                    animationSpec = spring(dampingRatio = 0.36f, stiffness = 280f)
-                                )
+                                launch {
+                                    touchFlex.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = spring(dampingRatio = 0.44f, stiffness = 250f)
+                                    )
+                                }
                                 if (!isLowPowerMode) {
                                     launch {
-                                        dropletSquish.snapTo(1f)
+                                        dropletSquish.animateTo(
+                                            targetValue = 0.80f,
+                                            animationSpec = tween(durationMillis = 70)
+                                        )
                                         dropletSquish.animateTo(
                                             targetValue = 0f,
-                                            animationSpec = spring(dampingRatio = 0.30f, stiffness = 225f)
+                                            animationSpec = spring(dampingRatio = 0.36f, stiffness = 190f)
                                         )
                                     }
                                 }
                                 dropletIndex.animateTo(
-                                    targetValue = snappedIndex.toFloat(),
+                                    targetValue = projectedIndex.toFloat(),
+                                    initialVelocity = if (isLowPowerMode) 0f else velocitySlotsPerSec,
                                     animationSpec = if (isLowPowerMode) {
                                         tween(durationMillis = 140)
                                     } else {
-                                        spring(dampingRatio = 0.44f, stiffness = 175f)
+                                        spring(dampingRatio = 0.48f, stiffness = 175f)
                                     }
                                 )
                             }
@@ -1413,13 +1463,13 @@ fun LiquidWaterSegmentedBar(
                             isDragging = false
                             dragVelocityBoostState.floatValue = 0f
                             scope.launch {
-                                touchFlex.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 320f))
+                                touchFlex.animateTo(0f, spring(dampingRatio = 0.50f, stiffness = 280f))
                                 dropletIndex.animateTo(
                                     targetValue = clampedSelected.toFloat(),
                                     animationSpec = if (isLowPowerMode) {
                                         tween(durationMillis = 140)
                                     } else {
-                                        spring(dampingRatio = 0.44f, stiffness = 175f)
+                                        spring(dampingRatio = 0.48f, stiffness = 175f)
                                     }
                                 )
                             }
@@ -1435,10 +1485,10 @@ fun LiquidWaterSegmentedBar(
                     0f
                 } else {
                     val pos = dropletIndex.value
-                    val vel = (dropletIndex.velocity / 8.5f).coerceIn(-1.6f, 1.6f)
-                    val signedDelta = (clampedSelected.toFloat() - pos).coerceIn(-1.8f, 1.8f)
-                    val motionEnergy = maxOf(abs(signedDelta) * 0.85f, abs(vel) * 0.92f).coerceIn(0f, 1.45f)
-                    (motionEnergy + dragVelocityBoostState.floatValue * 0.65f + touchFlex.value * 0.18f).coerceIn(0f, 1.45f)
+                    val vel = (dropletIndex.velocity / 6.2f).coerceIn(-1.65f, 1.65f)
+                    val signedDelta = (clampedSelected.toFloat() - pos).coerceIn(-1.75f, 1.75f)
+                    val motionEnergy = maxOf(abs(signedDelta) * 0.86f, abs(vel) * 1.0f).coerceIn(0f, 1.55f)
+                    (motionEnergy + dragVelocityBoostState.floatValue * 0.68f + touchFlex.value * 0.18f).coerceIn(0f, 1.65f)
                 }
             }
 
@@ -1448,21 +1498,21 @@ fun LiquidWaterSegmentedBar(
                     .fillMaxHeight()
                     .graphicsLayer {
                         val pos = dropletIndex.value
-                        val vel = (dropletIndex.velocity / 8.5f).coerceIn(-1.6f, 1.6f)
-                        val signedDelta = (clampedSelected.toFloat() - pos).coerceIn(-1.8f, 1.8f)
+                        val vel = (dropletIndex.velocity / 6.2f).coerceIn(-1.65f, 1.65f)
+                        val signedDelta = (clampedSelected.toFloat() - pos).coerceIn(-1.75f, 1.75f)
                         val stretch = computeStretch()
                         val squish = if (isLowPowerMode) 0f else dropletSquish.value
                         val flex = if (isLowPowerMode) 0f else touchFlex.value
                         val dirBias = if (abs(vel) > 0.05f) vel else signedDelta
-                        val pivotX = (0.5f - dirBias.coerceIn(-1f, 1f) * 0.16f).coerceIn(0.32f, 0.68f)
+                        val pivotX = (0.5f - dirBias.coerceIn(-1.2f, 1.2f) * 0.22f).coerceIn(0.22f, 0.78f)
 
                         transformOrigin = TransformOrigin(pivotX, 0.5f)
                         translationX = pos * slotWidthPx
                         translationY = -stretch * 2.1f + squish * 1.1f
-                        scaleX = 1f + stretch * 0.36f - squish * 0.11f + flex * 0.07f
-                        scaleY = 1f - stretch * 0.16f + squish * 0.11f - flex * 0.05f
-                        rotationZ = if (isLowPowerMode) 0f else signedDelta * 2.6f + vel * 1.4f
-                        cameraDistance = 12f * density.density
+                        scaleX = 1f + stretch * 0.38f - squish * 0.13f + flex * 0.08f
+                        scaleY = 1f - stretch * 0.14f + squish * 0.12f - flex * 0.05f
+                        rotationZ = if (isLowPowerMode) 0f else signedDelta * 2.4f + vel * 1.4f
+                        cameraDistance = 14f * density.density
                     },
                 shape = RoundedCornerShape(innerCornerRadius),
                 motionPhaseProvider = {
@@ -1480,19 +1530,17 @@ fun LiquidWaterSegmentedBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 items.forEachIndexed { idx, item ->
-                    val isHighlighted by remember(idx) {
-                        derivedStateOf { abs(dropletIndex.value - idx.toFloat()) < 0.45f }
-                    }
-                    val itemScale by animateFloatAsState(
-                        targetValue = if (isHighlighted) 1.04f else 0.96f,
-                        animationSpec = if (isLowPowerMode) {
-                            tween(durationMillis = 120)
-                        } else {
-                            spring(dampingRatio = 0.48f, stiffness = 260f)
-                        },
-                        label = "segLabelScale_$idx"
-                    )
+                    val isSelectedSegment = clampedSelected == idx
                     val activeTextColor = item.activeColor ?: if (colors.isDark) colors.accentPrimary else Color(0xFF0F172A)
+                    val segmentTextColor by animateColorAsState(
+                        targetValue = when {
+                            isSelectedSegment -> activeTextColor
+                            colors.isDark -> colors.textSecondary
+                            else -> Color(0xFF475569)
+                        },
+                        animationSpec = tween(durationMillis = 200),
+                        label = "segColor_$idx"
+                    )
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -1510,15 +1558,14 @@ fun LiquidWaterSegmentedBar(
                         Text(
                             text = item.label,
                             style = resolvedTextStyle,
-                            color = when {
-                                isHighlighted -> activeTextColor
-                                colors.isDark -> colors.textSecondary
-                                else -> Color(0xFF475569)
-                            },
+                            color = segmentTextColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .graphicsLayer {
+                                    val rawProx = (1f - abs(dropletIndex.value - idx.toFloat())).coerceIn(0f, 1f)
+                                    val prox = rawProx * rawProx * (3f - 2f * rawProx)
+                                    val itemScale = 0.96f + prox * 0.08f
                                     scaleX = itemScale
                                     scaleY = itemScale
                                 }
@@ -1549,76 +1596,68 @@ fun GlassPanel(
     val resolvedTint = tintColor ?: colors.glassSubtle
     // Clean, cohesive crystal-clear water liquid-glass texture across Light Mode; 100% pure black in Dark Mode
     val resolvedTextureIntensity = if (colors.isDark) 0f else (waterTextureIntensity ?: 0.34f).coerceIn(0f, 1.0f)
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (onClick != null && isPressed) 0.972f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "liquidPressScale"
-    )
-
-    // Neutral pure-black obsidian bevel in Dark Mode; optical pure-water border in Light Mode
-    val borderBrush = if (liquidGlass) {
-        Brush.linearGradient(
-            colors = if (colors.isDark) {
-                listOf(
-                    Color(0xFF1E1E20),
-                    accentBorder?.copy(alpha = 0.58f) ?: Color(0xFF141416),
-                    colors.glassBorderBottom,
-                    accentBorder?.copy(alpha = 0.34f) ?: Color(0xFF101012),
-                    Color(0xFF1A1A1C)
-                )
-            } else {
-                listOf(
-                    Color.White.copy(alpha = 0.96f),
-                    accentBorder?.copy(alpha = 0.82f) ?: Color(0xFFEAF7FF).copy(alpha = 0.78f),
-                    colors.glassBorderBottom,
-                    accentBorder?.copy(alpha = 0.44f) ?: Color(0xFFEAF7FF).copy(alpha = 0.40f),
-                    Color.White.copy(alpha = 0.76f)
-                )
-            }
-        )
-    } else {
-        Brush.linearGradient(
-            colors = listOf(
-                accentBorder?.copy(alpha = 0.55f) ?: colors.glassBorderBottom,
-                accentBorder?.copy(alpha = 0.35f) ?: colors.glassBorderBottom
-            )
-        )
-    }
-
-    // 100% Pure Black body in Dark Mode, 30% white frost in Light Mode
-    val liquidBodyBrush = if (!liquidGlass) {
-        val solidBase = if (colors.isDark) Color.Black else colors.surface
-        Brush.verticalGradient(listOf(solidBase, solidBase))
-    } else if (colors.isDark) {
-        if (resolvedTint.alpha < 0.95f) {
-            Brush.verticalGradient(
-                colors = listOf(
-                    resolvedTint.copy(alpha = resolvedTint.alpha.coerceAtMost(0.18f)),
-                    Color(0xF8020202),
-                    Color.Black
-                )
+    val borderBrush = remember(liquidGlass, colors.isDark, accentBorder, colors.glassBorderBottom) {
+        if (liquidGlass) {
+            Brush.linearGradient(
+                colors = if (colors.isDark) {
+                    listOf(
+                        Color(0xFF1E1E20),
+                        accentBorder?.copy(alpha = 0.58f) ?: Color(0xFF141416),
+                        colors.glassBorderBottom,
+                        accentBorder?.copy(alpha = 0.34f) ?: Color(0xFF101012),
+                        Color(0xFF1A1A1C)
+                    )
+                } else {
+                    listOf(
+                        Color.White.copy(alpha = 0.96f),
+                        accentBorder?.copy(alpha = 0.82f) ?: Color(0xFFEAF7FF).copy(alpha = 0.78f),
+                        colors.glassBorderBottom,
+                        accentBorder?.copy(alpha = 0.44f) ?: Color(0xFFEAF7FF).copy(alpha = 0.40f),
+                        Color.White.copy(alpha = 0.76f)
+                    )
+                }
             )
         } else {
-            Brush.verticalGradient(
+            Brush.linearGradient(
                 colors = listOf(
-                    Color(0xFF040404),
-                    Color.Black
+                    accentBorder?.copy(alpha = 0.55f) ?: colors.glassBorderBottom,
+                    accentBorder?.copy(alpha = 0.35f) ?: colors.glassBorderBottom
                 )
             )
         }
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = (resolvedTint.alpha * 0.52f).coerceIn(0.32f, 0.52f)),
-                Color.White.copy(alpha = (resolvedTint.alpha * 0.36f).coerceIn(0.26f, 0.38f)),
-                resolvedTint.copy(alpha = (resolvedTint.alpha * 0.30f).coerceIn(0.22f, 0.34f))
+    }
+
+    // 100% Pure Black body in Dark Mode, 30% white frost in Light Mode
+    val liquidBodyBrush = remember(liquidGlass, colors.isDark, resolvedTint, colors.surface) {
+        if (!liquidGlass) {
+            val solidBase = if (colors.isDark) Color.Black else colors.surface
+            Brush.verticalGradient(listOf(solidBase, solidBase))
+        } else if (colors.isDark) {
+            if (resolvedTint.alpha < 0.95f) {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        resolvedTint.copy(alpha = resolvedTint.alpha.coerceAtMost(0.18f)),
+                        Color(0xF8020202),
+                        Color.Black
+                    )
+                )
+            } else {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF040404),
+                        Color.Black
+                    )
+                )
+            }
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = (resolvedTint.alpha * 0.52f).coerceIn(0.32f, 0.52f)),
+                    Color.White.copy(alpha = (resolvedTint.alpha * 0.36f).coerceIn(0.26f, 0.38f)),
+                    resolvedTint.copy(alpha = (resolvedTint.alpha * 0.30f).coerceIn(0.22f, 0.34f))
+                )
             )
-        )
+        }
     }
 
     val shadowMod = if (elevationShadow > 0.dp && !colors.isDark) {
@@ -1630,22 +1669,27 @@ fun GlassPanel(
         )
     } else Modifier
 
-    val clickMod = if (onClick != null) {
-        Modifier.clickable(
-            interactionSource = interactionSource,
-            indication = ripple(color = colors.accentPrimary.copy(alpha = 0.28f)),
-            onClick = onClick
+    val interactiveMod = if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        val isPressed by interactionSource.collectIsPressedAsState()
+        val pressScaleState = animateFloatAsState(
+            targetValue = if (isPressed) 0.972f else 1.0f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium
+            ),
+            label = "liquidPressScale"
         )
-    } else Modifier
-
-    Box(
-        modifier = modifier
-            .scale(pressScale)
+        Modifier
+            .graphicsLayer {
+                val s = pressScaleState.value
+                scaleX = s
+                scaleY = s
+            }
             .then(shadowMod)
             .clip(shape)
             .background(brush = liquidBodyBrush)
             .drawWithContent {
-                // Draw clean 30% white liquid-glass texture BEHIND child content (zero waves, zero dots)
                 if (liquidGlass && resolvedTextureIntensity > 0.01f) {
                     drawPureWaterLiquidTexture(
                         isDark = colors.isDark,
@@ -1662,7 +1706,37 @@ fun GlassPanel(
                 }
             }
             .border(width = borderWidth, brush = borderBrush, shape = shape)
-            .then(clickMod),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = colors.accentPrimary.copy(alpha = 0.28f)),
+                onClick = onClick
+            )
+    } else {
+        Modifier
+            .then(shadowMod)
+            .clip(shape)
+            .background(brush = liquidBodyBrush)
+            .drawWithContent {
+                if (liquidGlass && resolvedTextureIntensity > 0.01f) {
+                    drawPureWaterLiquidTexture(
+                        isDark = colors.isDark,
+                        whiteTextureAlpha = resolvedTextureIntensity,
+                        subtleAccent = accentBorder
+                    )
+                }
+                drawContent()
+                if (liquidGlass && resolvedTextureIntensity > 0.01f) {
+                    drawPureWaterLiquidEdgeRims(
+                        isDark = colors.isDark,
+                        intensity = resolvedTextureIntensity
+                    )
+                }
+            }
+            .border(width = borderWidth, brush = borderBrush, shape = shape)
+    }
+
+    Box(
+        modifier = modifier.then(interactiveMod),
         content = content
     )
 }
@@ -1761,16 +1835,28 @@ fun AnimatedWaveformBars(
         label = "waveformEnvelope"
     )
 
+    val barBrush = remember(resolvedColor, secondaryColor) {
+        Brush.verticalGradient(
+            colors = listOf(resolvedColor, secondaryColor.copy(alpha = 0.85f))
+        )
+    }
+
     LaunchedEffect(shouldAnimate) {
         if (!shouldAnimate) return@LaunchedEffect
-        var lastNanos = 0L
+        var lastTickNanos = 0L
         while (isActive) {
             withFrameNanos { frameNanos ->
-                if (lastNanos != 0L) {
-                    val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    phaseState.floatValue += dt * 4.8f
+                if (lastTickNanos == 0L) {
+                    lastTickNanos = frameNanos
+                } else {
+                    val deltaNanos = frameNanos - lastTickNanos
+                    // Smooth ~30 FPS waveform pace cuts GPU draw passes significantly on 120-185 Hz displays
+                    if (deltaNanos >= 32_000_000L) {
+                        val dt = (deltaNanos / 1_000_000_000f).coerceIn(0f, 0.08f)
+                        phaseState.floatValue += dt * 4.8f
+                        lastTickNanos = frameNanos
+                    }
                 }
-                lastNanos = frameNanos
             }
         }
     }
@@ -1795,9 +1881,7 @@ fun AnimatedWaveformBars(
             val barH = size.height * frac
             val x = i * (barWidth + gap)
             drawRoundRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(resolvedColor, secondaryColor.copy(alpha = 0.85f))
-                ),
+                brush = barBrush,
                 topLeft = Offset(x, size.height - barH),
                 size = Size(barWidth, barH),
                 cornerRadius = corner
@@ -1812,16 +1896,19 @@ fun GlassSeekBar(
     onSeek: (Float) -> Unit,
     modifier: Modifier = Modifier,
     activeStart: Color? = null,
-    activeEnd: Color? = null
+    activeEnd: Color? = null,
+    progressProvider: (() -> Float)? = null
 ) {
     val colors = AuraGlassTheme.colors
     val startCol = activeStart ?: colors.accentPrimary
     val endCol = activeEnd ?: colors.accentCoral
+    val activeBrush = remember(startCol, endCol) {
+        Brush.horizontalGradient(listOf(startCol, endCol))
+    }
 
     var widthPx by remember { mutableFloatStateOf(1f) }
     var dragFraction by remember { mutableStateOf<Float?>(null) }
     val isDragging = dragFraction != null
-    val displayFraction = (dragFraction ?: progress).coerceIn(0f, 1f)
 
     val thumbScale by animateFloatAsState(
         targetValue = if (isDragging) 1.35f else 1.0f,
@@ -1861,6 +1948,7 @@ fun GlassSeekBar(
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxWidth().height(24.dp)) {
+            val displayFraction = (dragFraction ?: progressProvider?.invoke() ?: progress).coerceIn(0f, 1f)
             val trackHeight = 6.dp.toPx()
             val centerY = size.height / 2f
             val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
@@ -1874,7 +1962,7 @@ fun GlassSeekBar(
 
             val activeWidth = (size.width * displayFraction).coerceAtLeast(trackHeight)
             drawRoundRect(
-                brush = Brush.horizontalGradient(listOf(startCol, endCol)),
+                brush = activeBrush,
                 topLeft = Offset(0f, centerY - trackHeight / 2f),
                 size = Size(activeWidth, trackHeight),
                 cornerRadius = corner

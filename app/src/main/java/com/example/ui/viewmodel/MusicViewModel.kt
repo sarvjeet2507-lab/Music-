@@ -45,6 +45,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -96,106 +98,17 @@ data class MusicUiState(
     val downloadProgress: Map<String, Float> = emptyMap(),
     val offlineStorageBytes: Long = 0L,
     val playback: PlaybackState = PlaybackState(),
-    val isFullPlayerOpen: Boolean = false
-) {
-    val featuredSingersForGroup: List<MusicArtist>
-        get() = SingersCatalog.filterFeatured(selectedSingerGroup)
-
-    val displayedSelectedArtist: MusicArtist?
-        get() {
-            val artist = selectedArtist ?: return null
-            val libraryById = allLibraryTracks.associateBy { it.id }
-            return artist.copy(
-                tracks = artist.tracks.map { libraryById[it.id] ?: it },
-                lofiTracks = artist.lofiTracks.map { libraryById[it.id] ?: it }
-            )
-        }
-    val displayedHomeTracks: List<TrackEntity>
-        get() {
-            val libraryById = allLibraryTracks.associateBy { it.id }
-            val source = when {
-                settings.offlineOnlyMode -> offlineTracks
-                selectedCategory == MusicCategory.FULL_MIXES ->
-                    allLibraryTracks.filter { it.genre == "Full Mixes" || it.sourceType == "CATALOG" }
-                        .ifEmpty { catalogTracks }
-                catalogTracks.isNotEmpty() -> catalogTracks
-                else -> allLibraryTracks
-            }
-            return TrackDeduplicator.deduplicate(
-                source.map { libraryById[it.id] ?: it }
-                    .filter { com.example.data.remote.LatestMusicApi.isFullLengthPlayableTrack(it) }
-            )
-        }
-
-    val displayedSearchTracks: List<TrackEntity>
-        get() {
-            val libraryById = allLibraryTracks.associateBy { it.id }
-            val q = searchQuery.trim().lowercase()
-            if (q.isEmpty()) return emptyList()
-            val localMatches = allLibraryTracks.filter {
-                it.title.lowercase().contains(q) ||
-                    it.artist.lowercase().contains(q) ||
-                    it.album.lowercase().contains(q) ||
-                    it.genre.lowercase().contains(q)
-            }
-            val merged = if (settings.offlineOnlyMode) {
-                localMatches.filter { it.isOfflineAvailable }
-            } else {
-                searchResults + localMatches
-            }
-            return TrackDeduplicator.deduplicate(
-                merged.map { libraryById[it.id] ?: it }
-                    .filter { com.example.data.remote.LatestMusicApi.isFullLengthPlayableTrack(it) }
-            )
-        }
-
-    val displayedSuggestedTracks: List<TrackEntity>
-        get() {
-            val libraryById = allLibraryTracks.associateBy { it.id }
-            return suggestedTracks.map { libraryById[it.id] ?: it }
-                .filter { com.example.data.remote.LatestMusicApi.isFullLengthPlayableTrack(it) }
-        }
-
-    val displayedCatalogAlbums: List<MusicAlbum>
-        get() {
-            if (catalogAlbums.isEmpty()) return emptyList()
-            val libraryById = allLibraryTracks.associateBy { it.id }
-            return catalogAlbums.map { album ->
-                if (album.tracks.isEmpty()) {
-                    album
-                } else {
-                    val synced = album.tracks.map { libraryById[it.id] ?: it }
-                    album.copy(
-                        tracks = synced,
-                        expectedTrackCount = synced.size,
-                        totalDurationMs = synced.sumOf { it.durationMs }
-                    )
-                }
-            }
-        }
-
-    val displayedSelectedAlbum: MusicAlbum?
-        get() {
-            val album = selectedAlbum ?: return null
-            if (album.tracks.isEmpty()) return album
-            val libraryById = allLibraryTracks.associateBy { it.id }
-            val syncedTracks = album.tracks.map { libraryById[it.id] ?: it }
-            return album.copy(tracks = syncedTracks, totalDurationMs = syncedTracks.sumOf { it.durationMs })
-        }
-
-    val activeDownloadingTracks: List<Pair<TrackEntity, Float>>
-        get() {
-            if (downloadProgress.isEmpty()) return emptyList()
-            val byId = (allLibraryTracks + catalogTracks + suggestedTracks + searchResults + (selectedAlbum?.tracks.orEmpty()))
-                .associateBy { it.id }
-            return downloadProgress.entries.mapNotNull { (id, prog) ->
-                byId[id]?.let { it to prog }
-            }
-        }
-
-    val selectedPlaylist: PlaylistWithTracks?
-        get() = selectedPlaylistId?.let { id -> playlists.firstOrNull { it.playlist.id == id } }
-}
+    val isFullPlayerOpen: Boolean = false,
+    val featuredSingersForGroup: List<MusicArtist> = SingersCatalog.filterFeatured(SingerGroup.ALL),
+    val displayedSelectedArtist: MusicArtist? = null,
+    val displayedHomeTracks: List<TrackEntity> = emptyList(),
+    val displayedSearchTracks: List<TrackEntity> = emptyList(),
+    val displayedSuggestedTracks: List<TrackEntity> = emptyList(),
+    val displayedCatalogAlbums: List<MusicAlbum> = emptyList(),
+    val displayedSelectedAlbum: MusicAlbum? = null,
+    val activeDownloadingTracks: List<Pair<TrackEntity, Float>> = emptyList(),
+    val selectedPlaylist: PlaylistWithTracks? = null
+)
 
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -255,6 +168,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
 
+    val playbackPositionMs: StateFlow<Long> = playerController.livePositionMs
+
     private val _searchFocusNonce = MutableStateFlow(0)
     val searchFocusNonce: StateFlow<Int> = _searchFocusNonce.asStateFlow()
 
@@ -272,7 +187,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _hasMoreArtistLofiSongs
     ) { lofiMode, allMore, lofiMore ->
         if (lofiMode) lofiMore else allMore
-    }.stateIn(
+    }.distinctUntilChanged().stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = true
@@ -464,6 +379,101 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val (nav, remote) = main.first
         val (albums, extras) = main.second
         val (artist, spotify, history) = secondary
+
+        val libraryById = lib.allTracks.associateBy { it.id }
+
+        val featuredSingers = SingersCatalog.filterFeatured(artist.singerGroup)
+
+        val computedArtist = artist.selectedArtist?.let { selArt ->
+            selArt.copy(
+                tracks = selArt.tracks.map { libraryById[it.id] ?: it },
+                lofiTracks = selArt.lofiTracks.map { libraryById[it.id] ?: it }
+            )
+        }
+
+        val homeSource = when {
+            lib.settings.offlineOnlyMode -> lib.offlineTracks
+            nav.category == MusicCategory.FULL_MIXES ->
+                lib.allTracks.filter { it.genre == "Full Mixes" || it.sourceType == "CATALOG" }
+                    .ifEmpty { remote.catalogTracks }
+            remote.catalogTracks.isNotEmpty() -> remote.catalogTracks
+            else -> lib.allTracks
+        }
+        val computedHomeTracks = TrackDeduplicator.deduplicate(
+            homeSource.map { libraryById[it.id] ?: it }
+                .filter { com.example.data.remote.LatestMusicApi.isFullLengthPlayableTrack(it) }
+        )
+
+        val trimmedQueryLower = nav.query.trim().lowercase()
+        val computedSearchTracks = if (trimmedQueryLower.isEmpty()) {
+            emptyList()
+        } else {
+            val localMatches = lib.allTracks.filter {
+                it.title.lowercase().contains(trimmedQueryLower) ||
+                    it.artist.lowercase().contains(trimmedQueryLower) ||
+                    it.album.lowercase().contains(trimmedQueryLower) ||
+                    it.genre.lowercase().contains(trimmedQueryLower)
+            }
+            val merged = if (lib.settings.offlineOnlyMode) {
+                localMatches.filter { it.isOfflineAvailable }
+            } else {
+                remote.searchResults + localMatches
+            }
+            TrackDeduplicator.deduplicate(
+                merged.map { libraryById[it.id] ?: it }
+                    .filter { com.example.data.remote.LatestMusicApi.isFullLengthPlayableTrack(it) }
+            )
+        }
+
+        val computedSuggestedTracks = extras.suggestedTracks
+            .map { libraryById[it.id] ?: it }
+            .filter { com.example.data.remote.LatestMusicApi.isFullLengthPlayableTrack(it) }
+
+        val computedCatalogAlbums = if (albums.catalogAlbums.isEmpty()) {
+            emptyList()
+        } else {
+            albums.catalogAlbums.map { album ->
+                if (album.tracks.isEmpty()) {
+                    album
+                } else {
+                    val synced = album.tracks.map { libraryById[it.id] ?: it }
+                    album.copy(
+                        tracks = synced,
+                        expectedTrackCount = synced.size,
+                        totalDurationMs = synced.sumOf { it.durationMs }
+                    )
+                }
+            }
+        }
+
+        val computedSelectedAlbum = albums.selectedAlbum?.let { album ->
+            if (album.tracks.isEmpty()) album else {
+                val syncedTracks = album.tracks.map { libraryById[it.id] ?: it }
+                album.copy(tracks = syncedTracks, totalDurationMs = syncedTracks.sumOf { it.durationMs })
+            }
+        }
+
+        val computedActiveDownloads = if (lib.downloads.isEmpty()) {
+            emptyList()
+        } else {
+            val dlById = HashMap<String, TrackEntity>(
+                lib.allTracks.size + remote.catalogTracks.size + extras.suggestedTracks.size + remote.searchResults.size + 8
+            ).apply {
+                for (t in remote.searchResults) put(t.id, t)
+                for (t in extras.suggestedTracks) put(t.id, t)
+                for (t in remote.catalogTracks) put(t.id, t)
+                albums.selectedAlbum?.tracks?.forEach { put(it.id, it) }
+                for (t in lib.allTracks) put(t.id, t)
+            }
+            lib.downloads.entries.mapNotNull { (id, prog) ->
+                dlById[id]?.let { it to prog }
+            }
+        }
+
+        val computedSelectedPlaylist = nav.selectedPlaylistId?.let { id ->
+            lib.playlists.firstOrNull { it.playlist.id == id }
+        }
+
         MusicUiState(
             selectedTab = nav.tab,
             selectedCategory = nav.category,
@@ -504,13 +514,25 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             downloadProgress = lib.downloads,
             offlineStorageBytes = albums.offlineStorageBytes,
             playback = playback,
-            isFullPlayerOpen = nav.isFullPlayerOpen
+            isFullPlayerOpen = nav.isFullPlayerOpen,
+            featuredSingersForGroup = featuredSingers,
+            displayedSelectedArtist = computedArtist,
+            displayedHomeTracks = computedHomeTracks,
+            displayedSearchTracks = computedSearchTracks,
+            displayedSuggestedTracks = computedSuggestedTracks,
+            displayedCatalogAlbums = computedCatalogAlbums,
+            displayedSelectedAlbum = computedSelectedAlbum,
+            activeDownloadingTracks = computedActiveDownloads,
+            selectedPlaylist = computedSelectedPlaylist
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = MusicUiState()
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = MusicUiState()
+        )
 
     init {
         playerController.connect()
@@ -546,7 +568,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
-            repository.userSettings.collect { settings ->
+            repository.userSettings.distinctUntilChanged().collect { settings ->
                 val powerSaverOn = isSystemPowerSaveMode(application)
                 playerController.applyEcoBatteryMode(settings.ecoBatteryMode || powerSaverOn)
                 playerController.applyAutoNextEnabled(settings.autoNextEnabled)
@@ -557,7 +579,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
-            repository.spotifySessionState.collect { session ->
+            repository.spotifySessionState.distinctUntilChanged().collect { session ->
                 if (session.isConnected && _spotifySavedTracks.value.isEmpty() && !_isSyncingSpotify.value) {
                     syncSpotifyLibrary(showToast = false)
                 }
@@ -565,12 +587,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
-            playerController.playbackState.collect { playback ->
-                playback.errorMessage?.let { msg ->
-                    _snackbarMessages.tryEmit(msg)
-                    playerController.clearError()
+            playerController.playbackState
+                .distinctUntilChanged { old, new -> old.errorMessage == new.errorMessage }
+                .collect { playback ->
+                    playback.errorMessage?.let { msg ->
+                        _snackbarMessages.tryEmit(msg)
+                        playerController.clearError()
+                    }
                 }
-            }
         }
     }
 

@@ -66,13 +66,14 @@ fun AlbumDetailOverlay(
 
     BackHandler(onBack = onDismiss)
 
+    val isCoveredByPlayer = uiState.isFullPlayerOpen
     Box(modifier = Modifier.fillMaxSize()) {
         DynamicAuraBackground(
             artworkKey = album.localArtworkKey,
             artworkUrl = album.artworkUrl,
-            dynamicBlurEnabled = uiState.settings.dynamicBlurEnabled,
+            dynamicBlurEnabled = uiState.settings.dynamicBlurEnabled && !isCoveredByPlayer,
             ecoMode = uiState.settings.ecoBatteryMode,
-            isPlaying = uiState.playback.isPlaying
+            isPlaying = uiState.playback.isPlaying && !isCoveredByPlayer
         )
 
         LazyColumn(
@@ -286,7 +287,11 @@ fun AlbumDetailOverlay(
                     }
                 }
 
-                itemsIndexed(tracks, key = { idx, t -> "alb_${t.id}_$idx" }) { index, track ->
+                itemsIndexed(
+                    items = tracks,
+                    key = { idx, t -> "alb_${t.id}_$idx" },
+                    contentType = { _, _ -> "track_row" }
+                ) { index, track ->
                     val isActive = uiState.playback.currentTrack?.id == track.id
                     GlassTrackRow(
                         track = track,
@@ -294,7 +299,6 @@ fun AlbumDetailOverlay(
                         isPlaying = isActive && uiState.playback.showPauseButton,
                         ecoMode = uiState.settings.ecoBatteryMode,
                         downloadProgress = uiState.downloadProgress[track.id],
-                        activePositionMs = uiState.playback.positionMs,
                         activeDurationMs = uiState.playback.durationMs,
                         onPlayClick = { onPlayAlbum(album, index, null) },
                         onDownloadClick = { onDownloadTrack(track) },

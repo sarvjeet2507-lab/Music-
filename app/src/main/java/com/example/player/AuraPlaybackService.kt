@@ -154,6 +154,8 @@ class AuraPlaybackService : MediaSessionService() {
                     mediaSession?.setSessionExtras(Bundle().apply {
                         putInt(EXTRA_AUDIO_SESSION_ID, player.audioSessionId)
                     })
+                } else if (!isPlaying) {
+                    ultraSmoothEngine.setActive(false)
                 }
                 syncWidgetFromPlayer(player, force = true)
             }
@@ -163,6 +165,8 @@ class AuraPlaybackService : MediaSessionService() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                val isLocalFile = mediaItem?.localConfiguration?.uri?.scheme == "file"
+                player.setWakeMode(if (isLocalFile) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK)
                 val track = mediaItem?.let { AuraPlayerController.reconstructTrackFromMediaItem(it) }
                 val isLofiVersion = track?.id?.startsWith("lofi_ver_") == true
                 if (isLofiVersion) {

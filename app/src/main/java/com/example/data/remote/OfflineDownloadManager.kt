@@ -69,24 +69,28 @@ class OfflineDownloadManager(private val context: Context) {
 
             val totalBytes = connection.contentLengthLong
             var downloadedBytes = 0L
-            val buffer = ByteArray(16 * 1024)
+            val buffer = ByteArray(32 * 1024)
 
             connection.inputStream.use { input ->
-                FileOutputStream(tempFile).use { output ->
+                FileOutputStream(tempFile).buffered(32 * 1024).use { output ->
                     var read = input.read(buffer)
                     var lastReportTime = 0L
+                    var lastProgress = -1f
                     while (read != -1) {
                         output.write(buffer, 0, read)
                         downloadedBytes += read
                         val now = System.currentTimeMillis()
-                        if (now - lastReportTime >= 120L) {
-                            lastReportTime = now
+                        if (now - lastReportTime >= 220L) {
                             val progress = if (totalBytes > 0L) {
                                 (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0.05f, 0.99f)
                             } else {
                                 ((downloadedBytes % 1_000_000L) / 1_000_000f).coerceIn(0.15f, 0.9f)
                             }
-                            _downloadProgress.update { it + (track.id to progress) }
+                            if (kotlin.math.abs(progress - lastProgress) >= 0.02f) {
+                                lastReportTime = now
+                                lastProgress = progress
+                                _downloadProgress.update { it + (track.id to progress) }
+                            }
                         }
                         read = input.read(buffer)
                     }

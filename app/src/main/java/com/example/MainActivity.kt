@@ -2,14 +2,19 @@ package com.example
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
+import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -19,8 +24,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -64,6 +71,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -77,6 +85,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -84,6 +93,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -91,6 +101,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -104,6 +115,8 @@ import com.example.data.local.TrackEntity
 import com.example.data.remote.SpotifyApi
 import com.example.ui.components.DynamicAuraBackground
 import com.example.ui.components.FloatingGlassMiniPlayer
+import com.example.ui.components.LocalDisplayRefreshHz
+import com.example.ui.components.LocalPlaybackPositionMsState
 import com.example.ui.components.PureWaterLiquidDroplet
 import com.example.ui.screens.AddAudioSourceDialog
 import com.example.ui.screens.AddToPlaylistDialog
@@ -121,6 +134,7 @@ import com.example.ui.theme.AuraIcons
 import com.example.ui.theme.AuraPlayTheme
 import com.example.ui.theme.resolveDarkTheme
 import com.example.ui.viewmodel.MainTab
+import com.example.ui.viewmodel.MusicUiState
 import com.example.ui.viewmodel.MusicViewModel
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -135,10 +149,31 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
         )
+        applyCurrentHighRefreshRate()
         handleIncomingSpotifyCallback(intent)
         setContent {
             AuraPlayRootHost(viewModel = sharedViewModel)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyCurrentHighRefreshRate()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applyCurrentHighRefreshRate()
+        }
+    }
+
+    private fun applyCurrentHighRefreshRate() {
+        val eco = sharedViewModel.uiState.value.settings.ecoBatteryMode
+        val powerSave = runCatching {
+            (getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode
+        }.getOrDefault(false)
+        applyAdaptiveDisplayRefreshRate(this, isLowPowerMode = eco || powerSave)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -156,6 +191,66 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun resolveActivityDisplay(activity: Activity): Display? =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        activity.display
+    } else {
+        @Suppress("DEPRECATION")
+        activity.windowManager.defaultDisplay
+    }
+
+private fun resolveHighestDisplayMode(activity: Activity): Display.Mode? {
+    val display = resolveActivityDisplay(activity) ?: return null
+    val current = display.mode
+    val sameResolution = display.supportedModes.filter {
+        it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight
+    }
+    return (sameResolution.ifEmpty { display.supportedModes.toList() })
+        .maxByOrNull { it.refreshRate }
+}
+
+private fun applyAdaptiveDisplayRefreshRate(activity: Activity, isLowPowerMode: Boolean) {
+    val window = activity.window ?: return
+    val bestMode = if (!isLowPowerMode) resolveHighestDisplayMode(activity) else null
+    val desiredModeId = bestMode?.modeId ?: 0
+    val desiredHz = bestMode?.refreshRate ?: 0f
+    val lp = window.attributes
+    if (lp.preferredDisplayModeId != desiredModeId || lp.preferredRefreshRate != desiredHz) {
+        lp.preferredDisplayModeId = desiredModeId
+        lp.preferredRefreshRate = desiredHz
+        window.attributes = lp
+    }
+}
+
+@Composable
+private fun rememberLiveDisplayRefreshHz(): Float {
+    val context = LocalContext.current
+    val currentHz = remember {
+        val activity = context as? Activity
+        val activeDisplay = activity?.let { resolveActivityDisplay(it) }
+        mutableFloatStateOf(activeDisplay?.refreshRate ?: 120f)
+    }
+    DisposableEffect(context) {
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        val activity = context as? Activity
+        fun updateHz() {
+            val rate = activity?.let { resolveActivityDisplay(it)?.refreshRate }
+                ?: dm?.getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate
+                ?: 120f
+            if (rate > 0f) currentHz.floatValue = rate
+        }
+        updateHz()
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = updateHz()
+            override fun onDisplayRemoved(displayId: Int) = updateHz()
+            override fun onDisplayChanged(displayId: Int) = updateHz()
+        }
+        dm?.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
+        onDispose { dm?.unregisterDisplayListener(listener) }
+    }
+    return currentHz.floatValue
+}
+
 @Composable
 private fun AuraPlayRootHost(
     viewModel: MusicViewModel = viewModel()
@@ -163,29 +258,45 @@ private fun AuraPlayRootHost(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val themeMode = uiState.settings.themeMode
     val isDark = resolveDarkTheme(themeMode)
+    val context = LocalContext.current
     val view = LocalView.current
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val isSystemPowerSaver = remember(lifecycleState) {
+        runCatching {
+            (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode
+        }.getOrDefault(false)
+    }
+    val isLowPowerMode = uiState.settings.ecoBatteryMode || isSystemPowerSaver
+    val liveDisplayHz = rememberLiveDisplayRefreshHz()
 
-    LaunchedEffect(isDark, view) {
-        val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
+    LaunchedEffect(isDark, isLowPowerMode, lifecycleState, view) {
+        val activity = view.context as? Activity ?: return@LaunchedEffect
+        val window = activity.window
         window.setBackgroundDrawable(ColorDrawable(if (isDark) AndroidColor.BLACK else AndroidColor.WHITE))
         val insetsController = WindowCompat.getInsetsController(window, view)
         insetsController.isAppearanceLightStatusBars = !isDark
         insetsController.isAppearanceLightNavigationBars = !isDark
+
+        // Unlock native highest display refresh rate (60 / 90 / 120 / 144 / 165 / 185 Hz) across whole UI
+        applyAdaptiveDisplayRefreshRate(activity, isLowPowerMode)
     }
 
-    AuraPlayTheme(
-        themeMode = themeMode,
-        liquidGlassEnabled = uiState.settings.dynamicBlurEnabled
-    ) {
-        AuraPlayRootApp(viewModel = viewModel)
+    CompositionLocalProvider(LocalDisplayRefreshHz provides liveDisplayHz) {
+        AuraPlayTheme(
+            themeMode = themeMode,
+            liquidGlassEnabled = uiState.settings.dynamicBlurEnabled
+        ) {
+            AuraPlayRootApp(viewModel = viewModel, uiState = uiState)
+        }
     }
 }
 
 @Composable
 private fun AuraPlayRootApp(
-    viewModel: MusicViewModel
+    viewModel: MusicViewModel,
+    uiState: MusicUiState
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val playbackPosState = viewModel.playbackPositionMs.collectAsStateWithLifecycle()
     val searchFocusNonce by viewModel.searchFocusNonce.collectAsStateWithLifecycle()
     val isRefreshingArtist by viewModel.isRefreshingArtist.collectAsStateWithLifecycle()
     val isLoadingMoreArtist by viewModel.isLoadingMoreArtist.collectAsStateWithLifecycle()
@@ -270,14 +381,18 @@ private fun AuraPlayRootApp(
     val activeArtworkUrl = uiState.playback.currentTrack?.artworkUrl.orEmpty()
     val downloadCount = uiState.offlineTracks.size
     val isDownloadingAny = uiState.downloadProgress.isNotEmpty()
+    val hasFullscreenOverlay = (uiState.isFullPlayerOpen && uiState.playback.currentTrack != null) ||
+        uiState.displayedSelectedArtist != null ||
+        uiState.displayedSelectedAlbum != null
 
+    CompositionLocalProvider(LocalPlaybackPositionMsState provides playbackPosState) {
     Box(modifier = Modifier.fillMaxSize()) {
         DynamicAuraBackground(
             artworkKey = activeArtworkKey,
             artworkUrl = activeArtworkUrl,
-            dynamicBlurEnabled = uiState.settings.dynamicBlurEnabled,
+            dynamicBlurEnabled = uiState.settings.dynamicBlurEnabled && !hasFullscreenOverlay,
             ecoMode = uiState.settings.ecoBatteryMode,
-            isPlaying = uiState.playback.isPlaying
+            isPlaying = uiState.playback.isPlaying && !hasFullscreenOverlay
         )
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -433,8 +548,22 @@ private fun AuraPlayRootApp(
                     val activeArtist = uiState.displayedSelectedArtist
                     androidx.compose.animation.AnimatedVisibility(
                         visible = activeArtist != null && uiState.displayedSelectedAlbum == null,
-                        enter = slideInVertically(initialOffsetY = { it / 3 }) + fadeIn(tween(220)),
-                        exit = slideOutVertically(targetOffsetY = { it / 3 }) + fadeOut(tween(180))
+                        enter = slideInVertically(
+                            initialOffsetY = { it / 3 },
+                            animationSpec = spring(
+                                dampingRatio = 0.86f,
+                                stiffness = 420f,
+                                visibilityThreshold = IntOffset.VisibilityThreshold
+                            )
+                        ) + fadeIn(tween(180)),
+                        exit = slideOutVertically(
+                            targetOffsetY = { it / 3 },
+                            animationSpec = spring(
+                                dampingRatio = 0.92f,
+                                stiffness = 460f,
+                                visibilityThreshold = IntOffset.VisibilityThreshold
+                            )
+                        ) + fadeOut(tween(150))
                     ) {
                         activeArtist?.let { artist ->
                             ArtistDetailOverlay(
@@ -463,8 +592,22 @@ private fun AuraPlayRootApp(
                     val activeAlbum = uiState.displayedSelectedAlbum
                     androidx.compose.animation.AnimatedVisibility(
                         visible = activeAlbum != null,
-                        enter = slideInVertically(initialOffsetY = { it / 3 }) + fadeIn(tween(220)),
-                        exit = slideOutVertically(targetOffsetY = { it / 3 }) + fadeOut(tween(180))
+                        enter = slideInVertically(
+                            initialOffsetY = { it / 3 },
+                            animationSpec = spring(
+                                dampingRatio = 0.86f,
+                                stiffness = 420f,
+                                visibilityThreshold = IntOffset.VisibilityThreshold
+                            )
+                        ) + fadeIn(tween(180)),
+                        exit = slideOutVertically(
+                            targetOffsetY = { it / 3 },
+                            animationSpec = spring(
+                                dampingRatio = 0.92f,
+                                stiffness = 460f,
+                                visibilityThreshold = IntOffset.VisibilityThreshold
+                            )
+                        ) + fadeOut(tween(150))
                     ) {
                         activeAlbum?.let { album ->
                             AlbumDetailOverlay(
@@ -495,8 +638,22 @@ private fun AuraPlayRootApp(
                     ) {
                         AnimatedVisibility(
                             visible = hasMiniPlayer,
-                            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+                            enter = slideInVertically(
+                                initialOffsetY = { it },
+                                animationSpec = spring(
+                                    dampingRatio = 0.84f,
+                                    stiffness = 400f,
+                                    visibilityThreshold = IntOffset.VisibilityThreshold
+                                )
+                            ) + fadeIn(tween(160)),
+                            exit = slideOutVertically(
+                                targetOffsetY = { it },
+                                animationSpec = spring(
+                                    dampingRatio = 0.92f,
+                                    stiffness = 460f,
+                                    visibilityThreshold = IntOffset.VisibilityThreshold
+                                )
+                            ) + fadeOut(tween(140))
                         ) {
                             FloatingGlassMiniPlayer(
                                 playback = uiState.playback,
@@ -528,8 +685,22 @@ private fun AuraPlayRootApp(
 
         AnimatedVisibility(
             visible = uiState.isFullPlayerOpen && uiState.playback.currentTrack != null,
-            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(220)),
-            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(180))
+            enter = slideInVertically(
+                initialOffsetY = { it },
+                animationSpec = spring(
+                    dampingRatio = 0.86f,
+                    stiffness = 380f,
+                    visibilityThreshold = IntOffset.VisibilityThreshold
+                )
+            ) + fadeIn(tween(180)),
+            exit = slideOutVertically(
+                targetOffsetY = { it },
+                animationSpec = spring(
+                    dampingRatio = 0.92f,
+                    stiffness = 440f,
+                    visibilityThreshold = IntOffset.VisibilityThreshold
+                )
+            ) + fadeOut(tween(150))
         ) {
             FullPlayerOverlay(
                 uiState = uiState,
@@ -578,6 +749,7 @@ private fun AuraPlayRootApp(
                 actionColor = colors.accentPrimary
             )
         }
+    }
     }
 
     if (showCreatePlaylistDialog) {
@@ -659,8 +831,10 @@ private fun LiquidGlassFloatingDock(
         }.getOrDefault(false)
     }
     val isLowPowerMode = ecoMode || isSystemPowerSaver
+    val displayRefreshHz = LocalDisplayRefreshHz.current
+    val hzScale = (displayRefreshHz / 120f).coerceIn(0.5f, 1.6f)
 
-    // iPhone dialer (Recents / Contacts) Liquid Glass spring & lift physics
+    // 8K ultra-flexible Liquid Glass droplet physics synced to device Display Hz (60/90/120/144/165/185 Hz)
     LaunchedEffect(selectedIndex, isDragging, isResumed, isLowPowerMode) {
         if (!isResumed) {
             isDragging = false
@@ -683,27 +857,30 @@ private fun LiquidGlassFloatingDock(
                 if (jumping) {
                     launch {
                         lensLift.animateTo(
-                            targetValue = 0.88f,
-                            animationSpec = spring(dampingRatio = 0.70f, stiffness = 420f)
+                            targetValue = 1.0f,
+                            animationSpec = spring(dampingRatio = 0.72f, stiffness = 340f)
                         )
                         lensLift.animateTo(
                             targetValue = 0f,
-                            animationSpec = spring(dampingRatio = 0.56f, stiffness = 210f)
+                            animationSpec = spring(dampingRatio = 0.56f, stiffness = 165f)
                         )
                     }
                     launch {
-                        dropletSquish.snapTo(0.85f)
+                        dropletSquish.animateTo(
+                            targetValue = 0.86f,
+                            animationSpec = tween(durationMillis = 75)
+                        )
                         dropletSquish.animateTo(
                             targetValue = 0f,
-                            animationSpec = spring(dampingRatio = 0.42f, stiffness = 240f)
+                            animationSpec = spring(dampingRatio = 0.36f, stiffness = 185f)
                         )
                     }
                 }
                 dropletIndex.animateTo(
                     targetValue = selectedIndex.toFloat(),
                     animationSpec = spring(
-                        dampingRatio = 0.58f,
-                        stiffness = 235f
+                        dampingRatio = 0.50f,
+                        stiffness = 170f
                     )
                 )
             }
@@ -711,28 +888,17 @@ private fun LiquidGlassFloatingDock(
     }
 
     val dockShape = RoundedCornerShape(36.dp)
-    val dockBackgroundColor = if (colors.isDark) {
-        Color.Black.copy(alpha = 0.85f)
-    } else {
-        Color.White.copy(alpha = 0.22f)
+    val dockBackgroundColor = Color.White
+    val dockBorderBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFFBAE6FD).copy(alpha = 0.90f),
+                Color(0xFFE2E8F0).copy(alpha = 0.78f),
+                Color(0xFFCBD5E1).copy(alpha = 0.70f),
+                Color(0xFF7DD3FC).copy(alpha = 0.75f)
+            )
+        )
     }
-    val dockBorderBrush = Brush.verticalGradient(
-        colors = if (colors.isDark) {
-            listOf(
-                Color(0xFF334155).copy(alpha = 0.48f),
-                Color(0xFF1F1F24).copy(alpha = 0.45f),
-                Color.Black.copy(alpha = 0.38f),
-                Color(0xFF1E293B).copy(alpha = 0.34f)
-            )
-        } else {
-            listOf(
-                Color(0xFF38BDF8).copy(alpha = 0.36f),
-                Color(0xFF94A3B8).copy(alpha = 0.28f),
-                Color(0xFFCBD5E1).copy(alpha = 0.22f),
-                Color(0xFF0EA5E9).copy(alpha = 0.26f)
-            )
-        }
-    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -740,15 +906,21 @@ private fun LiquidGlassFloatingDock(
             .graphicsLayer {
                 if (!isLowPowerMode) {
                     val flex = touchFlex.value
-                    val rubberX = (dropletIndex.velocity * 0.24f).coerceIn(-5.0f, 5.0f)
+                    val rubberX = (dropletIndex.velocity * 0.28f).coerceIn(-6.5f, 6.5f)
                     translationX = rubberX
-                    scaleX = 1f + flex * 0.018f
-                    scaleY = 1f + flex * 0.022f
+                    scaleX = 1f + flex * 0.022f
+                    scaleY = 1f + flex * 0.026f
                 }
             }
+            .shadow(
+                elevation = if (colors.isDark) 16.dp else 10.dp,
+                shape = dockShape,
+                ambientColor = Color(0xFF0EA5E9).copy(alpha = 0.24f),
+                spotColor = Color(0xFF0284C7).copy(alpha = 0.20f)
+            )
             .clip(dockShape)
             .background(dockBackgroundColor)
-            .border(0.85.dp, dockBorderBrush, dockShape)
+            .border(1.dp, dockBorderBrush, dockShape)
             .testTag("liquid_glass_dock")
     ) {
 
@@ -756,75 +928,89 @@ private fun LiquidGlassFloatingDock(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 6.dp, vertical = 6.dp)
-                .pointerInput(items.size, isLowPowerMode) {
+                .pointerInput(items.size, isLowPowerMode, hzScale) {
                     val slotPx = (size.width.toFloat() / items.size).coerceAtLeast(1f)
+                    val velocityTracker = VelocityTracker()
+                    val dragFilter = (0.48f / hzScale).coerceIn(0.24f, 0.72f)
                     detectHorizontalDragGestures(
                         onDragStart = { offset ->
                             isDragging = true
+                            velocityTracker.resetTracking()
                             val target = ((offset.x / slotPx) - 0.5f).coerceIn(0f, (items.size - 1).toFloat())
                             scope.launch {
                                 if (!isLowPowerMode) {
                                     launch {
                                         touchFlex.animateTo(
                                             targetValue = 1f,
-                                            animationSpec = spring(dampingRatio = 0.58f, stiffness = 420f)
+                                            animationSpec = spring(dampingRatio = 0.62f, stiffness = 360f)
                                         )
                                     }
                                     launch {
                                         lensLift.animateTo(
                                             targetValue = 1f,
-                                            animationSpec = spring(dampingRatio = 0.62f, stiffness = 380f)
+                                            animationSpec = spring(dampingRatio = 0.66f, stiffness = 330f)
                                         )
                                     }
                                 }
                                 dropletIndex.animateTo(
                                     targetValue = target,
-                                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f)
+                                    animationSpec = spring(dampingRatio = 0.70f, stiffness = 380f)
                                 )
                             }
                         },
                         onHorizontalDrag = { change, dragAmount ->
                             change.consume()
-                            dragVelocityBoostState.floatValue = (abs(dragAmount) / 16f).coerceIn(0f, 1.35f)
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            val instantBoost = (abs(dragAmount) * hzScale / 12f).coerceIn(0f, 1.65f)
+                            dragVelocityBoostState.floatValue =
+                                dragVelocityBoostState.floatValue * (1f - dragFilter) + instantBoost * dragFilter
                             val nextPos = (dropletIndex.value + dragAmount / slotPx)
-                                .coerceIn(0f, (items.size - 1).toFloat())
+                                .coerceIn(-0.14f, (items.size - 0.86f))
                             scope.launch { dropletIndex.snapTo(nextPos) }
                         },
                         onDragEnd = {
                             isDragging = false
                             dragVelocityBoostState.floatValue = 0f
-                            val snappedIndex = dropletIndex.value.roundToInt().coerceIn(0, items.lastIndex)
-                            onSelectTab(items[snappedIndex].tab)
+                            val velocityPxPerSec = velocityTracker.calculateVelocity().x
+                            val velocitySlotsPerSec = (velocityPxPerSec / slotPx).coerceIn(-15f, 15f)
+                            val projectedIndex = (dropletIndex.value + velocitySlotsPerSec * 0.095f)
+                                .roundToInt()
+                                .coerceIn(0, items.lastIndex)
+                            onSelectTab(items[projectedIndex].tab)
                             scope.launch {
                                 launch {
                                     touchFlex.animateTo(
                                         targetValue = 0f,
-                                        animationSpec = spring(dampingRatio = 0.52f, stiffness = 280f)
+                                        animationSpec = spring(dampingRatio = 0.56f, stiffness = 220f)
                                     )
                                 }
                                 launch {
                                     lensLift.animateTo(
                                         targetValue = 0f,
-                                        animationSpec = spring(dampingRatio = 0.54f, stiffness = 220f)
+                                        animationSpec = spring(dampingRatio = 0.56f, stiffness = 175f)
                                     )
                                 }
                                 if (!isLowPowerMode) {
                                     launch {
-                                        dropletSquish.snapTo(0.85f)
+                                        dropletSquish.animateTo(
+                                            targetValue = 0.84f,
+                                            animationSpec = tween(durationMillis = 75)
+                                        )
                                         dropletSquish.animateTo(
                                             targetValue = 0f,
-                                            animationSpec = spring(dampingRatio = 0.42f, stiffness = 240f)
+                                            animationSpec = spring(dampingRatio = 0.36f, stiffness = 185f)
                                         )
                                     }
                                 }
                                 dropletIndex.animateTo(
-                                    targetValue = snappedIndex.toFloat(),
+                                    targetValue = projectedIndex.toFloat(),
+                                    initialVelocity = if (isLowPowerMode) 0f else velocitySlotsPerSec,
                                     animationSpec = if (isLowPowerMode) {
                                         tween(durationMillis = 140)
                                     } else {
                                         spring(
-                                            dampingRatio = 0.58f,
-                                            stiffness = 235f
+                                            dampingRatio = 0.50f,
+                                            stiffness = 170f
                                         )
                                     }
                                 )
@@ -835,17 +1021,17 @@ private fun LiquidGlassFloatingDock(
                             dragVelocityBoostState.floatValue = 0f
                             scope.launch {
                                 launch {
-                                    touchFlex.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = 320f))
+                                    touchFlex.animateTo(0f, spring(dampingRatio = 0.58f, stiffness = 240f))
                                 }
                                 launch {
-                                    lensLift.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = 260f))
+                                    lensLift.animateTo(0f, spring(dampingRatio = 0.58f, stiffness = 200f))
                                 }
                                 dropletIndex.animateTo(
                                     targetValue = selectedIndex.toFloat(),
                                     animationSpec = if (isLowPowerMode) {
                                         tween(durationMillis = 140)
                                     } else {
-                                        spring(dampingRatio = 0.58f, stiffness = 235f)
+                                        spring(dampingRatio = 0.50f, stiffness = 170f)
                                     }
                                 )
                             }
@@ -861,43 +1047,43 @@ private fun LiquidGlassFloatingDock(
                     0f
                 } else {
                     val pos = dropletIndex.value
-                    val vel = (dropletIndex.velocity / 7.5f).coerceIn(-1.5f, 1.5f)
-                    val signedDelta = (selectedIndex.toFloat() - pos).coerceIn(-1.6f, 1.6f)
-                    val motionEnergy = maxOf(abs(signedDelta) * 0.72f, abs(vel) * 0.90f).coerceIn(0f, 1.35f)
-                    (motionEnergy + dragVelocityBoostState.floatValue * 0.60f).coerceIn(0f, 1.40f)
+                    val vel = (dropletIndex.velocity / 5.8f).coerceIn(-1.70f, 1.70f)
+                    val signedDelta = (selectedIndex.toFloat() - pos).coerceIn(-1.75f, 1.75f)
+                    val motionEnergy = maxOf(abs(signedDelta) * 0.88f, abs(vel) * 1.05f).coerceIn(0f, 1.65f)
+                    (motionEnergy + dragVelocityBoostState.floatValue * 0.72f).coerceIn(0f, 1.70f)
                 }
             }
             val computeLift = {
                 if (isLowPowerMode) 0f else lensLift.value.coerceIn(0f, 1f)
             }
 
-            // iPhone dialer Liquid Glass sliding optical lens pill (0 idle CPU/GPU frames)
+            // 8K ultra-stretchable Liquid Glass sliding water droplet (0 idle CPU/GPU frames)
             PureWaterLiquidDroplet(
                 modifier = Modifier
                     .width(slotWidthDp)
                     .fillMaxHeight()
                     .graphicsLayer {
                         val pos = dropletIndex.value
-                        val vel = (dropletIndex.velocity / 7.5f).coerceIn(-1.5f, 1.5f)
-                        val signedDelta = (selectedIndex.toFloat() - pos).coerceIn(-1.6f, 1.6f)
+                        val vel = (dropletIndex.velocity / 5.8f).coerceIn(-1.70f, 1.70f)
+                        val signedDelta = (selectedIndex.toFloat() - pos).coerceIn(-1.75f, 1.75f)
                         val stretch = computeStretch()
                         val lift = computeLift()
                         val squish = if (isLowPowerMode) 0f else dropletSquish.value
                         val dirBias = if (abs(vel) > 0.05f) vel else signedDelta
-                        val pivotX = (0.5f - dirBias.coerceIn(-1f, 1f) * 0.20f).coerceIn(0.28f, 0.72f)
+                        val pivotX = (0.5f - dirBias.coerceIn(-1.2f, 1.2f) * 0.24f).coerceIn(0.20f, 0.80f)
 
                         transformOrigin = TransformOrigin(pivotX, 0.5f)
                         translationX = pos * slotWidthPx
-                        translationY = -lift * 1.4f + squish * 0.6f
-                        // Swells gracefully upward & outward when lifted/dragged like iOS 26 Phone lens
-                        scaleX = 1f + lift * 0.14f + stretch * 0.28f - squish * 0.08f
-                        scaleY = 1f + lift * 0.12f - stretch * 0.06f + squish * 0.07f
-                        rotationZ = if (isLowPowerMode) 0f else signedDelta * 1.6f + vel * 1.1f
-                        cameraDistance = 14f * density.density
+                        translationY = -lift * 1.6f + squish * 0.8f
+                        // Highly elastic Poisson liquid elongation & jelly bounce settle
+                        scaleX = 1f + lift * 0.14f + stretch * 0.38f - squish * 0.14f
+                        scaleY = 1f + lift * 0.10f - stretch * 0.13f + squish * 0.13f
+                        rotationZ = if (isLowPowerMode) 0f else signedDelta * 2.0f + vel * 1.45f
+                        cameraDistance = 16f * density.density
                     },
                 shape = RoundedCornerShape(30.dp),
                 motionPhaseProvider = {
-                    dropletIndex.value * 1.55f + dragVelocityBoostState.floatValue * 1.35f
+                    dropletIndex.value * 1.55f + dragVelocityBoostState.floatValue * 1.25f
                 },
                 stretchProvider = computeStretch,
                 lensLiftProvider = computeLift,
@@ -911,15 +1097,19 @@ private fun LiquidGlassFloatingDock(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 items.forEachIndexed { idx, item ->
-                    val isHighlighted by remember(idx) {
-                        derivedStateOf { abs(dropletIndex.value - idx.toFloat()) < 0.48f }
-                    }
+                    val isSelectedTab = selectedTab == item.tab
                     val interactionSource = remember { MutableInteractionSource() }
-                    val labelColor = when {
-                        isHighlighted -> colors.accentPrimary
-                        colors.isDark -> colors.textSecondary
-                        else -> Color(0xFF1B2B3A)
+                    val dockActiveColor = Color(0xFF007EA3)
+                    val targetLabelColor = if (isSelectedTab) {
+                        dockActiveColor
+                    } else {
+                        Color(0xFF1B2B3A)
                     }
+                    val labelColor by animateColorAsState(
+                        targetValue = targetLabelColor,
+                        animationSpec = tween(durationMillis = 220),
+                        label = "dockLabelColor_${item.tab.route}"
+                    )
 
                     Column(
                         modifier = Modifier
@@ -929,7 +1119,7 @@ private fun LiquidGlassFloatingDock(
                             .clip(RoundedCornerShape(28.dp))
                             .clickable(
                                 interactionSource = interactionSource,
-                                indication = ripple(color = colors.accentPrimary.copy(alpha = 0.20f)),
+                                indication = ripple(color = dockActiveColor.copy(alpha = 0.20f)),
                                 onClick = { onSelectTab(item.tab) }
                             )
                             .testTag("nav_tab_${item.tab.route}"),
@@ -938,7 +1128,8 @@ private fun LiquidGlassFloatingDock(
                     ) {
                         Box(
                             modifier = Modifier.graphicsLayer {
-                                val prox = (1f - abs(dropletIndex.value - idx.toFloat())).coerceIn(0f, 1f)
+                                val rawProx = (1f - abs(dropletIndex.value - idx.toFloat())).coerceIn(0f, 1f)
+                                val prox = rawProx * rawProx * (3f - 2f * rawProx)
                                 val lift = if (isLowPowerMode) 0f else lensLift.value
                                 val lensMagnify = 0.96f + prox * (0.16f + 0.08f * lift)
                                 scaleX = lensMagnify
@@ -950,7 +1141,7 @@ private fun LiquidGlassFloatingDock(
                             Dock3DIcon(
                                 icon = item.icon,
                                 contentDescription = stringResource(item.labelRes),
-                                isActive = isHighlighted,
+                                isActive = isSelectedTab,
                                 size = 22.dp
                             )
                             if (item.tab == MainTab.DOWNLOADS && (downloadCount > 0 || isDownloading)) {
@@ -977,7 +1168,8 @@ private fun LiquidGlassFloatingDock(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.graphicsLayer {
-                                val prox = (1f - abs(dropletIndex.value - idx.toFloat())).coerceIn(0f, 1f)
+                                val rawProx = (1f - abs(dropletIndex.value - idx.toFloat())).coerceIn(0f, 1f)
+                                val prox = rawProx * rawProx * (3f - 2f * rawProx)
                                 val lift = if (isLowPowerMode) 0f else lensLift.value
                                 val textMagnify = 1f + prox * (0.04f + 0.05f * lift)
                                 scaleX = textMagnify
@@ -1002,14 +1194,18 @@ private fun Dock3DIcon(
     isActive: Boolean,
     size: Dp = 22.dp
 ) {
-    val colors = AuraGlassTheme.colors
-    val primaryColor = when {
-        isActive -> colors.accentPrimary
-        colors.isDark -> Color(0xFFE4ECF5)
-        else -> Color(0xFF1E3245)
+    val targetPrimaryColor = if (isActive) {
+        Color(0xFF007EA3)
+    } else {
+        Color(0xFF1E3245)
     }
-    val extrudeColor = lerp(primaryColor, Color.Black, if (colors.isDark) 0.52f else 0.40f)
-    val shadowColor = Color.Black.copy(alpha = if (colors.isDark) 0.72f else 0.24f)
+    val primaryColor by animateColorAsState(
+        targetValue = targetPrimaryColor,
+        animationSpec = tween(durationMillis = 220),
+        label = "dock3dIconColor"
+    )
+    val extrudeColor = lerp(primaryColor, Color.Black, 0.36f)
+    val shadowColor = Color.Black.copy(alpha = 0.20f)
 
     Box(
         modifier = Modifier.size(size + 9.dp),
@@ -1078,6 +1274,8 @@ private fun GlassSideNavigationRail(
         }.getOrDefault(false)
     }
     val isLowPowerMode = ecoMode || isSystemPowerSaver
+    val displayRefreshHz = LocalDisplayRefreshHz.current
+    val hzScale = (displayRefreshHz / 120f).coerceIn(0.5f, 1.6f)
 
     LaunchedEffect(selectedIndex, isDragging, isResumed, isLowPowerMode) {
         if (!isResumed) {
@@ -1093,32 +1291,30 @@ private fun GlassSideNavigationRail(
                     animationSpec = tween(durationMillis = 140)
                 )
             } else {
-                launch {
-                    dropletSquish.snapTo(1f)
-                    dropletSquish.animateTo(
-                        targetValue = 0f,
-                        animationSpec = spring(dampingRatio = 0.30f, stiffness = 225f)
-                    )
+                val jumping = abs(selectedIndex.toFloat() - dropletIndex.value) > 0.08f
+                if (jumping) {
+                    launch {
+                        dropletSquish.animateTo(
+                            targetValue = 0.86f,
+                            animationSpec = tween(durationMillis = 75)
+                        )
+                        dropletSquish.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(dampingRatio = 0.36f, stiffness = 185f)
+                        )
+                    }
                 }
                 dropletIndex.animateTo(
                     targetValue = selectedIndex.toFloat(),
-                    animationSpec = spring(dampingRatio = 0.44f, stiffness = 175f)
+                    animationSpec = spring(dampingRatio = 0.50f, stiffness = 170f)
                 )
             }
         }
     }
 
     val railShape = RoundedCornerShape(28.dp)
-    val railBackgroundColor = if (colors.isDark) {
-        Color.Black.copy(alpha = 0.85f)
-    } else {
-        Color.White.copy(alpha = 0.22f)
-    }
-    val railBorderColor = if (colors.isDark) {
-        Color(0xFF1F1F24).copy(alpha = 0.45f)
-    } else {
-        Color(0xFF38BDF8).copy(alpha = 0.30f)
-    }
+    val railBackgroundColor = Color.White
+    val railBorderColor = Color(0xFFBAE6FD).copy(alpha = 0.85f)
     Box(
         modifier = Modifier
             .fillMaxHeight()
@@ -1126,55 +1322,75 @@ private fun GlassSideNavigationRail(
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(vertical = 12.dp, horizontal = 10.dp)
+            .shadow(
+                elevation = if (colors.isDark) 14.dp else 8.dp,
+                shape = railShape,
+                ambientColor = Color(0xFF0EA5E9).copy(alpha = 0.22f),
+                spotColor = Color(0xFF0284C7).copy(alpha = 0.18f)
+            )
             .clip(railShape)
             .background(railBackgroundColor)
-            .border(0.8.dp, railBorderColor, railShape)
+            .border(1.dp, railBorderColor, railShape)
     ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 6.dp, vertical = 14.dp)
-                .pointerInput(items.size, isLowPowerMode) {
+                .pointerInput(items.size, isLowPowerMode, hzScale) {
                     val slotPx = (size.height.toFloat() / items.size).coerceAtLeast(1f)
+                    val velocityTracker = VelocityTracker()
+                    val dragFilter = (0.48f / hzScale).coerceIn(0.24f, 0.72f)
                     detectVerticalDragGestures(
                         onDragStart = { offset ->
                             isDragging = true
+                            velocityTracker.resetTracking()
                             val target = ((offset.y / slotPx) - 0.5f).coerceIn(0f, (items.size - 1).toFloat())
                             scope.launch {
                                 dropletIndex.animateTo(
                                     targetValue = target,
-                                    animationSpec = spring(dampingRatio = 0.75f, stiffness = 460f)
+                                    animationSpec = spring(dampingRatio = 0.70f, stiffness = 380f)
                                 )
                             }
                         },
                         onVerticalDrag = { change, dragAmount ->
                             change.consume()
-                            dragVelocityBoostState.floatValue = (abs(dragAmount) / 18f).coerceIn(0f, 1.35f)
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            val instantBoost = (abs(dragAmount) * hzScale / 12f).coerceIn(0f, 1.65f)
+                            dragVelocityBoostState.floatValue =
+                                dragVelocityBoostState.floatValue * (1f - dragFilter) + instantBoost * dragFilter
                             val nextPos = (dropletIndex.value + dragAmount / slotPx)
-                                .coerceIn(0f, (items.size - 1).toFloat())
+                                .coerceIn(-0.14f, (items.size - 0.86f))
                             scope.launch { dropletIndex.snapTo(nextPos) }
                         },
                         onDragEnd = {
                             isDragging = false
                             dragVelocityBoostState.floatValue = 0f
-                            val snappedIndex = dropletIndex.value.roundToInt().coerceIn(0, items.lastIndex)
-                            onSelectTab(items[snappedIndex].tab)
+                            val velocityPxPerSec = velocityTracker.calculateVelocity().y
+                            val velocitySlotsPerSec = (velocityPxPerSec / slotPx).coerceIn(-15f, 15f)
+                            val projectedIndex = (dropletIndex.value + velocitySlotsPerSec * 0.095f)
+                                .roundToInt()
+                                .coerceIn(0, items.lastIndex)
+                            onSelectTab(items[projectedIndex].tab)
                             scope.launch {
                                 if (!isLowPowerMode) {
                                     launch {
-                                        dropletSquish.snapTo(1f)
+                                        dropletSquish.animateTo(
+                                            targetValue = 0.84f,
+                                            animationSpec = tween(durationMillis = 75)
+                                        )
                                         dropletSquish.animateTo(
                                             targetValue = 0f,
-                                            animationSpec = spring(dampingRatio = 0.30f, stiffness = 225f)
+                                            animationSpec = spring(dampingRatio = 0.36f, stiffness = 185f)
                                         )
                                     }
                                 }
                                 dropletIndex.animateTo(
-                                    targetValue = snappedIndex.toFloat(),
+                                    targetValue = projectedIndex.toFloat(),
+                                    initialVelocity = if (isLowPowerMode) 0f else velocitySlotsPerSec,
                                     animationSpec = if (isLowPowerMode) {
                                         tween(durationMillis = 140)
                                     } else {
-                                        spring(dampingRatio = 0.44f, stiffness = 175f)
+                                        spring(dampingRatio = 0.50f, stiffness = 170f)
                                     }
                                 )
                             }
@@ -1188,7 +1404,7 @@ private fun GlassSideNavigationRail(
                                     animationSpec = if (isLowPowerMode) {
                                         tween(durationMillis = 140)
                                     } else {
-                                        spring(dampingRatio = 0.44f, stiffness = 175f)
+                                        spring(dampingRatio = 0.50f, stiffness = 170f)
                                     }
                                 )
                             }
@@ -1203,10 +1419,10 @@ private fun GlassSideNavigationRail(
                     0f
                 } else {
                     val pos = dropletIndex.value
-                    val vel = (dropletIndex.velocity / 8.5f).coerceIn(-1.6f, 1.6f)
-                    val signedDelta = (selectedIndex.toFloat() - pos).coerceIn(-1.8f, 1.8f)
-                    val motionEnergy = maxOf(abs(signedDelta) * 0.85f, abs(vel) * 0.92f).coerceIn(0f, 1.45f)
-                    (motionEnergy + dragVelocityBoostState.floatValue * 0.65f).coerceIn(0f, 1.45f)
+                    val vel = (dropletIndex.velocity / 5.8f).coerceIn(-1.70f, 1.70f)
+                    val signedDelta = (selectedIndex.toFloat() - pos).coerceIn(-1.75f, 1.75f)
+                    val motionEnergy = maxOf(abs(signedDelta) * 0.88f, abs(vel) * 1.05f).coerceIn(0f, 1.65f)
+                    (motionEnergy + dragVelocityBoostState.floatValue * 0.72f).coerceIn(0f, 1.70f)
                 }
             }
 
@@ -1216,22 +1432,22 @@ private fun GlassSideNavigationRail(
                     .height(slotHeightDp)
                     .graphicsLayer {
                         val pos = dropletIndex.value
-                        val vel = (dropletIndex.velocity / 7.5f).coerceIn(-1.5f, 1.5f)
-                        val signedDelta = (selectedIndex.toFloat() - pos).coerceIn(-1.6f, 1.6f)
+                        val vel = (dropletIndex.velocity / 5.8f).coerceIn(-1.70f, 1.70f)
+                        val signedDelta = (selectedIndex.toFloat() - pos).coerceIn(-1.75f, 1.75f)
                         val stretch = computeStretch()
                         val squish = if (isLowPowerMode) 0f else dropletSquish.value
                         val dirBias = if (abs(vel) > 0.05f) vel else signedDelta
-                        val pivotY = (0.5f - dirBias.coerceIn(-1f, 1f) * 0.20f).coerceIn(0.28f, 0.72f)
+                        val pivotY = (0.5f - dirBias.coerceIn(-1.2f, 1.2f) * 0.24f).coerceIn(0.20f, 0.80f)
 
                         transformOrigin = TransformOrigin(0.5f, pivotY)
                         translationY = pos * slotHeightPx
-                        scaleY = 1f + stretch * 0.28f - squish * 0.08f
-                        scaleX = 1f + (if (isDragging) 0.12f else 0f) - stretch * 0.05f + squish * 0.07f
-                        cameraDistance = 14f * density.density
+                        scaleY = 1f + stretch * 0.38f - squish * 0.14f
+                        scaleX = 1f + (if (isDragging) 0.14f else 0f) - stretch * 0.13f + squish * 0.13f
+                        cameraDistance = 16f * density.density
                     },
                 shape = RoundedCornerShape(18.dp),
                 motionPhaseProvider = {
-                    dropletIndex.value * 1.55f + dragVelocityBoostState.floatValue * 1.35f
+                    dropletIndex.value * 1.55f + dragVelocityBoostState.floatValue * 1.25f
                 },
                 stretchProvider = computeStretch,
                 lensLiftProvider = { if (isDragging) 1f else computeStretch().coerceIn(0f, 0.85f) },
@@ -1245,14 +1461,18 @@ private fun GlassSideNavigationRail(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 items.forEachIndexed { idx, item ->
-                    val isHighlighted by remember(idx) {
-                        derivedStateOf { abs(dropletIndex.value - idx.toFloat()) < 0.45f }
+                    val isSelectedTab = selectedTab == item.tab
+                    val dockActiveColor = Color(0xFF007EA3)
+                    val targetLabelColor = if (isSelectedTab) {
+                        dockActiveColor
+                    } else {
+                        Color(0xFF1B2B3A)
                     }
-                    val labelColor = when {
-                        isHighlighted -> colors.accentPrimary
-                        colors.isDark -> colors.textSecondary
-                        else -> Color(0xFF1B2B3A)
-                    }
+                    val labelColor by animateColorAsState(
+                        targetValue = targetLabelColor,
+                        animationSpec = tween(durationMillis = 220),
+                        label = "railLabelColor_${item.tab.route}"
+                    )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1261,7 +1481,7 @@ private fun GlassSideNavigationRail(
                             .clip(RoundedCornerShape(18.dp))
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
-                                indication = ripple(color = colors.accentPrimary.copy(alpha = 0.22f)),
+                                indication = ripple(color = dockActiveColor.copy(alpha = 0.22f)),
                                 onClick = { onSelectTab(item.tab) }
                             )
                             .testTag("rail_tab_${item.tab.route}"),
@@ -1271,11 +1491,20 @@ private fun GlassSideNavigationRail(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Box(contentAlignment = Alignment.TopEnd) {
+                            Box(
+                                modifier = Modifier.graphicsLayer {
+                                    val rawProx = (1f - abs(dropletIndex.value - idx.toFloat())).coerceIn(0f, 1f)
+                                    val prox = rawProx * rawProx * (3f - 2f * rawProx)
+                                    val lensMagnify = 0.96f + prox * 0.16f
+                                    scaleX = lensMagnify
+                                    scaleY = lensMagnify
+                                },
+                                contentAlignment = Alignment.TopEnd
+                            ) {
                                 Dock3DIcon(
                                     icon = item.icon,
                                     contentDescription = stringResource(item.labelRes),
-                                    isActive = isHighlighted,
+                                    isActive = isSelectedTab,
                                     size = 22.dp
                                 )
                                 if (item.tab == MainTab.DOWNLOADS && (downloadCount > 0 || isDownloading)) {

@@ -17,7 +17,14 @@ object TrackSourceType {
     const val CUSTOM_URL = "CUSTOM_URL"
 }
 
-@Entity(tableName = "tracks")
+@Entity(
+    tableName = "tracks",
+    indices = [
+        Index("lastPlayedAt"),
+        Index("localFilePath"),
+        Index("addedAt")
+    ]
+)
 data class TrackEntity(
     @PrimaryKey val id: String,
     val title: String,

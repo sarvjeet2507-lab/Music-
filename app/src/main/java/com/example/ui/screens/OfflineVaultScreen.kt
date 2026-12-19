@@ -70,7 +70,7 @@ fun OfflineVaultScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item(key = "vault_header") {
+        item(key = "vault_header", contentType = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -103,14 +103,14 @@ fun OfflineVaultScreen(
 
         // Active In-Progress Downloads Section
         if (activeDownloads.isNotEmpty()) {
-            item(key = "active_downloads_header") {
+            item(key = "active_downloads_header", contentType = "section_header") {
                 Text(
                     text = "Downloading Now (${activeDownloads.size})",
                     style = MaterialTheme.typography.titleLarge,
                     color = colors.accentPrimary
                 )
             }
-            items(activeDownloads, key = { "dl_${it.first.id}" }) { (track, progress) ->
+            items(activeDownloads, key = { "dl_${it.first.id}" }, contentType = { "active_download" }) { (track, progress) ->
                 GlassPanel(
                     shape = RoundedCornerShape(22.dp),
                     tintColor = colors.glassMedium,
@@ -162,7 +162,7 @@ fun OfflineVaultScreen(
         }
 
         // Quick Action Bar for Download List
-        item(key = "download_actions_card") {
+        item(key = "download_actions_card", contentType = "actions_card") {
             GlassPanel(
                 shape = RoundedCornerShape(26.dp),
                 tintColor = colors.glassMedium,
@@ -286,7 +286,7 @@ fun OfflineVaultScreen(
         }
 
         // Downloaded & Local Tracks List
-        item(key = "offline_list_header") {
+        item(key = "offline_list_header", contentType = "section_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -308,7 +308,7 @@ fun OfflineVaultScreen(
         }
 
         if (offlineTracks.isEmpty()) {
-            item(key = "offline_empty") {
+            item(key = "offline_empty", contentType = "empty_state") {
                 GlassPanel(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(24.dp),
@@ -341,7 +341,11 @@ fun OfflineVaultScreen(
                 }
             }
         } else {
-            itemsIndexed(offlineTracks, key = { _, t -> t.id }) { index, track ->
+            itemsIndexed(
+                items = offlineTracks,
+                key = { _, t -> t.id },
+                contentType = { _, _ -> "track_row" }
+            ) { index, track ->
                 val isActive = uiState.playback.currentTrack?.id == track.id
                 GlassTrackRow(
                     track = track,
@@ -349,7 +353,6 @@ fun OfflineVaultScreen(
                     isPlaying = isActive && uiState.playback.showPauseButton,
                     ecoMode = uiState.settings.ecoBatteryMode,
                     downloadProgress = null,
-                    activePositionMs = uiState.playback.positionMs,
                     activeDurationMs = uiState.playback.durationMs,
                     onPlayClick = { onPlayTracks(offlineTracks, index, null, "Download List") },
                     onDownloadClick = {},

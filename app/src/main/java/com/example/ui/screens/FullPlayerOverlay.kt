@@ -50,9 +50,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,12 +63,57 @@ import com.example.ui.components.DynamicAuraBackground
 import com.example.ui.components.GlassCircleIconButton
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.GlassSeekBar
+import com.example.ui.components.LocalPlaybackPositionMsState
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.formatTimeMs
 import com.example.ui.theme.AuraGlassTheme
 import com.example.ui.theme.AuraIcons
 import com.example.ui.theme.auraPaletteForKey
 import com.example.ui.viewmodel.MusicUiState
+
+@Composable
+private fun LiveFullPlayerSeekSection(
+    durationMs: Long,
+    onSeekToFraction: (Float) -> Unit
+) {
+    val colors = AuraGlassTheme.colors
+    val posState = LocalPlaybackPositionMsState.current
+    val posMs = posState.value
+    val remainingMs = (durationMs - posMs).coerceAtLeast(0L)
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        GlassSeekBar(
+            progress = 0f,
+            progressProvider = {
+                if (durationMs > 0L) (posState.value.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+            },
+            onSeek = onSeekToFraction,
+            activeStart = colors.accentPrimary,
+            activeEnd = colors.accentCoral,
+            modifier = Modifier.testTag("full_player_seekbar")
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = formatTimeMs(posMs),
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.textSecondary
+            )
+            Text(
+                text = "-${formatTimeMs(remainingMs)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textMuted
+            )
+            Text(
+                text = formatTimeMs(durationMs),
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.textSecondary
+            )
+        }
+    }
+}
 
 @Composable
 fun FullPlayerOverlay(
@@ -103,7 +148,7 @@ fun FullPlayerOverlay(
         }
     }
 
-    val artScale by animateFloatAsState(
+    val artScaleState = animateFloatAsState(
         targetValue = if (playback.showPauseButton) 1.0f else 0.93f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -217,7 +262,11 @@ fun FullPlayerOverlay(
                             .widthIn(max = 310.dp)
                             .fillMaxWidth(0.84f)
                             .aspectRatio(1f)
-                            .scale(artScale)
+                            .graphicsLayer {
+                                val s = artScaleState.value
+                                scaleX = s
+                                scaleY = s
+                            }
                             .then(
                                 if (!colors.isDark) {
                                     Modifier.shadow(
@@ -286,35 +335,10 @@ fun FullPlayerOverlay(
                     }
 
                     // Seekbar + Exact Song Timing (Elapsed / Remaining / Total)
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        GlassSeekBar(
-                            progress = playback.progressFraction,
-                            onSeek = onSeekToFraction,
-                            activeStart = colors.accentPrimary,
-                            activeEnd = colors.accentCoral,
-                            modifier = Modifier.testTag("full_player_seekbar")
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = formatTimeMs(playback.positionMs),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.textSecondary
-                            )
-                            Text(
-                                text = "-${formatTimeMs(playback.trackRemainingMs)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.textMuted
-                            )
-                            Text(
-                                text = formatTimeMs(playback.durationMs),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.textSecondary
-                            )
-                        }
-                    }
+                    LiveFullPlayerSeekSection(
+                        durationMs = playback.durationMs,
+                        onSeekToFraction = onSeekToFraction
+                    )
 
                     // Primary Transport Controls
                     Row(
@@ -343,6 +367,9 @@ fun FullPlayerOverlay(
                             modifier = Modifier.testTag("full_player_prev_button")
                         )
 
+                        val playBtnBrush = remember(colors.accentPrimary, colors.accentEmerald) {
+                            Brush.linearGradient(listOf(colors.accentPrimary, colors.accentEmerald))
+                        }
                         Box(
                             modifier = Modifier
                                 .size(76.dp)
@@ -357,9 +384,7 @@ fun FullPlayerOverlay(
                                     } else Modifier
                                 )
                                 .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(listOf(colors.accentPrimary, colors.accentEmerald))
-                                )
+                                .background(playBtnBrush)
                                 .clickable(onClick = onTogglePlayPause)
                                 .testTag("full_player_play_pause_button"),
                             contentAlignment = Alignment.Center
@@ -573,7 +598,11 @@ fun FullPlayerOverlay(
                     LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        itemsIndexed(playback.queue, key = { idx, t -> "${t.id}_$idx" }) { index, qTrack ->
+                        itemsIndexed(
+                            items = playback.queue,
+                            key = { idx, t -> "${t.id}_$idx" },
+                            contentType = { _, _ -> "queue_track" }
+                        ) { index, qTrack ->
                             val isCurrent = index == playback.currentIndex
                             val displayDurMs = if (isCurrent && playback.durationMs > 1_000L) {
                                 playback.durationMs

@@ -160,6 +160,10 @@ class AuraMusicWidgetProvider : AppWidgetProvider() {
             force: Boolean = false
         ) {
             val appContext = context.applicationContext
+            val mgr = AppWidgetManager.getInstance(appContext)
+            val ids = mgr.getAppWidgetIds(ComponentName(appContext, AuraMusicWidgetProvider::class.java))
+            if (!force && ids.isEmpty()) return
+
             val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val resolvedTitle = track?.title?.takeIf { it.isNotBlank() }
                 ?: prefs.getString(KEY_TITLE, null)
@@ -179,6 +183,13 @@ class AuraMusicWidgetProvider : AppWidgetProvider() {
                 ?: prefs.getLong(KEY_DURATION_MS, 0L)
             val resolvedPos = positionMs.coerceAtLeast(0L)
 
+            val signature = "$resolvedTitle|$resolvedArtist|$resolvedArtUrl|$resolvedLocalKey|$isPlaying"
+            val now = System.currentTimeMillis()
+            val signatureChanged = signature != lastDispatchedSignature
+            if (!force && !signatureChanged && (!isPlaying || (now - lastProgressPushMs) < 20_000L)) {
+                return
+            }
+
             prefs.edit()
                 .putString(KEY_TRACK_ID, track?.id ?: prefs.getString(KEY_TRACK_ID, "").orEmpty())
                 .putString(KEY_TITLE, resolvedTitle)
@@ -191,18 +202,10 @@ class AuraMusicWidgetProvider : AppWidgetProvider() {
                 .putLong(KEY_DURATION_MS, resolvedDuration)
                 .apply()
 
-            val signature = "$resolvedTitle|$resolvedArtist|$resolvedArtUrl|$resolvedLocalKey|$isPlaying"
-            val now = System.currentTimeMillis()
-            val signatureChanged = signature != lastDispatchedSignature
-            if (!force && !signatureChanged && (!isPlaying || (now - lastProgressPushMs) < 20_000L)) {
-                return
-            }
+            if (ids.isEmpty()) return
+
             lastDispatchedSignature = signature
             lastProgressPushMs = now
-
-            val mgr = AppWidgetManager.getInstance(appContext)
-            val ids = mgr.getAppWidgetIds(ComponentName(appContext, AuraMusicWidgetProvider::class.java))
-            if (ids.isEmpty()) return
 
             activeUpdateJob?.cancel()
             activeUpdateJob = scope.launch {

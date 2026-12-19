@@ -84,6 +84,9 @@ class AuraPlayerController(
     private val _playbackState = MutableStateFlow(PlaybackState())
     val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
 
+    private val _livePositionMs = MutableStateFlow(0L)
+    val livePositionMs: StateFlow<Long> = _livePositionMs.asStateFlow()
+
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) {
@@ -319,6 +322,7 @@ class AuraPlayerController(
             albumTitle = activeAlbumTitle
         )
 
+        _livePositionMs.value = clampedPos
         _playbackState.update { current ->
             current.copy(
                 currentTrack = activeTrack,
@@ -379,11 +383,11 @@ class AuraPlayerController(
 
     private fun persistSnapshotIfReady(force: Boolean) {
         val now = System.currentTimeMillis()
-        if (!force && now - lastSnapshotPersistMs < 4_000L) return
+        if (!force && now - lastSnapshotPersistMs < 12_000L) return
         val state = _playbackState.value
         val track = state.currentTrack ?: return
         val controllerPos = mediaController?.takeIf { it.mediaItemCount > 0 }?.currentPosition?.coerceAtLeast(0L)
-        val posMs = controllerPos ?: state.positionMs.coerceAtLeast(0L)
+        val posMs = controllerPos ?: _livePositionMs.value.coerceAtLeast(state.positionMs).coerceAtLeast(0L)
         val queue = currentQueue.ifEmpty { listOf(track) }
         lastSnapshotPersistMs = now
         onPlaybackSnapshotChanged(track, queue, posMs, activeAlbumTitle ?: state.activeAlbumTitle)
@@ -482,10 +486,15 @@ class AuraPlayerController(
             } else {
                 TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
             }
+            val currentParams = controller.trackSelectionParameters
+            val videoDisabled = C.TRACK_TYPE_VIDEO in currentParams.disabledTrackTypes
+            if (videoDisabled && currentParams.audioOffloadPreferences.audioOffloadMode == mode) {
+                return
+            }
             val prefs = TrackSelectionParameters.AudioOffloadPreferences.Builder()
                 .setAudioOffloadMode(mode)
                 .build()
-            controller.trackSelectionParameters = controller.trackSelectionParameters
+            controller.trackSelectionParameters = currentParams
                 .buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
                 .setAudioOffloadPreferences(prefs)
@@ -768,6 +777,7 @@ class AuraPlayerController(
         ensureRestoredQueueLoaded(controller)
         val safePos = positionMs.coerceAtLeast(0L)
         controller.seekTo(safePos)
+        _livePositionMs.value = safePos
         _playbackState.update { it.copy(positionMs = safePos) }
         persistSnapshotIfReady(force = true)
     }
@@ -967,14 +977,16 @@ class AuraPlayerController(
         val controllerPos = controller.currentPosition.coerceAtLeast(0L)
         val isIdleRestored = controller.playbackState == Player.STATE_IDLE && !controller.playWhenReady
 
+        val resolvedPos = if (isIdleRestored && controllerPos == 0L &&
+            _playbackState.value.currentTrack?.id == resolvedTrack?.id && _playbackState.value.positionMs > 0L
+        ) {
+            _playbackState.value.positionMs
+        } else {
+            controllerPos
+        }
+        _livePositionMs.value = resolvedPos
+
         _playbackState.update { current ->
-            val resolvedPos = if (isIdleRestored && controllerPos == 0L &&
-                current.currentTrack?.id == resolvedTrack?.id && current.positionMs > 0L
-            ) {
-                current.positionMs
-            } else {
-                controllerPos
-            }
             current.copy(
                 currentTrack = resolvedTrack,
                 activeAlbumTitle = activeAlbumTitle ?: resolvedTrack?.album,
@@ -1010,7 +1022,7 @@ class AuraPlayerController(
             context = context,
             track = stateSnapshot.currentTrack,
             isPlaying = stateSnapshot.isPlaying || (stateSnapshot.isPlayRequested && stateSnapshot.isBuffering),
-            positionMs = stateSnapshot.positionMs,
+            positionMs = resolvedPos,
             durationMs = stateSnapshot.durationMs,
             force = false
         )
@@ -1026,19 +1038,19 @@ class AuraPlayerController(
                     val c = mediaController ?: break
                     val playingNow = c.isPlaying || (c.playWhenReady && c.playbackState == Player.STATE_READY)
                     if (!playingNow || !isForegroundUiActive) break
+                    val pos = c.currentPosition.coerceAtLeast(0L)
+                    if (_livePositionMs.value != pos) {
+                        _livePositionMs.value = pos
+                    }
                     val rawDur = c.duration
                     val dur = rawDur.takeIf { it > 1_000L }
                         ?: _playbackState.value.currentTrack?.durationMs
                         ?: 0L
-                    _playbackState.update {
-                        it.copy(
-                            positionMs = c.currentPosition.coerceAtLeast(0L),
-                            durationMs = dur
-                        )
+                    if (dur > 0L && _playbackState.value.durationMs != dur) {
+                        _playbackState.update { it.copy(durationMs = dur) }
                     }
                     persistSnapshotIfReady(force = false)
-                    // Smooth 450ms cadence so every single song's elapsed time ticks cleanly without skipping seconds
-                    delay(if (ecoBatteryMode) 500L else 350L)
+                    delay(if (ecoBatteryMode) 800L else 500L)
                 }
             }
         } else if (!shouldPoll) {

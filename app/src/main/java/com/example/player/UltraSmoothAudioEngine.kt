@@ -266,6 +266,20 @@ class UltraSmoothAudioEngine {
         }
     }
 
+    fun setActive(active: Boolean) {
+        if (!active) {
+            runCatching { equalizer?.enabled = false }
+            runCatching { bassBoost?.enabled = false }
+            runCatching { virtualizer?.enabled = false }
+            runCatching { loudnessEnhancer?.enabled = false }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                runCatching { dynamicsProcessing?.enabled = false }
+            }
+        } else {
+            applyProfile(currentProfile, currentDolbyAtmos)
+        }
+    }
+
     fun release() {
         runCatching { equalizer?.release() }
         runCatching { bassBoost?.release() }

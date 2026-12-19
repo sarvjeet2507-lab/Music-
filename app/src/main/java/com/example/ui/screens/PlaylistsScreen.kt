@@ -405,7 +405,11 @@ private fun PlaylistsListContent(
                 }
             }
         } else {
-            items(playlists, key = { it.playlist.id }) { item ->
+            items(
+                items = playlists,
+                key = { it.playlist.id },
+                contentType = { "playlist_card" }
+            ) { item ->
                 val palette = auraPaletteForKey(item.playlist.accentKey, isDark = colors.isDark)
                 val offlineCount = item.tracks.count { it.isOfflineAvailable }
                 val coverTrack = item.tracks.firstOrNull()
@@ -1041,7 +1045,11 @@ private fun PlaylistDetailContent(
                 }
             }
         } else {
-            itemsIndexed(playlistWithTracks.tracks, key = { _, t -> t.id }) { index, track ->
+            itemsIndexed(
+                items = playlistWithTracks.tracks,
+                key = { _, t -> t.id },
+                contentType = { _, _ -> if (isSelectMode) "selectable_track" else "track_row" }
+            ) { index, track ->
                 if (isSelectMode) {
                     val isSelected = track.id in selectedTrackIds
                     SelectablePlaylistTrackRow(
@@ -1065,7 +1073,6 @@ private fun PlaylistDetailContent(
                         isPlaying = isActive && uiState.playback.showPauseButton,
                         ecoMode = uiState.settings.ecoBatteryMode,
                         downloadProgress = uiState.downloadProgress[track.id],
-                        activePositionMs = uiState.playback.positionMs,
                         activeDurationMs = uiState.playback.durationMs,
                         onPlayClick = { onPlayTrackAt(index) },
                         onDownloadClick = { onDownloadTrack(track) },

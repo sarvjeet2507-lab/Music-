@@ -140,7 +140,7 @@ fun SearchScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item(key = "search_header") {
+        item(key = "search_header", contentType = "header") {
             Text(
                 text = stringResource(R.string.search_screen_title),
                 style = MaterialTheme.typography.displaySmall,
@@ -149,7 +149,7 @@ fun SearchScreen(
         }
 
         // Water Liquid Glass Search Input
-        item(key = "search_input_bar") {
+        item(key = "search_input_bar", contentType = "search_input") {
             GlassPanel(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -229,9 +229,9 @@ fun SearchScreen(
         }
 
         // Quick Search Suggestion Pills
-        item(key = "quick_search_pills") {
+        item(key = "quick_search_pills", contentType = "quick_pills") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(QUICK_SEARCH_TAGS, key = { it }) { tag ->
+                items(QUICK_SEARCH_TAGS, key = { it }, contentType = { "quick_tag" }) { tag ->
                     val selected = uiState.searchQuery.equals(tag, ignoreCase = true)
                     GlassPanel(
                         shape = RoundedCornerShape(18.dp),
@@ -253,7 +253,7 @@ fun SearchScreen(
 
         if (uiState.searchQuery.isBlank()) {
             // Compact Circular Top Singers & Artists Profile Strip
-            item(key = "search_top_singers_header") {
+            item(key = "search_top_singers_header", contentType = "section_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -309,9 +309,9 @@ fun SearchScreen(
                 }
             }
 
-            item(key = "search_singer_group_filters") {
+            item(key = "search_singer_group_filters", contentType = "singer_groups") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(SingerGroup.entries, key = { it.name }) { group ->
+                    items(SingerGroup.entries, key = { it.name }, contentType = { "singer_group_chip" }) { group ->
                         val selected = uiState.selectedSingerGroup == group
                         GlassPanel(
                             shape = CircleShape,
@@ -335,10 +335,14 @@ fun SearchScreen(
                 }
             }
 
-            item(key = "search_all_singers_carousel") {
+            item(key = "search_all_singers_carousel", contentType = "artists_row") {
                 val openInLofiMode = uiState.selectedSingerGroup == SingerGroup.LOFI
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(uiState.featuredSingersForGroup, key = { "srch_hub_${it.id}" }) { artist ->
+                    items(
+                        items = uiState.featuredSingersForGroup,
+                        key = { "srch_hub_${it.id}" },
+                        contentType = { "artist_avatar" }
+                    ) { artist ->
                         ArtistAvatarCard(
                             artist = artist,
                             onClick = { onOpenArtist(artist, openInLofiMode) }
@@ -472,7 +476,7 @@ fun SearchScreen(
             }
 
             if (recentlyPlayed.isEmpty()) {
-                item(key = "recent_play_empty") {
+                item(key = "recent_play_empty", contentType = "empty_state") {
                     GlassPanel(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp),
@@ -488,7 +492,11 @@ fun SearchScreen(
                 }
             } else {
                 val recentList = recentlyPlayed.take(15)
-                itemsIndexed(recentList, key = { _, t -> "recent_played_${t.id}" }) { index, track ->
+                itemsIndexed(
+                    items = recentList,
+                    key = { _, t -> "recent_played_${t.id}" },
+                    contentType = { _, _ -> "track_row" }
+                ) { index, track ->
                     val isActive = uiState.playback.currentTrack?.id == track.id
                     GlassTrackRow(
                         track = track,
@@ -500,7 +508,6 @@ fun SearchScreen(
                         onDownloadClick = { onDownloadTrack(track) },
                         onAddToPlaylistClick = { onAddToPlaylistClick(track) },
                         onToggleFavoriteClick = { onToggleFavorite(track) },
-                        activePositionMs = uiState.playback.positionMs,
                         activeDurationMs = uiState.playback.durationMs
                     )
                 }
@@ -575,7 +582,7 @@ fun SearchScreen(
             }
 
             if (tracks.isEmpty() && !uiState.isSearchingOnline) {
-                item(key = "search_empty") {
+                item(key = "search_empty", contentType = "empty_state") {
                     GlassPanel(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(24.dp),
@@ -608,7 +615,11 @@ fun SearchScreen(
                     }
                 }
             } else {
-                itemsIndexed(tracks, key = { _, t -> "srch_${t.id}" }) { index, track ->
+                itemsIndexed(
+                    items = tracks,
+                    key = { _, t -> "srch_${t.id}" },
+                    contentType = { _, _ -> "track_row" }
+                ) { index, track ->
                     val isActive = uiState.playback.currentTrack?.id == track.id
                     GlassTrackRow(
                         track = track,
@@ -620,7 +631,6 @@ fun SearchScreen(
                         onDownloadClick = { onDownloadTrack(track) },
                         onAddToPlaylistClick = { onAddToPlaylistClick(track) },
                         onToggleFavoriteClick = { onToggleFavorite(track) },
-                        activePositionMs = uiState.playback.positionMs,
                         activeDurationMs = uiState.playback.durationMs
                     )
                 }

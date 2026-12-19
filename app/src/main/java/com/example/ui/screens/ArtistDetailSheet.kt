@@ -173,13 +173,14 @@ fun ArtistDetailOverlay(
 
     BackHandler(onBack = onDismiss)
 
+    val isCoveredByTopOverlay = uiState.isFullPlayerOpen || uiState.displayedSelectedAlbum != null
     Box(modifier = Modifier.fillMaxSize()) {
         DynamicAuraBackground(
             artworkKey = artist.localArtworkKey,
             artworkUrl = artist.imageUrl,
-            dynamicBlurEnabled = uiState.settings.dynamicBlurEnabled,
+            dynamicBlurEnabled = uiState.settings.dynamicBlurEnabled && !isCoveredByTopOverlay,
             ecoMode = uiState.settings.ecoBatteryMode,
-            isPlaying = uiState.playback.isPlaying
+            isPlaying = uiState.playback.isPlaying && !isCoveredByTopOverlay
         )
 
         PullToRefreshBox(
@@ -516,7 +517,11 @@ fun ArtistDetailOverlay(
                         }
                     }
                 } else {
-                    itemsIndexed(displayedTracks, key = { idx, t -> "art_${lofiOnly}_${t.id}_$idx" }) { index, track ->
+                    itemsIndexed(
+                        items = displayedTracks,
+                        key = { idx, t -> "art_${lofiOnly}_${t.id}_$idx" },
+                        contentType = { _, _ -> "track_row" }
+                    ) { index, track ->
                         val isActive = uiState.playback.currentTrack?.id == track.id
                         GlassTrackRow(
                             track = track,
@@ -524,7 +529,6 @@ fun ArtistDetailOverlay(
                             isPlaying = isActive && uiState.playback.showPauseButton,
                             ecoMode = uiState.settings.ecoBatteryMode,
                             downloadProgress = uiState.downloadProgress[track.id],
-                            activePositionMs = uiState.playback.positionMs,
                             activeDurationMs = uiState.playback.durationMs,
                             onPlayClick = { onPlayTracks(displayedTracks, index, null, sessionLabel) },
                             onDownloadClick = { onDownloadTrack(track) },
@@ -534,7 +538,7 @@ fun ArtistDetailOverlay(
                     }
 
                     if (!uiState.settings.offlineOnlyMode) {
-                        item(key = "artist_load_more_footer") {
+                        item(key = "artist_load_more_footer", contentType = "footer") {
                             val footerAccent = if (lofiOnly) colors.accentEmerald else colors.accentPrimary
                             GlassPanel(
                                 modifier = Modifier

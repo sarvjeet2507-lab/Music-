@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -80,6 +81,7 @@ import com.example.ui.components.GlassPanel
 import com.example.ui.components.GlassTrackRow
 import com.example.ui.components.LiquidSegmentItem
 import com.example.ui.components.LiquidWaterSegmentedBar
+import com.example.ui.components.LocalPlaybackPositionMsState
 import com.example.ui.components.PureWaterLiquidDroplet
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.formatTimeMs
@@ -180,7 +182,7 @@ fun DiscoverScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // 1. Minimal Crystal Liquid Glass Header (Quick Controls live inside Settings)
-        item(key = "header") {
+        item(key = "header", contentType = "header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -223,7 +225,7 @@ fun DiscoverScreen(
         }
 
         // 2. Sculpted Floating Liquid Search Capsule
-        item(key = "home_search_shortcut") {
+        item(key = "home_search_shortcut", contentType = "search_bar") {
             GlassPanel(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -286,11 +288,15 @@ fun DiscoverScreen(
         }
 
         // 3. Sculpted 8K Liquid Glass Category Droplets
-        item(key = "categories") {
+        item(key = "categories", contentType = "categories_row") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(MusicCategory.entries, key = { it.name }) { category ->
+                items(
+                    items = MusicCategory.entries,
+                    key = { it.name },
+                    contentType = { "category_chip" }
+                ) { category ->
                     val selected = uiState.selectedCategory == category
-                    val chipScale by animateFloatAsState(
+                    val chipScaleState = animateFloatAsState(
                         targetValue = if (selected) 1.05f else 1.0f,
                         animationSpec = spring(
                             dampingRatio = 0.42f,
@@ -323,8 +329,9 @@ fun DiscoverScreen(
                         },
                         modifier = Modifier
                             .graphicsLayer {
-                                scaleX = chipScale
-                                scaleY = chipScale
+                                val s = chipScaleState.value
+                                scaleX = s
+                                scaleY = s
                             }
                             .testTag("category_chip_${category.name.lowercase()}")
                     ) {
@@ -356,7 +363,7 @@ fun DiscoverScreen(
 
         // 4. Unified Sliding 4K Liquid Glass Segmented Era Switcher (1950s–Dec 2026)
         if (uiState.selectedCategory.supportsEraFilter && !uiState.settings.offlineOnlyMode) {
-            item(key = "song_era_filter") {
+            item(key = "song_era_filter", contentType = "era_bar") {
                 LiquidSegmentedEraBar(
                     selectedEra = uiState.selectedEra,
                     ecoMode = uiState.settings.ecoBatteryMode,
@@ -367,7 +374,7 @@ fun DiscoverScreen(
 
         // 5. Compact 30%-Height Recently Played Strip
         if (recentPlayed.isNotEmpty()) {
-            item(key = "home_recent_played_compact") {
+            item(key = "home_recent_played_compact", contentType = "recent_strip") {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -407,13 +414,16 @@ fun DiscoverScreen(
                     }
 
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        itemsIndexed(recentPlayed.take(12), key = { _, t -> "recent_home_${t.id}" }) { index, track ->
+                        itemsIndexed(
+                            items = recentPlayed.take(12),
+                            key = { _, t -> "recent_home_${t.id}" },
+                            contentType = { _, _ -> "recent_card" }
+                        ) { index, track ->
                             val isActive = uiState.playback.currentTrack?.id == track.id
                             CompactRecentPlayCard(
                                 track = track,
                                 isActive = isActive,
                                 isPlaying = isActive && uiState.playback.showPauseButton,
-                                activePositionMs = uiState.playback.positionMs,
                                 activeDurationMs = uiState.playback.durationMs,
                                 onClick = {
                                     onPlayTracks(recentPlayed, index, null, "Recently Played")
@@ -427,7 +437,7 @@ fun DiscoverScreen(
 
         // 5B. Trending Recommended Songs Strip (tailored for Hindi, Bhojpuri, Punjabi, Haryanvi, All Songs, etc.)
         if (!uiState.settings.offlineOnlyMode && (suggestedTracks.isNotEmpty() || uiState.isLoadingSuggestions)) {
-            item(key = "home_trending_recommended") {
+            item(key = "home_trending_recommended", contentType = "trending_strip") {
                 val recTitle = when (uiState.selectedCategory) {
                     MusicCategory.ALL_SONGS, MusicCategory.LATEST_HITS, MusicCategory.FULL_MIXES ->
                         "Trending Recommended"
@@ -491,7 +501,11 @@ fun DiscoverScreen(
                             state = recRowState,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            itemsIndexed(suggestedTracks.take(16), key = { _, t -> "rec_home_${t.id}" }) { index, track ->
+                            itemsIndexed(
+                                items = suggestedTracks.take(16),
+                                key = { _, t -> "rec_home_${t.id}" },
+                                contentType = { _, _ -> "trending_card" }
+                            ) { index, track ->
                                 val isActive = uiState.playback.currentTrack?.id == track.id
                                 TrendingRecommendedCard(
                                     track = track,
@@ -509,7 +523,7 @@ fun DiscoverScreen(
         }
 
         // 6. Songs Tracklist Header
-        item(key = "section_header") {
+        item(key = "section_header", contentType = "section_header") {
             val eraPrefix = when {
                 uiState.isShowingTrendingRefresh -> ""
                 !uiState.selectedCategory.supportsEraFilter -> ""
@@ -604,7 +618,7 @@ fun DiscoverScreen(
 
         // 11. Empty State or Liquid Glass Track Rows
         if (tracks.isEmpty() && !uiState.isLoadingCatalog) {
-            item(key = "empty_discover") {
+            item(key = "empty_discover", contentType = "empty_state") {
                 GlassPanel(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(26.dp),
@@ -642,7 +656,11 @@ fun DiscoverScreen(
             }
         } else {
             val albumLabel = "${uiState.selectedCategory.label} Full Songs"
-            itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
+            itemsIndexed(
+                items = tracks,
+                key = { _, t -> t.id },
+                contentType = { _, _ -> "track_row" }
+            ) { index, track ->
                 val isActive = uiState.playback.currentTrack?.id == track.id
                 GlassTrackRow(
                     track = track,
@@ -654,13 +672,12 @@ fun DiscoverScreen(
                     onDownloadClick = { onDownloadTrack(track) },
                     onAddToPlaylistClick = { onAddToPlaylistClick(track) },
                     onToggleFavoriteClick = { onToggleFavorite(track) },
-                    activePositionMs = uiState.playback.positionMs,
                     activeDurationMs = uiState.playback.durationMs
                 )
             }
 
             if (!uiState.settings.offlineOnlyMode && uiState.selectedCategory != MusicCategory.FULL_MIXES && tracks.isNotEmpty()) {
-                item(key = "auto_load_more_footer") {
+                item(key = "auto_load_more_footer", contentType = "footer") {
                     GlassPanel(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -750,19 +767,34 @@ private fun LiquidSegmentedEraBar(
  * Ultra-compact (~30% height) Liquid Glass Recently Played pill card for Home screen.
  */
 @Composable
+private fun LiveCompactPlaySubtitle(
+    durationMs: Long,
+    color: Color
+) {
+    val posMs = LocalPlaybackPositionMsState.current.value
+    Text(
+        text = "${formatTimeMs(posMs)} / ${formatTimeMs(durationMs)}",
+        style = MaterialTheme.typography.labelSmall,
+        color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+@Composable
 private fun CompactRecentPlayCard(
     track: TrackEntity,
     isActive: Boolean,
     isPlaying: Boolean,
-    activePositionMs: Long = 0L,
     activeDurationMs: Long = 0L,
     onClick: () -> Unit
 ) {
     val colors = AuraGlassTheme.colors
     val effectiveDuration = if (isActive && activeDurationMs > 1_000L) activeDurationMs else track.durationMs
-    val progressFrac = if (isActive && effectiveDuration > 0L) {
-        (activePositionMs.toFloat() / effectiveDuration.toFloat()).coerceIn(0f, 1f)
-    } else 0f
+    val progressBrush = remember(colors.accentPrimary, colors.accentEmerald) {
+        Brush.horizontalGradient(listOf(colors.accentPrimary, colors.accentEmerald))
+    }
+    val posState = LocalPlaybackPositionMsState.current
 
     GlassPanel(
         modifier = Modifier
@@ -772,7 +804,7 @@ private fun CompactRecentPlayCard(
         tintColor = if (isActive) colors.accentPrimary.copy(alpha = if (colors.isDark) 0.22f else 0.14f) else colors.glassMedium,
         borderWidth = if (isActive) 1.15.dp else 0.9.dp,
         accentBorder = if (isActive) colors.accentPrimary else null,
-        elevationShadow = if (isActive) 6.dp else 2.dp,
+        elevationShadow = if (isActive) 6.dp else 0.dp,
         onClick = onClick
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -819,36 +851,40 @@ private fun CompactRecentPlayCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = if (isActive) {
-                            "${formatTimeMs(activePositionMs)} / ${formatTimeMs(effectiveDuration)}"
-                        } else {
-                            track.artist
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isActive) colors.accentPrimary else colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (isActive) {
+                        LiveCompactPlaySubtitle(
+                            durationMs = effectiveDuration,
+                            color = colors.accentPrimary
+                        )
+                    } else {
+                        Text(
+                            text = track.artist,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 
             if (isActive) {
-                Box(
+                Canvas(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
                         .height(2.dp)
-                        .background(colors.trackInactive)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(progressFrac)
-                            .height(2.dp)
-                            .background(
-                                Brush.horizontalGradient(listOf(colors.accentPrimary, colors.accentEmerald))
-                            )
-                    )
+                    drawRect(color = colors.trackInactive, size = size)
+                    val fraction = if (effectiveDuration > 0L) {
+                        (posState.value.toFloat() / effectiveDuration.toFloat()).coerceIn(0f, 1f)
+                    } else 0f
+                    if (fraction > 0f) {
+                        drawRect(
+                            brush = progressBrush,
+                            size = Size(width = size.width * fraction, height = size.height)
+                        )
+                    }
                 }
             }
         }
@@ -926,20 +962,32 @@ private fun AuraPlay3DTitle(
     val extrudeFar = if (colors.isDark) Color(0xFF0A3A5C) else Color(0xFF0E456B)
     val extrudeNear = if (colors.isDark) Color(0xFF1584B8) else Color(0xFF167CB3)
 
-    val frontFaceBrush = if (colors.isDark) {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFF9DF7FF),
-                colors.accentPrimary,
-                colors.accentEmerald
+    val frontFaceBrush = remember(colors.isDark, colors.accentPrimary, colors.accentEmerald) {
+        if (colors.isDark) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFF9DF7FF),
+                    colors.accentPrimary,
+                    colors.accentEmerald
+                )
             )
-        )
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFF0B2540),
-                Color(0xFF006D9E),
-                Color(0xFF00B4D8)
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFF0B2540),
+                    Color(0xFF006D9E),
+                    Color(0xFF00B4D8)
+                )
+            )
+        }
+    }
+    val castShadowStyle = remember(colors.isDark, baseStyle) {
+        baseStyle.copy(
+            color = if (colors.isDark) Color(0xFF00D4FF).copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.12f),
+            shadow = Shadow(
+                color = if (colors.isDark) Color(0xFF00D4FF).copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.18f),
+                offset = Offset(1f, 1.5f),
+                blurRadius = 3.5f
             )
         )
     }
@@ -951,14 +999,7 @@ private fun AuraPlay3DTitle(
         // Subtle 10%-depth tight cast shadow
         Text(
             text = text,
-            style = baseStyle.copy(
-                color = if (colors.isDark) Color(0xFF00D4FF).copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.12f),
-                shadow = Shadow(
-                    color = if (colors.isDark) Color(0xFF00D4FF).copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.18f),
-                    offset = Offset(1f, 1.5f),
-                    blurRadius = 3.5f
-                )
-            ),
+            style = castShadowStyle,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
@@ -966,22 +1007,26 @@ private fun AuraPlay3DTitle(
                 .clearAndSetSemantics {}
         )
         // Ultra-shallow 10% 3D micro-bevel wall
-        val extrudeSteps = listOf(
-            Triple(0.36.dp, 0.44.dp, extrudeFar),
-            Triple(0.18.dp, 0.22.dp, extrudeNear)
+        Text(
+            text = text,
+            style = baseStyle,
+            color = extrudeFar,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .offset(x = 0.36.dp, y = 0.44.dp)
+                .clearAndSetSemantics {}
         )
-        extrudeSteps.forEach { (dx, dy, col) ->
-            Text(
-                text = text,
-                style = baseStyle,
-                color = col,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .offset(x = dx, y = dy)
-                    .clearAndSetSemantics {}
-            )
-        }
+        Text(
+            text = text,
+            style = baseStyle,
+            color = extrudeNear,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .offset(x = 0.18.dp, y = 0.22.dp)
+                .clearAndSetSemantics {}
+        )
         // Crisp pixel-aligned high-contrast 3D front face
         Text(
             text = text,
