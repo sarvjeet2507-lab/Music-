@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,9 +72,9 @@ import com.example.ui.theme.AuraGlassTheme
 import com.example.ui.theme.AuraIcons
 
 /**
- * Dedicated 50% screen height Plain White Lyrics Screen with Glass Design Features
- * that opens on one tap from the song player, featuring live karaoke synchronization
- * and an 8-language switcher.
+ * Dedicated Theme-Adaptive Lyrics Screen that opens on one tap from the song player,
+ * featuring live karaoke synchronization and an 8-language switcher.
+ * Uses default system font (FontFamily.Default) and honors the app's Theme Settings (Dark/Light/System).
  * Tapping outside, clicking close, or drag handle dismisses it with one tap back to player.
  */
 @Composable
@@ -125,6 +126,27 @@ fun FullPlayer50PercentLyricsSheet(
         label = "wavePhase"
     )
 
+    val isDark = colors.isDark
+
+    val containerBackground = if (isDark) Color(0xFF0F172A) else Color.White
+    val containerBorder = remember(isDark) {
+        Brush.linearGradient(
+            if (isDark) {
+                listOf(
+                    Color(0xFF334155),
+                    Color(0xFF1E293B),
+                    Color(0xFF475569)
+                )
+            } else {
+                listOf(
+                    Color(0xFFE2E8F0),
+                    Color.White.copy(alpha = 0.9f),
+                    Color(0xFFCBD5E1)
+                )
+            }
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -134,20 +156,14 @@ fun FullPlayer50PercentLyricsSheet(
             .shadow(
                 elevation = 24.dp,
                 shape = RoundedCornerShape(28.dp),
-                ambientColor = Color(0x35000000),
-                spotColor = Color(0x25000000)
+                ambientColor = if (isDark) Color(0x60000000) else Color(0x35000000),
+                spotColor = if (isDark) Color(0x50000000) else Color(0x25000000)
             )
             .clip(RoundedCornerShape(28.dp))
-            .background(Color.White)
+            .background(containerBackground)
             .border(
                 width = 1.2.dp,
-                brush = Brush.linearGradient(
-                    listOf(
-                        Color(0xFFE2E8F0),
-                        Color.White.copy(alpha = 0.9f),
-                        Color(0xFFCBD5E1)
-                    )
-                ),
+                brush = containerBorder,
                 shape = RoundedCornerShape(28.dp)
             )
             .clickable(
@@ -155,7 +171,7 @@ fun FullPlayer50PercentLyricsSheet(
                 indication = null,
                 onClick = {}
             )
-            .testTag("full_player_50_percent_lyrics_sheet")
+            .testTag("full_player_lyrics_sheet")
     ) {
         Column(
             modifier = Modifier
@@ -169,7 +185,7 @@ fun FullPlayer50PercentLyricsSheet(
                     .width(42.dp)
                     .height(4.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFFCBD5E1))
+                    .background(if (isDark) Color(0xFF64748B) else Color(0xFF94A3B8))
                     .clickable(onClick = onDismiss)
             )
 
@@ -212,31 +228,38 @@ fun FullPlayer50PercentLyricsSheet(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "LIVE LYRICS (50%)",
+                                text = "LIVE LYRICS",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 1.1.sp
+                                    fontFamily = FontFamily.Default,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 1.3.sp
                                 ),
-                                color = Color(0xFF0F172A)
+                                color = if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A)
                             )
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xFFF1F5F9))
-                                    .border(0.8.dp, Color(0xFFE2E8F0), RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isDark) Color(0xFF1E293B) else Color(0xFFF1F5F9))
+                                    .border(1.dp, if (isDark) Color(0xFF334155) else Color(0xFFCBD5E1), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 7.dp, vertical = 2.5.dp)
                             ) {
                                 Text(
                                     text = selectedLanguage.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF0F172A)
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = FontFamily.Default,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A)
                                 )
                             }
                         }
                         Text(
                             text = "${track.title} • ${track.artist}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF64748B),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = FontFamily.Default,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = if (isDark) Color(0xFF94A3B8) else Color(0xFF475569),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -245,7 +268,7 @@ fun FullPlayer50PercentLyricsSheet(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     // Copy lyrics button
                     IconButton(
@@ -264,14 +287,14 @@ fun FullPlayer50PercentLyricsSheet(
                             .minimumInteractiveComponentSize()
                             .size(38.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFF1F5F9))
-                            .border(0.8.dp, Color(0xFFE2E8F0), CircleShape)
+                            .background(if (isDark) Color(0xFF1E293B) else Color(0xFFF1F5F9))
+                            .border(1.dp, if (isDark) Color(0xFF334155) else Color(0xFFCBD5E1), CircleShape)
                             .testTag("lyrics_sheet_copy_button")
                     ) {
                         Icon(
                             imageVector = AuraIcons.Copy,
                             contentDescription = "Copy lyrics",
-                            tint = Color(0xFF334155),
+                            tint = if (isDark) Color(0xFFF1F5F9) else Color(0xFF1E293B),
                             modifier = Modifier.size(17.dp)
                         )
                     }
@@ -283,14 +306,14 @@ fun FullPlayer50PercentLyricsSheet(
                             .minimumInteractiveComponentSize()
                             .size(38.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFF1F5F9))
-                            .border(0.8.dp, Color(0xFFE2E8F0), CircleShape)
+                            .background(if (isDark) Color(0xFF1E293B) else Color(0xFFF1F5F9))
+                            .border(1.dp, if (isDark) Color(0xFF334155) else Color(0xFFCBD5E1), CircleShape)
                             .testTag("lyrics_sheet_close_button")
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Close,
                             contentDescription = "Close lyrics screen",
-                            tint = Color(0xFF0F172A),
+                            tint = if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A),
                             modifier = Modifier.size(19.dp)
                         )
                     }
@@ -314,15 +337,19 @@ fun FullPlayer50PercentLyricsSheet(
                     val isSelected = lang == selectedLanguage
                     val chipBgColor by animateColorAsState(
                         targetValue = if (isSelected) {
-                            colors.accentPrimary.copy(alpha = 0.12f)
+                            colors.accentPrimary.copy(alpha = if (isDark) 0.22f else 0.15f)
                         } else {
-                            Color(0xFFF8FAFC)
+                            if (isDark) Color(0xFF1E293B) else Color(0xFFF1F5F9)
                         },
                         animationSpec = tween(200, easing = FastOutSlowInEasing),
                         label = "langChipBg_${lang.code}"
                     )
                     val chipBorderColor by animateColorAsState(
-                        targetValue = if (isSelected) colors.accentPrimary else Color(0xFFE2E8F0),
+                        targetValue = if (isSelected) {
+                            colors.accentPrimary
+                        } else {
+                            if (isDark) Color(0xFF334155) else Color(0xFFCBD5E1)
+                        },
                         animationSpec = tween(200, easing = FastOutSlowInEasing),
                         label = "langChipBorder_${lang.code}"
                     )
@@ -334,7 +361,7 @@ fun FullPlayer50PercentLyricsSheet(
                             .clip(RoundedCornerShape(16.dp))
                             .background(chipBgColor)
                             .border(
-                                width = if (isSelected) 1.2.dp else 0.8.dp,
+                                width = if (isSelected) 1.5.dp else 1.dp,
                                 color = chipBorderColor,
                                 shape = RoundedCornerShape(16.dp)
                             )
@@ -358,9 +385,10 @@ fun FullPlayer50PercentLyricsSheet(
                             Text(
                                 text = lang.nativeName,
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                    fontFamily = FontFamily.Default,
+                                    fontWeight = if (isSelected) FontWeight.Black else FontWeight.Bold
                                 ),
-                                color = if (isSelected) colors.accentPrimary else Color(0xFF475569)
+                                color = if (isSelected) colors.accentPrimary else (if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A))
                             )
                         }
                     }
@@ -379,8 +407,11 @@ fun FullPlayer50PercentLyricsSheet(
                 ) {
                     Text(
                         text = "Loading lyrics for ${track.title}…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFF64748B)
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontFamily = FontFamily.Default,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = if (isDark) Color(0xFF94A3B8) else Color(0xFF475569)
                     )
                 }
             } else {
@@ -389,8 +420,8 @@ fun FullPlayer50PercentLyricsSheet(
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0xFFF8FAFC))
-                        .border(1.dp, Color(0xFFEEF2F6), RoundedCornerShape(18.dp))
+                        .background(if (isDark) Color(0xFF020617) else Color(0xFFF8FAFC))
+                        .border(1.dp, if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0), RoundedCornerShape(18.dp))
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -405,14 +436,14 @@ fun FullPlayer50PercentLyricsSheet(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(
-                                    if (isActive) colors.accentPrimary.copy(alpha = 0.12f)
+                                    if (isActive) colors.accentPrimary.copy(alpha = if (isDark) 0.22f else 0.16f)
                                     else Color.Transparent
                                 )
                                 .then(
                                     if (isActive) {
                                         Modifier.border(
-                                            width = 1.dp,
-                                            color = colors.accentPrimary.copy(alpha = 0.35f),
+                                            width = 1.5.dp,
+                                            color = colors.accentPrimary,
                                             shape = RoundedCornerShape(12.dp)
                                         )
                                     } else Modifier
@@ -424,21 +455,23 @@ fun FullPlayer50PercentLyricsSheet(
                                 text = line.text,
                                 style = if (isActive) {
                                     MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 17.sp
+                                        fontFamily = FontFamily.Default,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 18.sp
                                     )
                                 } else {
-                                    MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = FontWeight.Normal,
-                                        fontSize = 15.sp
+                                    MaterialTheme.typography.bodyLarge.copy(
+                                        fontFamily = FontFamily.Default,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 16.sp
                                     )
                                 },
                                 color = if (isActive) {
                                     colors.accentPrimary
                                 } else if (index < activeLineIndex) {
-                                    Color(0xFF94A3B8)
+                                    if (isDark) Color(0xFF64748B) else Color(0xFF64748B)
                                 } else {
-                                    Color(0xFF1E293B)
+                                    if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
                                 }
                             )
                         }

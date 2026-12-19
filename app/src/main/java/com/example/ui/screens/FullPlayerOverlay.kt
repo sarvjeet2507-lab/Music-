@@ -572,7 +572,7 @@ fun FullPlayerOverlay(
                             ) {
                                 Icon(
                                     imageVector = AuraIcons.SoundWave,
-                                    contentDescription = "Open 50% lyrics screen",
+                                    contentDescription = "Open lyrics screen",
                                     tint = colors.accentPrimary,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -708,7 +708,7 @@ fun FullPlayerOverlay(
             }
         }
 
-        // Dimmed backdrop scrim for 50% Lyrics Sheet (one tap outside dismisses)
+        // Dimmed backdrop scrim for Lyrics Sheet (one tap outside dismisses)
         AnimatedVisibility(
             visible = showLyricsSheet,
             enter = fadeIn(tween(180)),
@@ -723,7 +723,7 @@ fun FullPlayerOverlay(
             )
         }
 
-        // Slide-Up 50% Height Live Multi-Language Plain White Glass Lyrics Sheet
+        // Slide-Up Plain White Glass Lyrics Sheet
         AnimatedVisibility(
             visible = showLyricsSheet,
             enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(220)),
