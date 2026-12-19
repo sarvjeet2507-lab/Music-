@@ -87,6 +87,12 @@ class AuraPlayerController(
     @Volatile
     var isWeakNetwork: Boolean = false
 
+    private var isOnlineProvider: () -> Boolean = { true }
+
+    fun setIsOnlineProvider(provider: () -> Boolean) {
+        isOnlineProvider = provider
+    }
+
     private val _playbackState = MutableStateFlow(PlaybackState())
     val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
 
@@ -173,7 +179,10 @@ class AuraPlayerController(
 
         override fun onPlayerError(error: PlaybackException) {
             val c = mediaController
-            val isPlayAttemptActive = c?.playWhenReady == true || _playbackState.value.isPlayRequested
+            val isPlayAttemptActive = c?.playWhenReady == true ||
+                _playbackState.value.isPlayRequested ||
+                _playbackState.value.isPlaying ||
+                _playbackState.value.isBuffering
             if (!isPlayAttemptActive) {
                 // Never surface errors or auto-play while paused/idle (e.g. restored session)
                 _playbackState.update {
@@ -187,13 +196,13 @@ class AuraPlayerController(
             }
 
             // Recover seamlessly when Android MediaResourceManager reclaims MediaCodec ("Released by resource manager")
-            if (isCodecResourceReclaimedError(error) && c != null && codecRecoveryAttempts < 2) {
+            if (isCodecResourceReclaimedError(error) && c != null && codecRecoveryAttempts < 3) {
                 codecRecoveryAttempts++
                 val resumeIndex = c.currentMediaItemIndex.coerceAtLeast(0)
                 val resumePos = c.currentPosition.coerceAtLeast(0L)
                 codecRecoveryJob?.cancel()
                 codecRecoveryJob = scope.launch {
-                    delay(280L)
+                    delay(120L)
                     val active = mediaController ?: return@launch
                     runCatching {
                         active.stop()
@@ -203,7 +212,7 @@ class AuraPlayerController(
                             active.seekTo(resumePos)
                         }
                         active.prepare()
-                        fadeInAndPlay(active)
+                        active.play()
                         syncFromPlayer()
                     }
                 }
@@ -344,7 +353,7 @@ class AuraPlayerController(
         positionMs: Long,
         albumTitle: String?
     ) {
-        val playableTracks = tracks.filter { hasValidLocalFile(it) || it.streamUrl.startsWith("https://") }
+        val playableTracks = tracks.filter { hasPlayableOfflineSource(it) || it.streamUrl.startsWith("https://") }
         if (playableTracks.isEmpty()) return
 
         val existingController = mediaController
@@ -592,9 +601,17 @@ class AuraPlayerController(
         }
     }
 
-    private fun adaptTrackForNetwork(track: TrackEntity, forceOnline: Boolean = false): TrackEntity {
+    private fun adaptTrackForNetwork(
+        track: TrackEntity,
+        forceOnline: Boolean = false,
+        forOfflineMode: Boolean = false
+    ): TrackEntity {
         if (!forceOnline && hasValidLocalFile(track)) return track
-        if (!isWeakNetwork) return track
+        if (forOfflineMode && !isOnlineProvider()) {
+            val cachedUrl = AuraMediaCache.resolveBestCachedStreamUrl(context, track.streamUrl)
+            return if (cachedUrl != track.streamUrl) track.copy(streamUrl = cachedUrl) else track
+        }
+        if (!isWeakNetwork && !forOfflineMode) return track
         val lowUrl = SaavnCatalogApi.toLowBandwidthStreamUrl(track.streamUrl)
         return if (lowUrl != track.streamUrl) track.copy(streamUrl = lowUrl) else track
     }
@@ -607,17 +624,29 @@ class AuraPlayerController(
         onlineOnly: Boolean = false,
         albumTitle: String? = null
     ): Boolean {
+        val isDeviceOnline = isOnlineProvider()
         val rawPlayableTracks = when {
-            offlineOnly -> tracks.filter { hasValidLocalFile(it) }
+            offlineOnly -> {
+                if (isDeviceOnline) {
+                    tracks.filter { hasPlayableOfflineSource(it) || it.streamUrl.startsWith("https://") }
+                } else {
+                    tracks.filter { hasPlayableOfflineSource(it) }
+                }
+            }
             onlineOnly -> tracks.filter { it.streamUrl.startsWith("https://") }
             else -> tracks.filter { hasValidLocalFile(it) || it.streamUrl.startsWith("https://") }
         }
 
         if (rawPlayableTracks.isEmpty()) {
+            val target = tracks.getOrNull(startIndex)
             _playbackState.update {
                 it.copy(
                     errorMessage = when {
-                        offlineOnly -> "Offline Mode active. Download tracks or switch to Online / Hybrid mode."
+                        offlineOnly -> if (!isDeviceOnline) {
+                            "No offline copy saved for \"${target?.title ?: "this song"}\". Connect online to stream or cache."
+                        } else {
+                            "Offline Mode active. No playable offline sources found."
+                        }
                         onlineOnly -> "Online Mode active. This song has no online stream URL — switch to Hybrid or Offline mode."
                         else -> "No playable audio sources found."
                     }
@@ -626,7 +655,9 @@ class AuraPlayerController(
             return false
         }
 
-        val playableTracks = rawPlayableTracks.map { adaptTrackForNetwork(it, forceOnline = onlineOnly) }
+        val playableTracks = rawPlayableTracks.map {
+            adaptTrackForNetwork(it, forceOnline = onlineOnly, forOfflineMode = offlineOnly)
+        }
         val targetTrack = tracks.getOrNull(startIndex)
         val existingController = mediaController
         // If user tapped the currently active track (and isn't triggering Shuffle), toggle Play/Pause instead of restarting
@@ -959,18 +990,31 @@ class AuraPlayerController(
         }
         var cause: Throwable? = error.cause
         var depth = 0
-        while (cause != null && depth < 6) {
+        while (cause != null && depth < 8) {
             if (cause is MediaCodec.CodecException) return true
+            if (cause is IllegalStateException) {
+                val msg = cause.message.orEmpty()
+                if (msg.contains("codec", ignoreCase = true) || msg.contains("mediacodec", ignoreCase = true)) {
+                    return true
+                }
+            }
             val msg = cause.message.orEmpty()
             if (msg.contains("Released by resource manager", ignoreCase = true) ||
-                msg.contains("reclaimed", ignoreCase = true)
+                msg.contains("resource manager", ignoreCase = true) ||
+                msg.contains("reclaimed", ignoreCase = true) ||
+                msg.contains("0xfffffff4", ignoreCase = true) ||
+                msg.contains("ResourceBusyException", ignoreCase = true) ||
+                msg.contains("NO_MEMORY", ignoreCase = true)
             ) {
                 return true
             }
             cause = cause.cause
             depth++
         }
-        return false
+        val topMsg = error.message.orEmpty()
+        return topMsg.contains("Released by resource manager", ignoreCase = true) ||
+            topMsg.contains("resource manager", ignoreCase = true) ||
+            topMsg.contains("reclaimed", ignoreCase = true)
     }
 
     private fun buildMediaItem(track: TrackEntity): MediaItem =
@@ -983,6 +1027,9 @@ class AuraPlayerController(
         val path = track.localFilePath ?: return false
         return File(path).let { it.exists() && it.length() > 0L }
     }
+
+    private fun hasPlayableOfflineSource(track: TrackEntity): Boolean =
+        hasValidLocalFile(track) || AuraMediaCache.isTrackCachedOnDisk(context, track)
 
     private fun syncFromPlayer() {
         val controller = mediaController ?: return

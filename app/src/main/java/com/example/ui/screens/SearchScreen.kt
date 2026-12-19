@@ -1,8 +1,12 @@
 package com.example.ui.screens
 
+import android.content.Context
+import android.view.inputmethod.InputMethodManager
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,10 +53,15 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -122,14 +131,74 @@ fun SearchScreen(
     val recentlyPlayed = uiState.recentlyPlayedTracks
     val searchFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val view = LocalView.current
+    val haptic = LocalHapticFeedback.current
     var isSearchFocused by remember { mutableStateOf(false) }
+
+    var textFieldValue by remember {
+        mutableStateOf(
+            TextFieldValue(
+                text = uiState.searchQuery,
+                selection = TextRange(uiState.searchQuery.length)
+            )
+        )
+    }
+
+    LaunchedEffect(uiState.searchQuery) {
+        if (textFieldValue.text != uiState.searchQuery) {
+            textFieldValue = TextFieldValue(
+                text = uiState.searchQuery,
+                selection = TextRange(uiState.searchQuery.length)
+            )
+        }
+    }
+
+    val openKeyboard: () -> Unit = {
+        runCatching { searchFocusRequester.requestFocus() }
+        keyboardController?.show()
+        view.post {
+            val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    val performBackspaceSingle: () -> Unit = {
+        val currentText = textFieldValue.text
+        if (currentText.isNotEmpty()) {
+            val selStart = textFieldValue.selection.start
+            val selEnd = textFieldValue.selection.end
+            val newText: String
+            val newCursorPos: Int
+            if (selStart != selEnd) {
+                val minSel = minOf(selStart, selEnd)
+                val maxSel = maxOf(selStart, selEnd)
+                newText = currentText.removeRange(minSel, maxSel)
+                newCursorPos = minSel
+            } else if (selStart > 0) {
+                newText = currentText.removeRange(selStart - 1, selStart)
+                newCursorPos = selStart - 1
+            } else {
+                newText = currentText.dropLast(1)
+                newCursorPos = newText.length
+            }
+            textFieldValue = TextFieldValue(
+                text = newText,
+                selection = TextRange(newCursorPos.coerceIn(0, newText.length))
+            )
+            onSearchQueryChange(newText)
+        }
+    }
+
+    val performBackspaceLong: () -> Unit = {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        textFieldValue = TextFieldValue("", TextRange.Zero)
+        onSearchQueryChange("")
+    }
 
     LaunchedEffect(autoFocusSearch) {
         if (autoFocusSearch) {
             delay(180L)
-            runCatching { searchFocusRequester.requestFocus() }
-            delay(60L)
-            keyboardController?.show()
+            openKeyboard()
             onAutoFocusConsumed()
         }
     }
@@ -157,14 +226,13 @@ fun SearchScreen(
             GlassPanel(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp),
+                    .height(56.dp)
+                    .clickable { openKeyboard() }
+                    .testTag("search_input_container"),
                 shape = RoundedCornerShape(28.dp),
                 tintColor = colors.glassStrong,
                 accentBorder = if (isSearchFocused || uiState.searchQuery.isNotBlank()) colors.accentPrimary else colors.glassBorderTop,
-                onClick = {
-                    runCatching { searchFocusRequester.requestFocus() }
-                    keyboardController?.show()
-                }
+                onClick = { openKeyboard() }
             ) {
                 Row(
                     modifier = Modifier
@@ -179,7 +247,11 @@ fun SearchScreen(
                         modifier = Modifier.size(22.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
-                    Box(modifier = Modifier.weight(1f)) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { openKeyboard() }
+                    ) {
                         if (uiState.searchQuery.isEmpty()) {
                             val hintText = when (uiState.settings.networkMode) {
                                 PlaybackNetworkMode.OFFLINE_ONLY -> "Search offline songs, artists, albums…"
@@ -195,13 +267,16 @@ fun SearchScreen(
                             )
                         }
                         BasicTextField(
-                            value = uiState.searchQuery,
-                            onValueChange = onSearchQueryChange,
+                            value = textFieldValue,
+                            onValueChange = { newVal ->
+                                textFieldValue = newVal
+                                onSearchQueryChange(newVal.text)
+                            },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(
                                 onSearch = {
-                                    onSubmitSearch(uiState.searchQuery)
+                                    onSubmitSearch(textFieldValue.text)
                                     keyboardController?.hide()
                                 }
                             ),
@@ -221,15 +296,24 @@ fun SearchScreen(
                             strokeWidth = 2.dp
                         )
                     } else if (uiState.searchQuery.isNotEmpty()) {
-                        IconButton(
-                            onClick = { onSearchQueryChange("") },
-                            modifier = Modifier.testTag("search_clear_button")
+                        @OptIn(ExperimentalFoundationApi::class)
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .combinedClickable(
+                                    onClick = { performBackspaceSingle() },
+                                    onLongClick = { performBackspaceLong() }
+                                )
+                                .testTag("search_backspace_button"),
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = "Clear search",
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(19.dp)
+                                imageVector = AuraIcons.Backspace,
+                                contentDescription = "Backspace character or long press to clear all",
+                                tint = colors.accentPrimary,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }

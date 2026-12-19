@@ -38,10 +38,12 @@ import com.example.data.local.StarterCatalog
 import com.example.widget.AuraMusicWidgetProvider
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import android.media.MediaCodec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -78,9 +80,10 @@ class AuraPlaybackService : MediaSessionService() {
             .setReadTimeoutMs(30_000)
             .setUserAgent("AuraPlay/1.0 Android")
 
-        val dataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
+        val upstreamDataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
+        val cacheDataSourceFactory = AuraMediaCache.buildCacheDataSourceFactory(this, upstreamDataSourceFactory)
         val mediaSourceFactory = DefaultMediaSourceFactory(this)
-            .setDataSourceFactory(dataSourceFactory)
+            .setDataSourceFactory(cacheDataSourceFactory)
             .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
 
         // Audio-only RenderersFactory: skip video MediaCodec allocation completely and enable
@@ -184,6 +187,29 @@ class AuraPlaybackService : MediaSessionService() {
                 // Release DSP effect handles cleanly if the underlying MediaCodec was reclaimed
                 ultraSmoothEngine.release()
                 syncWidgetFromPlayer(player, force = true)
+
+                // Seamless automatic recovery if MediaCodec was reclaimed by Android resource manager
+                if (isCodecReclaimOrDecoderError(error) && player.mediaItemCount > 0) {
+                    val resumePos = player.currentPosition.coerceAtLeast(0L)
+                    val resumeIdx = player.currentMediaItemIndex.coerceAtLeast(0)
+                    val wasPlaying = player.playWhenReady || player.playbackState == Player.STATE_READY
+                    serviceScope.launch(Dispatchers.Main) {
+                        delay(120L)
+                        runCatching {
+                            player.stop()
+                            if (resumeIdx < player.mediaItemCount) {
+                                player.seekTo(resumeIdx, resumePos)
+                            } else {
+                                player.seekTo(resumePos)
+                            }
+                            player.prepare()
+                            if (wasPlaying) {
+                                player.play()
+                            }
+                            syncWidgetFromPlayer(player, force = true)
+                        }
+                    }
+                }
             }
         })
 
@@ -437,6 +463,42 @@ class AuraPlaybackService : MediaSessionService() {
             stopSelf()
         }
         super.onTaskRemoved(rootIntent)
+    }
+
+    private fun isCodecReclaimOrDecoderError(error: androidx.media3.common.PlaybackException): Boolean {
+        if (error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED ||
+            error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_DECODING_FAILED ||
+            error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+        ) {
+            return true
+        }
+        var cause: Throwable? = error.cause
+        var depth = 0
+        while (cause != null && depth < 8) {
+            if (cause is MediaCodec.CodecException) return true
+            if (cause is IllegalStateException) {
+                val msg = cause.message.orEmpty()
+                if (msg.contains("codec", ignoreCase = true) || msg.contains("mediacodec", ignoreCase = true)) {
+                    return true
+                }
+            }
+            val msg = cause.message.orEmpty()
+            if (msg.contains("Released by resource manager", ignoreCase = true) ||
+                msg.contains("resource manager", ignoreCase = true) ||
+                msg.contains("reclaimed", ignoreCase = true) ||
+                msg.contains("0xfffffff4", ignoreCase = true) ||
+                msg.contains("ResourceBusyException", ignoreCase = true) ||
+                msg.contains("NO_MEMORY", ignoreCase = true)
+            ) {
+                return true
+            }
+            cause = cause.cause
+            depth++
+        }
+        val topMsg = error.message.orEmpty()
+        return topMsg.contains("Released by resource manager", ignoreCase = true) ||
+            topMsg.contains("resource manager", ignoreCase = true) ||
+            topMsg.contains("reclaimed", ignoreCase = true)
     }
 
     override fun onDestroy() {

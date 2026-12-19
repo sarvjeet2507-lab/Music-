@@ -288,6 +288,7 @@ fun DiscoverScreen(
             }
         }
 
+
         // 3. Sculpted 8K Liquid Glass Category Droplets
         item(key = "categories", contentType = "categories_row") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

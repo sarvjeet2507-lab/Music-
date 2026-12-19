@@ -732,7 +732,10 @@ private fun AuraPlayRootApp(
                 onToggleFavorite = viewModel::toggleFavorite,
                 onDownloadTrack = viewModel::downloadTrackForOffline,
                 onAddToPlaylistClick = { trackPendingPlaylist = it },
-                onJumpToQueueIndex = viewModel::seekToQueueIndex
+                onJumpToQueueIndex = viewModel::seekToQueueIndex,
+                onSelectLyricsLanguage = viewModel::selectLyricsLanguage,
+                onToggleLyricsExpanded = viewModel::toggleHomeLyricsExpanded,
+                onSeekToPosition = viewModel::seekToPosition
             )
         }
 

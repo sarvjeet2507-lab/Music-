@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -18,6 +19,12 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import com.example.data.remote.LyricLanguage
+import com.example.ui.components.FullPlayer50PercentLyricsSheet
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,9 +59,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.TrackEntity
@@ -131,17 +140,23 @@ fun FullPlayerOverlay(
     onToggleFavorite: (TrackEntity) -> Unit,
     onDownloadTrack: (TrackEntity) -> Unit,
     onAddToPlaylistClick: (TrackEntity) -> Unit,
-    onJumpToQueueIndex: (Int) -> Unit
+    onJumpToQueueIndex: (Int) -> Unit,
+    onSelectLyricsLanguage: (LyricLanguage) -> Unit = {},
+    onToggleLyricsExpanded: () -> Unit = {},
+    onSeekToPosition: (Long) -> Unit = {}
 ) {
     val colors = AuraGlassTheme.colors
     val playback = uiState.playback
     val track = playback.currentTrack ?: return
     val palette = auraPaletteForKey(track.localArtworkKey, isDark = colors.isDark)
     var showQueueSheet by remember { mutableStateOf(false) }
+    var showLyricsSheet by remember { mutableStateOf(false) }
     var dragAccumulated by remember { mutableFloatStateOf(0f) }
 
     BackHandler(enabled = true) {
-        if (showQueueSheet) {
+        if (showLyricsSheet) {
+            showLyricsSheet = false
+        } else if (showQueueSheet) {
             showQueueSheet = false
         } else {
             onDismiss()
@@ -189,13 +204,15 @@ fun FullPlayerOverlay(
                 .padding(horizontal = 22.dp, vertical = 12.dp)
         ) {
             val isWide = maxWidth > 680.dp
+            val scrollState = rememberScrollState()
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = if (isWide) 820.dp else 540.dp)
+                    .verticalScroll(scrollState)
                     .align(Alignment.Center),
-                verticalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // Top Player Bar
                 Row(
@@ -218,7 +235,7 @@ fun FullPlayerOverlay(
                         modifier = Modifier.testTag("full_player_sound_quality_badge")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
@@ -543,6 +560,28 @@ fun FullPlayerOverlay(
                                     color = colors.textSecondary
                                 )
                             }
+
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { showLyricsSheet = true }
+                                    .padding(horizontal = 8.dp, vertical = 8.dp)
+                                    .testTag("full_player_lyrics_dock_button"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = AuraIcons.SoundWave,
+                                    contentDescription = "Open 50% lyrics screen",
+                                    tint = colors.accentPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Lyrics",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.accentPrimary
+                                )
+                            }
                         }
                     }
                 }
@@ -667,6 +706,38 @@ fun FullPlayerOverlay(
                     }
                 }
             }
+        }
+
+        // Dimmed backdrop scrim for 50% Lyrics Sheet (one tap outside dismisses)
+        AnimatedVisibility(
+            visible = showLyricsSheet,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(180))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .clickable { showLyricsSheet = false }
+                    .testTag("full_player_lyrics_scrim")
+            )
+        }
+
+        // Slide-Up 50% Height Live Multi-Language Plain White Glass Lyrics Sheet
+        AnimatedVisibility(
+            visible = showLyricsSheet,
+            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(220)),
+            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(180)),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            FullPlayer50PercentLyricsSheet(
+                track = track,
+                lyrics = uiState.currentTrackLyrics,
+                selectedLanguage = uiState.selectedLyricsLanguage,
+                onSelectLanguage = onSelectLyricsLanguage,
+                onSeekToPosition = onSeekToPosition,
+                onDismiss = { showLyricsSheet = false }
+            )
         }
     }
 }
