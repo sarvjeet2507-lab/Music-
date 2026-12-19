@@ -219,7 +219,8 @@ fun DiscoverScreen(
 
                 StatusGlassBadge(
                     isOnline = uiState.isOnline && !uiState.settings.offlineOnlyMode,
-                    offlineOnly = uiState.settings.offlineOnlyMode
+                    offlineOnly = uiState.settings.offlineOnlyMode,
+                    isWeakConnection = uiState.isWeakConnection
                 )
             }
         }
@@ -894,16 +895,19 @@ private fun CompactRecentPlayCard(
 @Composable
 private fun StatusGlassBadge(
     isOnline: Boolean,
-    offlineOnly: Boolean
+    offlineOnly: Boolean,
+    isWeakConnection: Boolean = false
 ) {
     val colors = AuraGlassTheme.colors
     val dotColor = when {
         offlineOnly -> colors.accentAmber
+        isOnline && isWeakConnection -> colors.accentAmber
         isOnline -> colors.accentEmerald
         else -> colors.accentCoral
     }
     val label = when {
         offlineOnly -> stringResource(R.string.status_offline_only)
+        isOnline && isWeakConnection -> "1-Bar Fast"
         isOnline -> stringResource(R.string.status_online)
         else -> stringResource(R.string.status_offline)
     }

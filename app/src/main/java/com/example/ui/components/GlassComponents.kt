@@ -840,25 +840,36 @@ private fun DrawScope.drawIosLiquidGlassVolume(
     val phaseCos = cos(refractionPhase * 0.85f)
     val sweepX = phaseSin * w * (0.24f + activeStretch * 0.16f)
 
-    // 1. 9-stop 8K Ultra-HD crystal-clear natural water droplet body ("pani ke rang") over white Dock
-    // Top translucent glacial aqua -> ultra-clear transparent optical core -> lower deep sky-water meniscus
+    // 1. Unified 3D transparent crystal dome (pure transparent center; identical crystal optics in Light & Dark)
     drawRect(
         brush = Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.00f to Color(0xFF7DD3FC).copy(alpha = (0.58f + 0.08f * lift + 0.06f * motionIntensity).coerceAtMost(0.74f)),
-                0.10f to Color(0xFF38BDF8).copy(alpha = 0.44f + 0.05f * motionIntensity),
-                0.24f to Color(0xFFBAE6FD).copy(alpha = 0.30f),
-                0.42f to Color(0xFFE0F4FF).copy(alpha = (0.22f - 0.04f * lift).coerceAtLeast(0.14f)),
-                0.56f to Color(0xFFBAE6FD).copy(alpha = 0.28f),
-                0.72f to Color(0xFF7DD3FC).copy(alpha = 0.40f + 0.06f * motionIntensity),
-                0.86f to Color(0xFF38BDF8).copy(alpha = 0.50f + 0.08f * motionIntensity),
-                0.95f to Color(0xFF0EA5E9).copy(alpha = 0.54f + 0.08f * motionIntensity),
-                1.00f to Color(0xFF0284C7).copy(alpha = (0.48f + 0.10f * motionIntensity).coerceAtMost(0.68f))
-            )
+            colorStops = if (isDark) {
+                arrayOf(
+                    0.00f to Color(0xFFCBD5E1).copy(alpha = (0.22f + 0.08f * lift + 0.05f * motionIntensity).coerceAtMost(0.36f)),
+                    0.10f to Color(0xFF94A3B8).copy(alpha = 0.11f + 0.03f * motionIntensity),
+                    0.26f to Color.Transparent,
+                    0.52f to Color.Transparent,
+                    0.72f to Color(0xFF64748B).copy(alpha = 0.07f),
+                    0.86f to Color(0xFF94A3B8).copy(alpha = 0.13f + 0.05f * motionIntensity),
+                    0.95f to Color(0xFFCBD5E1).copy(alpha = 0.18f + 0.06f * motionIntensity),
+                    1.00f to Color(0xFF94A3B8).copy(alpha = 0.22f + 0.06f * motionIntensity)
+                )
+            } else {
+                arrayOf(
+                    0.00f to Color(0xFF94A3B8).copy(alpha = (0.14f + 0.06f * lift + 0.04f * motionIntensity).coerceAtMost(0.28f)),
+                    0.10f to Color(0xFFCBD5E1).copy(alpha = 0.08f),
+                    0.26f to Color.Transparent,
+                    0.50f to Color.Transparent,
+                    0.70f to Color(0xFF94A3B8).copy(alpha = 0.06f),
+                    0.85f to Color(0xFF64748B).copy(alpha = 0.12f + 0.05f * motionIntensity),
+                    0.94f to Color(0xFF475569).copy(alpha = 0.17f + 0.06f * motionIntensity),
+                    1.00f to Color(0xFF334155).copy(alpha = 0.22f + 0.06f * motionIntensity)
+                )
+            }
         )
     )
 
-    // 2. Primary hydrodynamic crystal-water internal caustic focus (expands as droplet stretches)
+    // 2. Neutral 3D transparent optical caustic focus (consistent crystal refraction in Light & Dark)
     val causticRadius = maxOf(w, h) * (0.68f + 0.18f * activeStretch)
     val causticCenter = Offset(
         x = w * 0.50f - sweepX * 0.42f,
@@ -866,29 +877,37 @@ private fun DrawScope.drawIosLiquidGlassVolume(
     )
     drawRect(
         brush = Brush.radialGradient(
-            colorStops = arrayOf(
-                0.00f to Color(0xFF22D3EE).copy(alpha = 0.28f + 0.14f * motionIntensity),
-                0.36f to Color(0xFF38BDF8).copy(alpha = 0.18f + 0.08f * motionIntensity),
-                0.74f to Color(0xFF0EA5E9).copy(alpha = 0.07f),
-                1.00f to Color.Transparent
-            ),
+            colorStops = if (isDark) {
+                arrayOf(
+                    0.00f to Color(0xFFCBD5E1).copy(alpha = 0.12f + 0.12f * motionIntensity),
+                    0.44f to Color(0xFF94A3B8).copy(alpha = 0.06f + 0.06f * motionIntensity),
+                    1.00f to Color.Transparent
+                )
+            } else {
+                arrayOf(
+                    0.00f to Color(0xFF64748B).copy(alpha = 0.09f + 0.10f * motionIntensity),
+                    0.44f to Color(0xFF94A3B8).copy(alpha = 0.05f + 0.05f * motionIntensity),
+                    1.00f to Color.Transparent
+                )
+            },
             center = causticCenter,
             radius = causticRadius
         )
     )
 
-    // 3. Secondary counter-flowing aquatic ripple sheen when sliding/flexing
+    // 3. Secondary counter-flowing transparent 3D ripple sheen when sliding/flexing
     if (motionIntensity > 0.03f) {
         val trailRadius = maxOf(w, h) * (0.54f + 0.12f * activeStretch)
         val trailCenter = Offset(
             x = w * 0.50f + sweepX * 0.34f + phaseCos * w * 0.08f,
             y = h * 0.56f
         )
+        val trailTone = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
         drawRect(
             brush = Brush.radialGradient(
                 colorStops = arrayOf(
-                    0.00f to Color(0xFF06B6D4).copy(alpha = 0.20f * motionIntensity),
-                    0.50f to Color(0xFF0EA5E9).copy(alpha = 0.10f * motionIntensity),
+                    0.00f to trailTone.copy(alpha = (if (isDark) 0.14f else 0.10f) * motionIntensity),
+                    0.52f to trailTone.copy(alpha = (if (isDark) 0.06f else 0.04f) * motionIntensity),
                     1.00f to Color.Transparent
                 ),
                 center = trailCenter,
@@ -897,19 +916,20 @@ private fun DrawScope.drawIosLiquidGlassVolume(
         )
     }
 
-    // 4. Silky diagonal water refraction shimmer synced to slide velocity (zero white wash, zero dots)
-    val waveAlpha = 0.24f * (0.42f + motionIntensity * 0.80f)
+    // 4. Silky diagonal colorless optical refraction wave synced to fluid velocity
+    val waveTone = if (isDark) Color(0xFFCBD5E1) else Color(0xFF64748B)
+    val waveAlpha = (if (isDark) 0.15f else 0.12f) * (0.35f + motionIntensity * 0.80f)
     drawRect(
         brush = Brush.linearGradient(
             colorStops = arrayOf(
                 0.00f to Color.Transparent,
-                0.24f to Color(0xFF0284C7).copy(alpha = waveAlpha * 0.36f),
-                0.50f to Color(0xFF38BDF8).copy(alpha = waveAlpha),
-                0.76f to Color(0xFF0EA5E9).copy(alpha = waveAlpha * 0.38f),
+                0.24f to waveTone.copy(alpha = waveAlpha * 0.35f),
+                0.50f to waveTone.copy(alpha = waveAlpha),
+                0.76f to waveTone.copy(alpha = waveAlpha * 0.35f),
                 1.00f to Color.Transparent
             ),
             start = Offset(w * 0.10f + sweepX, 0f),
-            end = Offset(w * 0.90f + sweepX * 0.55f, h)
+            end = Offset(w.times(0.90f) + sweepX * 0.55f, h)
         )
     )
 }
@@ -926,17 +946,19 @@ private fun DrawScope.drawIosLiquidGlassRimOptics(
     val lift = liftAmount.coerceIn(0f, 1f)
     val energy = maxOf(activeStretch * 0.72f, lift).coerceIn(0f, 1f)
 
-    // 1. Subsurface prismatic aquatic dispersion ring while sliding/stretching
+    // 1. Subsurface neutral 3D optical rim refraction while sliding/stretching (zero color tint)
     if (energy > 0.02f) {
         val rimPad = 1.5.dp.toPx()
         val corner = ((h - rimPad * 2f) / 2f).coerceAtLeast(8f)
+        val glowBright = if (isDark) Color(0xFFE2E8F0) else Color(0xFF94A3B8)
+        val glowMid = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
         drawRoundRect(
             brush = Brush.horizontalGradient(
                 colorStops = arrayOf(
-                    0.00f to Color(0xFF38BDF8).copy(alpha = 0.42f * energy),
-                    0.34f to Color(0xFF0EA5E9).copy(alpha = 0.34f * energy),
-                    0.68f to Color(0xFF06B6D4).copy(alpha = 0.34f * energy),
-                    1.00f to Color(0xFF0284C7).copy(alpha = 0.36f * energy)
+                    0.00f to glowBright.copy(alpha = 0.34f * energy),
+                    0.36f to glowMid.copy(alpha = 0.24f * energy),
+                    0.68f to glowBright.copy(alpha = 0.30f * energy),
+                    1.00f to glowMid.copy(alpha = 0.28f * energy)
                 )
             ),
             topLeft = Offset(rimPad, rimPad),
@@ -946,16 +968,24 @@ private fun DrawScope.drawIosLiquidGlassRimOptics(
         )
     }
 
-    // 2. Inner subsurface optical water depth bevel (crystal sky top edge + deep ocean-water base)
+    // 2. Inner 3D crystal thickness bevel (consistent transparent glass wall thickness in Light & Dark)
     val innerInset = 2.0.dp.toPx()
     val innerCorner = ((h - innerInset * 2f) / 2f).coerceAtLeast(8f)
     drawRoundRect(
         brush = Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFF7DD3FC).copy(alpha = 0.52f + 0.16f * energy),
-                Color.Transparent,
-                Color(0xFF0284C7).copy(alpha = 0.36f + 0.14f * energy)
-            )
+            colors = if (isDark) {
+                listOf(
+                    Color(0xFFE2E8F0).copy(alpha = 0.40f + 0.16f * energy),
+                    Color.Transparent,
+                    Color(0xFF94A3B8).copy(alpha = 0.30f + 0.14f * energy)
+                )
+            } else {
+                listOf(
+                    Color(0xFF94A3B8).copy(alpha = 0.42f + 0.14f * energy),
+                    Color.Transparent,
+                    Color(0xFF334155).copy(alpha = 0.34f + 0.12f * energy)
+                )
+            }
         ),
         topLeft = Offset(innerInset, innerInset),
         size = Size((w - innerInset * 2f).coerceAtLeast(1f), (h - innerInset * 2f).coerceAtLeast(1f)),
@@ -963,22 +993,31 @@ private fun DrawScope.drawIosLiquidGlassRimOptics(
         style = Stroke(width = 0.90.dp.toPx())
     )
 
-    // 3. Continuous razor-thin surface-tension water meniscus lip (zero white dots)
+    // 3. Continuous razor-sharp outer 3D transparent meniscus lip (zero dark wash, zero white dots)
     val outerInset = 0.55.dp.toPx()
     val outerCorner = ((h - outerInset * 2f) / 2f).coerceAtLeast(8f)
     drawRoundRect(
         brush = Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.00f to Color(0xFF38BDF8).copy(alpha = 0.72f + 0.20f * energy),
-                0.32f to Color(0xFF0EA5E9).copy(alpha = 0.48f + 0.14f * energy),
-                0.68f to Color(0xFF0284C7).copy(alpha = 0.44f + 0.14f * energy),
-                1.00f to Color(0xFF0369A1).copy(alpha = 0.60f + 0.18f * energy)
-            )
+            colorStops = if (isDark) {
+                arrayOf(
+                    0.00f to Color(0xFFE2E8F0).copy(alpha = 0.64f + 0.18f * energy),
+                    0.30f to Color(0xFF94A3B8).copy(alpha = 0.42f + 0.14f * energy),
+                    0.70f to Color(0xFF64748B).copy(alpha = 0.40f + 0.14f * energy),
+                    1.00f to Color(0xFFCBD5E1).copy(alpha = 0.54f + 0.16f * energy)
+                )
+            } else {
+                arrayOf(
+                    0.00f to Color(0xFFCBD5E1).copy(alpha = 0.80f + 0.14f * energy),
+                    0.30f to Color(0xFF94A3B8).copy(alpha = 0.50f + 0.14f * energy),
+                    0.70f to Color(0xFF64748B).copy(alpha = 0.46f + 0.14f * energy),
+                    1.00f to Color(0xFF334155).copy(alpha = 0.58f + 0.16f * energy)
+                )
+            }
         ),
         topLeft = Offset(outerInset, outerInset),
         size = Size((w - outerInset * 2f).coerceAtLeast(1f), (h - outerInset * 2f).coerceAtLeast(1f)),
         cornerRadius = CornerRadius(outerCorner, outerCorner),
-        style = Stroke(width = 1.0.dp.toPx())
+        style = Stroke(width = 1.05.dp.toPx())
     )
 }
 

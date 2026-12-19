@@ -7,19 +7,25 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.MusicRepository
 import com.example.data.local.AppThemeMode
+import com.example.data.local.PlaybackNetworkMode
+import com.example.data.local.PlaylistEntity
 import com.example.data.local.PlaylistWithTracks
 import com.example.data.local.SearchHistoryEntity
+import com.example.data.local.StarterCatalog
 import com.example.data.local.TrackEntity
 import com.example.data.local.UserSettings
 import android.content.Intent
+import com.example.data.remote.LatestMusicApi
 import com.example.data.remote.MusicAlbum
 import com.example.data.remote.MusicArtist
 import com.example.data.remote.MusicCategory
+import com.example.data.remote.SaavnCatalogApi
 import com.example.data.remote.SearchQueryCorrector
 import com.example.data.remote.SingerGroup
 import com.example.data.remote.SingersCatalog
@@ -76,6 +82,7 @@ data class MusicUiState(
     val isSyncingSpotify: Boolean = false,
     val selectedSuggestionVibe: String = "All Mix",
     val isOnline: Boolean = true,
+    val isWeakConnection: Boolean = false,
     val catalogTracks: List<TrackEntity> = emptyList(),
     val catalogAlbums: List<MusicAlbum> = emptyList(),
     val suggestedTracks: List<TrackEntity> = emptyList(),
@@ -93,6 +100,15 @@ data class MusicUiState(
     val recentlyPlayedTracks: List<TrackEntity> = emptyList(),
     val searchHistory: List<SearchHistoryEntity> = emptyList(),
     val playlists: List<PlaylistWithTracks> = emptyList(),
+    val likedSongsPlaylist: PlaylistWithTracks = PlaylistWithTracks(
+        playlist = PlaylistEntity(
+            id = PlaylistEntity.LIKED_SONGS_ID,
+            name = "Liked Songs",
+            description = "Tap the heart icon on any song to collect it here",
+            accentKey = "velvet"
+        ),
+        tracks = emptyList()
+    ),
     val selectedPlaylistId: Long? = null,
     val settings: UserSettings = UserSettings(),
     val downloadProgress: Map<String, Float> = emptyMap(),
@@ -149,7 +165,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _isLoadingSuggestions = MutableStateFlow(false)
     private val _isSyncingSpotify = MutableStateFlow(false)
     private val _selectedSuggestionVibe = MutableStateFlow("All Mix")
-    private val _isOnline = MutableStateFlow(checkCurrentConnectivity(application))
+    private val _networkState = MutableStateFlow(readNetworkState(application))
+    private val _isOnline = _networkState.let { flow ->
+        MutableStateFlow(flow.value.first)
+    }
+    private val _isWeakConnection = MutableStateFlow(_networkState.value.second)
     private val _catalogTracks = MutableStateFlow<List<TrackEntity>>(emptyList())
     private val _catalogAlbums = MutableStateFlow<List<MusicAlbum>>(emptyList())
     private val _suggestedTracks = MutableStateFlow<List<TrackEntity>>(emptyList())
@@ -219,10 +239,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val isFullPlayerOpen: Boolean
     )
 
+    private data class NetworkStatusBundle(
+        val isOnline: Boolean,
+        val isWeakConnection: Boolean
+    )
+
     private data class RemoteStateBundle(
         val isLoadingCatalog: Boolean,
         val isSearchingOnline: Boolean,
-        val isOnline: Boolean,
+        val networkStatus: NetworkStatusBundle,
         val catalogTracks: List<TrackEntity>,
         val searchResults: List<TrackEntity>
     )
@@ -284,14 +309,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         NavigationFilterBundle(tab, category, query, playlistId, fullOpen)
     }
 
+    private val networkStatusFlow = combine(
+        _isOnline,
+        _isWeakConnection
+    ) { online, weak ->
+        NetworkStatusBundle(online, weak)
+    }
+
     private val remoteFlow = combine(
         _isLoadingCatalog,
         _isSearchingOnline,
-        _isOnline,
+        networkStatusFlow,
         _catalogTracks,
         _searchResults
-    ) { loading, searching, online, catalog, search ->
-        RemoteStateBundle(loading, searching, online, catalog, search)
+    ) { loading, searching, netStatus, catalog, search ->
+        RemoteStateBundle(loading, searching, netStatus, catalog, search)
     }
 
     private val albumFlow = combine(
@@ -391,13 +423,24 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
-        val homeSource = when {
-            lib.settings.offlineOnlyMode -> lib.offlineTracks
-            nav.category == MusicCategory.FULL_MIXES ->
-                lib.allTracks.filter { it.genre == "Full Mixes" || it.sourceType == "CATALOG" }
-                    .ifEmpty { remote.catalogTracks }
-            remote.catalogTracks.isNotEmpty() -> remote.catalogTracks
-            else -> lib.allTracks
+        val homeSource = when (lib.settings.networkMode) {
+            PlaybackNetworkMode.OFFLINE_ONLY -> lib.offlineTracks
+            PlaybackNetworkMode.ONLINE_ONLY -> when {
+                nav.category == MusicCategory.FULL_MIXES ->
+                    lib.allTracks.filter {
+                        (it.genre == "Full Mixes" || it.sourceType == "CATALOG") &&
+                            it.streamUrl.startsWith("https://")
+                    }.ifEmpty { remote.catalogTracks }
+                remote.catalogTracks.isNotEmpty() -> remote.catalogTracks
+                else -> lib.allTracks.filter { it.streamUrl.startsWith("https://") }
+            }
+            PlaybackNetworkMode.HYBRID -> when {
+                nav.category == MusicCategory.FULL_MIXES ->
+                    lib.allTracks.filter { it.genre == "Full Mixes" || it.sourceType == "CATALOG" }
+                        .ifEmpty { remote.catalogTracks }
+                remote.catalogTracks.isNotEmpty() -> remote.catalogTracks
+                else -> lib.allTracks
+            }
         }
         val computedHomeTracks = TrackDeduplicator.deduplicate(
             homeSource.map { libraryById[it.id] ?: it }
@@ -405,24 +448,47 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         )
 
         val trimmedQueryLower = nav.query.trim().lowercase()
-        val computedSearchTracks = if (trimmedQueryLower.isEmpty()) {
-            emptyList()
-        } else {
-            val localMatches = lib.allTracks.filter {
-                it.title.lowercase().contains(trimmedQueryLower) ||
-                    it.artist.lowercase().contains(trimmedQueryLower) ||
-                    it.album.lowercase().contains(trimmedQueryLower) ||
-                    it.genre.lowercase().contains(trimmedQueryLower)
+        val queryTokens = trimmedQueryLower.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val isBrowseAllOffline = trimmedQueryLower == "all" || trimmedQueryLower == "offline" || trimmedQueryLower == "all offline"
+        val computedSearchTracks = when (lib.settings.networkMode) {
+            PlaybackNetworkMode.OFFLINE_ONLY -> {
+                val baseOffline = if (queryTokens.isEmpty() || isBrowseAllOffline) {
+                    lib.offlineTracks
+                } else {
+                    lib.offlineTracks.filter { matchesTokens(it, queryTokens) }
+                }
+                TrackDeduplicator.deduplicate(
+                    baseOffline.map { libraryById[it.id] ?: it }
+                        .filter { LatestMusicApi.isFullLengthPlayableTrack(it) }
+                )
             }
-            val merged = if (lib.settings.offlineOnlyMode) {
-                localMatches.filter { it.isOfflineAvailable }
-            } else {
-                remote.searchResults + localMatches
+            PlaybackNetworkMode.ONLINE_ONLY -> {
+                if (queryTokens.isEmpty()) {
+                    emptyList()
+                } else {
+                    val onlineCached = lib.allTracks.filter {
+                        it.streamUrl.startsWith("https://") && matchesTokens(it, queryTokens)
+                    }
+                    val merged = remote.searchResults + onlineCached
+                    TrackDeduplicator.deduplicate(
+                        merged.map { libraryById[it.id] ?: it }
+                            .filter { LatestMusicApi.isFullLengthPlayableTrack(it) && it.streamUrl.startsWith("https://") }
+                    )
+                }
             }
-            TrackDeduplicator.deduplicate(
-                merged.map { libraryById[it.id] ?: it }
-                    .filter { com.example.data.remote.LatestMusicApi.isFullLengthPlayableTrack(it) }
-            )
+            PlaybackNetworkMode.HYBRID -> {
+                if (queryTokens.isEmpty()) {
+                    emptyList()
+                } else {
+                    val offlineMatches = lib.offlineTracks.filter { matchesTokens(it, queryTokens) }
+                    val localMatches = lib.allTracks.filter { matchesTokens(it, queryTokens) }
+                    val merged = offlineMatches + remote.searchResults + localMatches
+                    TrackDeduplicator.deduplicate(
+                        merged.map { libraryById[it.id] ?: it }
+                            .filter { LatestMusicApi.isFullLengthPlayableTrack(it) }
+                    )
+                }
+            }
         }
 
         val computedSuggestedTracks = extras.suggestedTracks
@@ -470,8 +536,28 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        val likedSongs = lib.allTracks.filter { it.isFavorite }
+        val likedSongsPlaylist = PlaylistWithTracks(
+            playlist = PlaylistEntity(
+                id = PlaylistEntity.LIKED_SONGS_ID,
+                name = "Liked Songs",
+                description = if (likedSongs.isEmpty()) {
+                    "Tap the heart icon on any song to collect it here"
+                } else {
+                    "All songs you liked • Auto-synced"
+                },
+                accentKey = "velvet",
+                createdAt = Long.MAX_VALUE
+            ),
+            tracks = likedSongs
+        )
+
         val computedSelectedPlaylist = nav.selectedPlaylistId?.let { id ->
-            lib.playlists.firstOrNull { it.playlist.id == id }
+            if (id == PlaylistEntity.LIKED_SONGS_ID) {
+                likedSongsPlaylist
+            } else {
+                lib.playlists.firstOrNull { it.playlist.id == id }
+            }
         }
 
         MusicUiState(
@@ -491,7 +577,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             isLoadingSuggestions = extras.isLoadingSuggestions,
             isSyncingSpotify = spotify.isSyncing,
             selectedSuggestionVibe = extras.selectedSuggestionVibe,
-            isOnline = remote.isOnline,
+            isOnline = remote.networkStatus.isOnline,
+            isWeakConnection = remote.networkStatus.isWeakConnection,
             catalogTracks = remote.catalogTracks,
             catalogAlbums = albums.catalogAlbums,
             suggestedTracks = extras.suggestedTracks,
@@ -509,6 +596,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             recentlyPlayedTracks = history.recentlyPlayedTracks,
             searchHistory = history.searchHistory,
             playlists = lib.playlists,
+            likedSongsPlaylist = likedSongsPlaylist,
             selectedPlaylistId = nav.selectedPlaylistId,
             settings = lib.settings,
             downloadProgress = lib.downloads,
@@ -535,6 +623,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         )
 
     init {
+        syncWeakSignalFlags(_isWeakConnection.value)
         playerController.connect()
         registerNetworkCallback(application)
 
@@ -1211,10 +1300,37 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         catalogLoadJob?.cancel()
         catalogLoadJob = viewModelScope.launch {
-            _isLoadingCatalog.value = true
-            _isRefreshingHome.value = isManualRefresh
             currentCatalogPage = 1
             _hasMoreCatalogSongs.value = category != MusicCategory.FULL_MIXES
+
+            // Offline-Only Mode skips network calls and shows Download List instantly
+            if (uiState.value.settings.networkMode == PlaybackNetworkMode.OFFLINE_ONLY) {
+                _isLoadingCatalog.value = false
+                _isRefreshingHome.value = false
+                _suggestedTracks.value = uiState.value.offlineTracks.shuffled().take(12)
+                if (isManualRefresh) {
+                    _snackbarMessages.tryEmit("Offline Mode: ${uiState.value.offlineTracks.size} saved songs ready")
+                }
+                return@launch
+            }
+
+            // Instant cached warm-up so Home never looks blank on 1-bar / weak cellular signal
+            if (!isManualRefresh) {
+                val cachedPool = uiState.value.allLibraryTracks.ifEmpty { StarterCatalog.fullLengthMixes() }
+                val warmTracks = if (category == MusicCategory.ALL_SONGS || category == MusicCategory.LATEST_HITS) {
+                    cachedPool
+                } else {
+                    cachedPool.filter { TrackCategoryMatcher.detectCategory(it, category) == category }
+                        .ifEmpty { cachedPool }
+                }
+                if (warmTracks.isNotEmpty() && _catalogTracks.value.isEmpty()) {
+                    _catalogTracks.value = TrackDeduplicator.deduplicate(warmTracks).take(24)
+                }
+            }
+
+            _isLoadingCatalog.value = true
+            _isRefreshingHome.value = isManualRefresh
+
             val excludeIds = if (excludePreviousTracks) {
                 _catalogTracks.value.map { it.id }.toSet()
             } else {
@@ -1226,7 +1342,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 emptySet()
             }
             val effectiveEra = if (category == MusicCategory.OLD_HINDI) SongEra.OLD else era
-            val tracksDeferred = async {
+            val weakSignal = _isWeakConnection.value
+
+            var loadedTracks = emptyList<TrackEntity>()
+            if (weakSignal) {
+                // On 1-bar weak cellular, prioritize Home songs first without concurrent albums/recs congestion
                 repository.fetchLatestCategory(
                     category = category,
                     refreshSeed = refreshSeed,
@@ -1235,87 +1355,179 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     era = effectiveEra,
                     page = 1,
                     strictExclude = false
-                )
-            }
-            val trendingRecsDeferred = async {
+                ).onSuccess { tracks ->
+                    val uniqueTracks = TrackDeduplicator.deduplicate(tracks)
+                    loadedTracks = uniqueTracks
+                    if (uniqueTracks.isNotEmpty()) {
+                        _catalogTracks.value = uniqueTracks
+                    }
+                    if (isManualRefresh) {
+                        _snackbarMessages.tryEmit("Refreshed $refreshToastLabel (1-Bar Fast Mode • ${uniqueTracks.size} songs)")
+                    }
+                }.onFailure {
+                    applyCategoryCacheFallback(category, isManualRefresh, refreshToastLabel)
+                }
+                _isLoadingCatalog.value = false
+                if (isManualRefresh) {
+                    _isRefreshingHome.value = false
+                }
+
+                // Now gently fetch recommendations & albums sequentially after Home tracks render
                 _isLoadingSuggestions.value = true
                 repository.fetchCategoryTrendingRecommended(
                     category = category,
                     refreshSeed = refreshSeed
-                )
-            }
-            val earlyAlbumsDeferred = async {
-                repository.fetchLatestAlbums(category, emptyList(), refreshSeed = refreshSeed, era = effectiveEra)
-            }
-
-            var loadedTracks = emptyList<TrackEntity>()
-            tracksDeferred.await().onSuccess { tracks ->
-                val uniqueTracks = TrackDeduplicator.deduplicate(tracks)
-                loadedTracks = uniqueTracks
-                _catalogTracks.value = uniqueTracks
-                if (isManualRefresh) {
-                    _snackbarMessages.tryEmit("Refreshed $refreshToastLabel • ${uniqueTracks.size} songs")
+                ).onSuccess { recs ->
+                    val loadedIds = loadedTracks.map { it.id }.toSet()
+                    val loadedTitles = TrackDeduplicator.titleKeysOf(loadedTracks)
+                    val distinctRecs = TrackDeduplicator.deduplicate(
+                        tracks = recs,
+                        excludeIds = loadedIds,
+                        excludeTitleKeys = loadedTitles
+                    )
+                    _suggestedTracks.value = if (distinctRecs.size >= 5) distinctRecs else recs
                 }
-            }.onFailure {
-                if (!_isOnline.value) {
-                    _snackbarMessages.tryEmit("Offline mode: showing cached & downloaded tracks.")
-                } else if (isManualRefresh) {
-                    _snackbarMessages.tryEmit("Could not refresh $refreshToastLabel right now — check connection.")
-                }
-            }
-            _isLoadingCatalog.value = false
-            if (isManualRefresh) {
-                _isRefreshingHome.value = false
-            }
+                _isLoadingSuggestions.value = false
 
-            trendingRecsDeferred.await().onSuccess { recs ->
-                val loadedIds = loadedTracks.map { it.id }.toSet()
-                val loadedTitles = TrackDeduplicator.titleKeysOf(loadedTracks)
-                val distinctRecs = TrackDeduplicator.deduplicate(
-                    tracks = recs,
-                    excludeIds = loadedIds,
-                    excludeTitleKeys = loadedTitles
-                )
-                _suggestedTracks.value = if (distinctRecs.size >= 5) distinctRecs else recs
-            }
-            _isLoadingSuggestions.value = false
-
-            val earlyAlbums = earlyAlbumsDeferred.await().getOrDefault(emptyList())
-            if (earlyAlbums.isNotEmpty()) {
-                _catalogAlbums.value = earlyAlbums
-            } else if (loadedTracks.isNotEmpty()) {
                 repository.fetchLatestAlbums(category, loadedTracks, refreshSeed = refreshSeed, era = effectiveEra)
                     .onSuccess { albums ->
-                        _catalogAlbums.value = albums
+                        if (albums.isNotEmpty()) _catalogAlbums.value = albums
                     }
+            } else {
+                val tracksDeferred = async {
+                    repository.fetchLatestCategory(
+                        category = category,
+                        refreshSeed = refreshSeed,
+                        excludeIds = excludeIds,
+                        excludeTitleKeys = excludeTitles,
+                        era = effectiveEra,
+                        page = 1,
+                        strictExclude = false
+                    )
+                }
+                val trendingRecsDeferred = async {
+                    _isLoadingSuggestions.value = true
+                    repository.fetchCategoryTrendingRecommended(
+                        category = category,
+                        refreshSeed = refreshSeed
+                    )
+                }
+                val earlyAlbumsDeferred = async {
+                    repository.fetchLatestAlbums(category, emptyList(), refreshSeed = refreshSeed, era = effectiveEra)
+                }
+
+                tracksDeferred.await().onSuccess { tracks ->
+                    val uniqueTracks = TrackDeduplicator.deduplicate(tracks)
+                    loadedTracks = uniqueTracks
+                    if (uniqueTracks.isNotEmpty()) {
+                        _catalogTracks.value = uniqueTracks
+                    }
+                    if (isManualRefresh) {
+                        _snackbarMessages.tryEmit("Refreshed $refreshToastLabel • ${uniqueTracks.size} songs")
+                    }
+                }.onFailure {
+                    applyCategoryCacheFallback(category, isManualRefresh, refreshToastLabel)
+                }
+                _isLoadingCatalog.value = false
+                if (isManualRefresh) {
+                    _isRefreshingHome.value = false
+                }
+
+                trendingRecsDeferred.await().onSuccess { recs ->
+                    val loadedIds = loadedTracks.map { it.id }.toSet()
+                    val loadedTitles = TrackDeduplicator.titleKeysOf(loadedTracks)
+                    val distinctRecs = TrackDeduplicator.deduplicate(
+                        tracks = recs,
+                        excludeIds = loadedIds,
+                        excludeTitleKeys = loadedTitles
+                    )
+                    _suggestedTracks.value = if (distinctRecs.size >= 5) distinctRecs else recs
+                }
+                _isLoadingSuggestions.value = false
+
+                val earlyAlbums = earlyAlbumsDeferred.await().getOrDefault(emptyList())
+                if (earlyAlbums.isNotEmpty()) {
+                    _catalogAlbums.value = earlyAlbums
+                } else if (loadedTracks.isNotEmpty()) {
+                    repository.fetchLatestAlbums(category, loadedTracks, refreshSeed = refreshSeed, era = effectiveEra)
+                        .onSuccess { albums ->
+                            _catalogAlbums.value = albums
+                        }
+                }
             }
+        }
+    }
+
+    private fun applyCategoryCacheFallback(
+        category: MusicCategory,
+        isManualRefresh: Boolean,
+        refreshToastLabel: String
+    ) {
+        val cachedPool = uiState.value.allLibraryTracks.ifEmpty { StarterCatalog.fullLengthMixes() }
+        val matched = if (category == MusicCategory.ALL_SONGS || category == MusicCategory.LATEST_HITS) {
+            cachedPool
+        } else {
+            cachedPool.filter { TrackCategoryMatcher.detectCategory(it, category) == category }
+                .ifEmpty { cachedPool }
+        }
+        if (matched.isNotEmpty()) {
+            _catalogTracks.value = TrackDeduplicator.deduplicate(matched)
+        }
+        if (!_isOnline.value) {
+            _snackbarMessages.tryEmit("Offline mode: showing cached & downloaded tracks.")
+        } else if (isManualRefresh) {
+            _snackbarMessages.tryEmit("Weak signal — showing cached $refreshToastLabel songs.")
         }
     }
 
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
         searchJob?.cancel()
-        if (query.trim().length < 2) {
+        val trimmed = query.trim()
+        val networkMode = uiState.value.settings.networkMode
+        val isOfflineSearchMode = networkMode == PlaybackNetworkMode.OFFLINE_ONLY || !_isOnline.value
+
+        if (isOfflineSearchMode) {
+            _isSearchingOnline.value = false
+            _searchResults.value = emptyList()
+            val tokens = trimmed.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            if (tokens.isEmpty()) {
+                _searchAlbums.value = emptyList()
+                _searchArtists.value = emptyList()
+            } else {
+                val pool = if (networkMode == PlaybackNetworkMode.OFFLINE_ONLY) {
+                    uiState.value.offlineTracks
+                } else {
+                    uiState.value.allLibraryTracks
+                }
+                val isBrowseAll = trimmed.equals("all", ignoreCase = true) ||
+                    trimmed.equals("offline", ignoreCase = true)
+                val matchedTracks = if (isBrowseAll) pool else pool.filter { matchesTokens(it, tokens) }
+                _searchAlbums.value = buildLocalSearchAlbums(matchedTracks)
+                _searchArtists.value = SingersCatalog.filterFeatured(SingerGroup.ALL).filter { artist ->
+                    val artistLower = "${artist.name} ${artist.category}".lowercase()
+                    tokens.all { tok -> artistLower.contains(tok) }
+                }.take(12)
+            }
+            return
+        }
+
+        if (trimmed.length < 2) {
             _searchResults.value = emptyList()
             _searchAlbums.value = emptyList()
             _searchArtists.value = emptyList()
             _isSearchingOnline.value = false
             return
         }
-        if (uiState.value.settings.offlineOnlyMode || !_isOnline.value) {
-            _isSearchingOnline.value = false
-            return
-        }
         searchJob = viewModelScope.launch {
             delay(340L)
-            val trimmed = query.trim()
             val correction = SearchQueryCorrector.analyze(trimmed)
             _isSearchingOnline.value = true
             val tracksDeferred = async { repository.searchLiveMusic(trimmed) }
             val albumsDeferred = async { repository.searchLiveAlbums(trimmed) }
             val artistsDeferred = async { repository.searchLiveArtists(trimmed) }
             var foundTracks = tracksDeferred.await().getOrNull().orEmpty()
-            var foundAlbums = albumsDeferred.await().getOrNull().orEmpty()
+            val foundAlbums = albumsDeferred.await().getOrNull().orEmpty()
             var foundArtists = artistsDeferred.await().getOrNull().orEmpty()
 
             // If user typed a typo/grammar variant and raw results are sparse, enrich with corrected query
@@ -1341,6 +1553,34 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             repository.recordSearchQuery(trimmed)
             _isSearchingOnline.value = false
         }
+    }
+
+    private fun matchesTokens(track: TrackEntity, tokens: List<String>): Boolean {
+        if (tokens.isEmpty()) return true
+        val haystack = "${track.title} ${track.artist} ${track.album} ${track.genre}".lowercase()
+        return tokens.all { token -> haystack.contains(token) }
+    }
+
+    private fun buildLocalSearchAlbums(tracks: List<TrackEntity>): List<MusicAlbum> {
+        if (tracks.isEmpty()) return emptyList()
+        return tracks
+            .groupBy { it.album.ifBlank { "Offline Collection" } }
+            .entries
+            .take(10)
+            .map { (albumName, albumTracks) ->
+                val lead = albumTracks.first()
+                MusicAlbum(
+                    id = "offline_album_${albumName.lowercase().hashCode()}",
+                    title = albumName,
+                    artist = lead.artist,
+                    genre = lead.genre.ifBlank { "Offline" },
+                    artworkUrl = lead.artworkUrl,
+                    localArtworkKey = lead.localArtworkKey,
+                    tracks = albumTracks,
+                    expectedTrackCount = albumTracks.size,
+                    totalDurationMs = albumTracks.sumOf { it.durationMs }
+                )
+            }
     }
 
     fun submitSearchQuery(query: String = _searchQuery.value) {
@@ -1383,10 +1623,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         matchTrackCategory: Boolean = true
     ) {
         if (tracks.isEmpty()) return
-        val offlineOnly = uiState.value.settings.offlineOnlyMode
+        val networkMode = uiState.value.settings.networkMode
+        val offlineOnly = networkMode == PlaybackNetworkMode.OFFLINE_ONLY
+        val onlineOnly = networkMode == PlaybackNetworkMode.ONLINE_ONLY
         val target = tracks.getOrNull(startIndex) ?: tracks.first()
         val rawTargetId = target.id.removePrefix(com.example.data.remote.LatestMusicApi.LOFI_VERSION_ID_PREFIX)
-        val needsFullStreamResolve = !target.isOfflineAvailable && (
+        val needsFullStreamResolve = (onlineOnly || !target.isOfflineAvailable) && (
             !target.streamUrl.startsWith("https://") ||
                 rawTargetId.startsWith("dz_") ||
                 rawTargetId.startsWith("itunes_") ||
@@ -1411,6 +1653,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     startIndex = resolvedIdx,
                     shuffle = shuffle,
                     offlineOnly = false,
+                    onlineOnly = onlineOnly,
                     albumTitle = albumTitle,
                     matchTrackCategory = matchTrackCategory
                 )
@@ -1428,6 +1671,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             startIndex = safeIdx,
             shuffle = shuffle,
             offlineOnly = offlineOnly,
+            onlineOnly = onlineOnly,
             albumTitle = albumTitle,
             matchTrackCategory = matchTrackCategory
         )
@@ -1439,6 +1683,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         startIndex: Int,
         shuffle: Boolean?,
         offlineOnly: Boolean,
+        onlineOnly: Boolean,
         albumTitle: String?,
         matchTrackCategory: Boolean
     ) {
@@ -1473,6 +1718,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             startIndex = effectiveStartIndex,
             shuffle = shuffle,
             offlineOnly = offlineOnly,
+            onlineOnly = onlineOnly,
             albumTitle = resolvedTitle
         )
         if (started) {
@@ -1564,8 +1810,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleFavorite(track: TrackEntity) {
         viewModelScope.launch {
-            repository.toggleFavorite(track)
-            playerController.updateTrackMetadataInQueue(track.copy(isFavorite = !track.isFavorite))
+            val isNowFavorite = repository.toggleFavorite(track)
+            playerController.updateTrackMetadataInQueue(track.copy(isFavorite = isNowFavorite))
+            _snackbarMessages.tryEmit(
+                if (isNowFavorite) {
+                    "Added \"${track.title}\" to Liked Songs playlist"
+                } else {
+                    "Removed \"${track.title}\" from Liked Songs"
+                }
+            )
         }
     }
 
@@ -1676,31 +1929,60 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun addTrackToPlaylist(playlistId: Long, playlistName: String, track: TrackEntity) {
         viewModelScope.launch {
-            repository.addTrackToPlaylist(playlistId, track)
-            _snackbarMessages.tryEmit("Added to \"$playlistName\"")
+            if (playlistId == PlaylistEntity.LIKED_SONGS_ID) {
+                repository.setTracksFavorite(listOf(track), true)
+                playerController.updateTrackMetadataInQueue(track.copy(isFavorite = true))
+                _snackbarMessages.tryEmit("Added \"${track.title}\" to Liked Songs")
+            } else {
+                repository.addTrackToPlaylist(playlistId, track)
+                _snackbarMessages.tryEmit("Added to \"$playlistName\"")
+            }
         }
     }
 
     fun addTracksToPlaylist(playlistId: Long, playlistName: String, tracks: List<TrackEntity>) {
         if (tracks.isEmpty()) return
         viewModelScope.launch {
-            repository.addTracksToPlaylist(playlistId, tracks)
-            _snackbarMessages.tryEmit("Added ${tracks.size} song(s) to \"$playlistName\"")
+            if (playlistId == PlaylistEntity.LIKED_SONGS_ID) {
+                repository.setTracksFavorite(tracks, true)
+                tracks.forEach { playerController.updateTrackMetadataInQueue(it.copy(isFavorite = true)) }
+                _snackbarMessages.tryEmit("Added ${tracks.size} song(s) to Liked Songs")
+            } else {
+                repository.addTracksToPlaylist(playlistId, tracks)
+                _snackbarMessages.tryEmit("Added ${tracks.size} song(s) to \"$playlistName\"")
+            }
         }
     }
 
     fun removeTrackFromPlaylist(playlistId: Long, trackId: String) {
         viewModelScope.launch {
-            repository.removeTrackFromPlaylist(playlistId, trackId)
-            _snackbarMessages.tryEmit("Removed from playlist")
+            if (playlistId == PlaylistEntity.LIKED_SONGS_ID) {
+                repository.setTrackIdsFavorite(listOf(trackId), false)
+                uiState.value.allLibraryTracks.firstOrNull { it.id == trackId }?.let { t ->
+                    playerController.updateTrackMetadataInQueue(t.copy(isFavorite = false))
+                }
+                _snackbarMessages.tryEmit("Removed from Liked Songs")
+            } else {
+                repository.removeTrackFromPlaylist(playlistId, trackId)
+                _snackbarMessages.tryEmit("Removed from playlist")
+            }
         }
     }
 
     fun removeTracksFromPlaylist(playlistId: Long, trackIds: Collection<String>) {
         if (trackIds.isEmpty()) return
         viewModelScope.launch {
-            repository.removeTracksFromPlaylist(playlistId, trackIds)
-            _snackbarMessages.tryEmit("Removed ${trackIds.size} song(s) from playlist")
+            if (playlistId == PlaylistEntity.LIKED_SONGS_ID) {
+                repository.setTrackIdsFavorite(trackIds, false)
+                val idSet = trackIds.toSet()
+                uiState.value.allLibraryTracks.filter { it.id in idSet }.forEach { t ->
+                    playerController.updateTrackMetadataInQueue(t.copy(isFavorite = false))
+                }
+                _snackbarMessages.tryEmit("Removed ${trackIds.size} song(s) from Liked Songs")
+            } else {
+                repository.removeTracksFromPlaylist(playlistId, trackIds)
+                _snackbarMessages.tryEmit("Removed ${trackIds.size} song(s) from playlist")
+            }
         }
     }
 
@@ -1728,14 +2010,27 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setOfflineOnlyMode(enabled: Boolean) {
+    fun setNetworkMode(mode: PlaybackNetworkMode) {
         viewModelScope.launch {
-            repository.preferences.setOfflineOnlyMode(enabled)
-            _snackbarMessages.tryEmit(
-                if (enabled) "Offline-Only Mode: playing exclusively from Download List"
-                else "Online + Offline Hybrid Mode enabled"
-            )
+            repository.preferences.setNetworkMode(mode)
+            val label = when (mode) {
+                PlaybackNetworkMode.HYBRID -> "Search & Play Mode: Online + Offline (Hybrid)"
+                PlaybackNetworkMode.ONLINE_ONLY -> "Search & Play Mode: Online Only (Live streaming)"
+                PlaybackNetworkMode.OFFLINE_ONLY -> "Search & Play Mode: Offline Only (Download List)"
+            }
+            _snackbarMessages.tryEmit(label)
+            if (mode != PlaybackNetworkMode.OFFLINE_ONLY && _catalogTracks.value.isEmpty()) {
+                loadCategory(_selectedCategory.value)
+            }
+            val currentQuery = _searchQuery.value
+            if (currentQuery.isNotBlank() || mode == PlaybackNetworkMode.OFFLINE_ONLY) {
+                updateSearchQuery(currentQuery)
+            }
         }
+    }
+
+    fun setOfflineOnlyMode(enabled: Boolean) {
+        setNetworkMode(if (enabled) PlaybackNetworkMode.OFFLINE_ONLY else PlaybackNetworkMode.HYBRID)
     }
 
     fun setAutoNextEnabled(enabled: Boolean) {
@@ -1793,15 +2088,46 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _offlineStorageBytes.value = repository.getOfflineStorageBytes()
     }
 
-    private fun checkCurrentConnectivity(context: Context): Boolean {
+    private fun syncWeakSignalFlags(isWeak: Boolean) {
+        _isWeakConnection.value = isWeak
+        SaavnCatalogApi.preferLowBandwidth = isWeak
+        LatestMusicApi.preferLowBandwidth = isWeak
+        playerController.isWeakNetwork = isWeak
+    }
+
+    private fun readNetworkState(context: Context): Pair<Boolean, Boolean> {
         return try {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            val active = cm.activeNetwork ?: return false
-            val caps = cm.getNetworkCapabilities(active) ?: return false
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            val active = cm.activeNetwork ?: return false to false
+            val caps = cm.getNetworkCapabilities(active) ?: return false to false
+            evaluateCapabilities(caps)
         } catch (_: Exception) {
-            true
+            true to false
         }
+    }
+
+    private fun evaluateCapabilities(caps: NetworkCapabilities): Pair<Boolean, Boolean> {
+        val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        if (!hasInternet) return false to false
+        val downKbps = caps.linkDownstreamBandwidthKbps
+        val lowBandwidth = downKbps in 1..1_500
+        val lowSignalStrength = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val strength = caps.signalStrength
+            if (strength != NetworkCapabilities.SIGNAL_STRENGTH_UNSPECIFIED) {
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
+                    strength <= -102
+                } else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    strength <= -78
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+        } else {
+            false
+        }
+        return true to (lowBandwidth || lowSignalStrength)
     }
 
     private fun registerNetworkCallback(context: Context) {
@@ -1812,11 +2138,24 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 .build()
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    _isOnline.value = true
+                    val (online, weak) = readNetworkState(context)
+                    _isOnline.value = online || true
+                    syncWeakSignalFlags(weak)
+                }
+
+                override fun onCapabilitiesChanged(
+                    network: Network,
+                    networkCapabilities: NetworkCapabilities
+                ) {
+                    val (online, weak) = evaluateCapabilities(networkCapabilities)
+                    _isOnline.value = online
+                    syncWeakSignalFlags(weak)
                 }
 
                 override fun onLost(network: Network) {
-                    _isOnline.value = checkCurrentConnectivity(context)
+                    val (online, weak) = readNetworkState(context)
+                    _isOnline.value = online
+                    syncWeakSignalFlags(weak)
                 }
             }
             connectivityCallback = callback

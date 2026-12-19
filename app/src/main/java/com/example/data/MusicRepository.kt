@@ -381,9 +381,26 @@ class MusicRepository(private val context: Context) {
         dao.clearSearchHistory()
     }
 
-    suspend fun toggleFavorite(track: TrackEntity) {
+    suspend fun toggleFavorite(track: TrackEntity): Boolean {
         dao.insertTracksIgnore(listOf(track))
-        dao.updateFavorite(track.id, !track.isFavorite)
+        val currentInDb = dao.getTrackById(track.id)?.isFavorite ?: track.isFavorite
+        val nextFavorite = !currentInDb
+        dao.updateFavorite(track.id, nextFavorite)
+        return nextFavorite
+    }
+
+    suspend fun setTracksFavorite(tracks: List<TrackEntity>, isFavorite: Boolean) {
+        if (tracks.isEmpty()) return
+        dao.insertTracksIgnore(tracks)
+        for (track in tracks) {
+            dao.updateFavorite(track.id, isFavorite)
+        }
+    }
+
+    suspend fun setTrackIdsFavorite(trackIds: Collection<String>, isFavorite: Boolean) {
+        for (trackId in trackIds) {
+            dao.updateFavorite(trackId, isFavorite)
+        }
     }
 
     suspend fun downloadTrackForOffline(track: TrackEntity): Result<TrackEntity> {

@@ -21,6 +21,7 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.example.data.local.TrackEntity
 import com.example.data.local.TrackSourceType
+import com.example.data.remote.SaavnCatalogApi
 import com.example.widget.AuraMusicWidgetProvider
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
@@ -80,6 +81,11 @@ class AuraPlayerController(
     private var consecutiveErrorSkips: Int = 0
     private var codecRecoveryAttempts: Int = 0
     private var lastRecordedPlayedId: String? = null
+    private var activeForceOnlineStream: Boolean = false
+    private val lowBitrateFallbackAttempted = HashSet<String>()
+
+    @Volatile
+    var isWeakNetwork: Boolean = false
 
     private val _playbackState = MutableStateFlow(PlaybackState())
     val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
@@ -215,6 +221,46 @@ class AuraPlayerController(
                 c.play()
                 syncFromPlayer()
                 return
+            }
+
+            // Seamless weak-signal fallback: if a 320/160kbps stream stalls/fails on 1-bar cellular,
+            // hot-swap that track to 96kbps AAC without skipping the user's selected song.
+            val isNetworkIoError = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+            if (isNetworkIoError && c != null) {
+                val idx = c.currentMediaItemIndex.coerceAtLeast(0)
+                val activeId = c.currentMediaItem?.mediaId
+                val currentTrack = activeId?.let { trackMap[it] } ?: currentQueue.getOrNull(idx)
+                val originalUrl = currentTrack?.streamUrl.orEmpty()
+                val downgradedUrl = SaavnCatalogApi.toLowBandwidthStreamUrl(originalUrl)
+                if (currentTrack != null &&
+                    (activeForceOnlineStream || !hasValidLocalFile(currentTrack)) &&
+                    downgradedUrl != originalUrl &&
+                    lowBitrateFallbackAttempted.add(currentTrack.id)
+                ) {
+                    val fallbackTrack = currentTrack.copy(streamUrl = downgradedUrl)
+                    trackMap[fallbackTrack.id] = fallbackTrack
+                    currentQueue = currentQueue.map { if (it.id == fallbackTrack.id) fallbackTrack else it }
+                    val resumePos = c.currentPosition.coerceAtLeast(0L)
+                    if (idx < c.mediaItemCount) {
+                        c.replaceMediaItem(
+                            idx,
+                            buildMediaItem(fallbackTrack, activeAlbumTitle, forceOnline = activeForceOnlineStream)
+                        )
+                        c.seekTo(idx, resumePos)
+                    } else {
+                        c.setMediaItem(
+                            buildMediaItem(fallbackTrack, activeAlbumTitle, forceOnline = activeForceOnlineStream),
+                            resumePos
+                        )
+                    }
+                    c.prepare()
+                    c.play()
+                    syncFromPlayer()
+                    return
+                }
             }
 
             val canAutoSkip = autoNextEnabled && c != null && c.mediaItemCount > 1 && consecutiveErrorSkips < 3
@@ -546,32 +592,41 @@ class AuraPlayerController(
         }
     }
 
+    private fun adaptTrackForNetwork(track: TrackEntity, forceOnline: Boolean = false): TrackEntity {
+        if (!forceOnline && hasValidLocalFile(track)) return track
+        if (!isWeakNetwork) return track
+        val lowUrl = SaavnCatalogApi.toLowBandwidthStreamUrl(track.streamUrl)
+        return if (lowUrl != track.streamUrl) track.copy(streamUrl = lowUrl) else track
+    }
+
     fun playQueue(
         tracks: List<TrackEntity>,
         startIndex: Int = 0,
         shuffle: Boolean? = null,
         offlineOnly: Boolean = false,
+        onlineOnly: Boolean = false,
         albumTitle: String? = null
     ): Boolean {
-        val playableTracks = if (offlineOnly) {
-            tracks.filter { hasValidLocalFile(it) }
-        } else {
-            tracks.filter { hasValidLocalFile(it) || it.streamUrl.startsWith("https://") }
+        val rawPlayableTracks = when {
+            offlineOnly -> tracks.filter { hasValidLocalFile(it) }
+            onlineOnly -> tracks.filter { it.streamUrl.startsWith("https://") }
+            else -> tracks.filter { hasValidLocalFile(it) || it.streamUrl.startsWith("https://") }
         }
 
-        if (playableTracks.isEmpty()) {
+        if (rawPlayableTracks.isEmpty()) {
             _playbackState.update {
                 it.copy(
-                    errorMessage = if (offlineOnly) {
-                        "Offline-Only Mode is active. Download tracks or disable Offline-Only Mode to stream."
-                    } else {
-                        "No playable audio sources found."
+                    errorMessage = when {
+                        offlineOnly -> "Offline Mode active. Download tracks or switch to Online / Hybrid mode."
+                        onlineOnly -> "Online Mode active. This song has no online stream URL — switch to Hybrid or Offline mode."
+                        else -> "No playable audio sources found."
                     }
                 )
             }
             return false
         }
 
+        val playableTracks = rawPlayableTracks.map { adaptTrackForNetwork(it, forceOnline = onlineOnly) }
         val targetTrack = tracks.getOrNull(startIndex)
         val existingController = mediaController
         // If user tapped the currently active track (and isn't triggering Shuffle), toggle Play/Pause instead of restarting
@@ -590,6 +645,8 @@ class AuraPlayerController(
         consecutiveErrorSkips = 0
         codecRecoveryAttempts = 0
         codecRecoveryJob?.cancel()
+        lowBitrateFallbackAttempted.clear()
+        activeForceOnlineStream = onlineOnly
         currentQueue = playableTracks
         activeAlbumTitle = albumTitle ?: targetTrack?.album?.takeIf { it.isNotBlank() }
         playableTracks.forEach { trackMap[it.id] = it }
@@ -598,7 +655,7 @@ class AuraPlayerController(
             onTrackStarted(firstTrack)
         }
 
-        val mediaItems = playableTracks.map { buildMediaItem(it) }
+        val mediaItems = playableTracks.map { buildMediaItem(it, activeAlbumTitle, forceOnline = onlineOnly) }
         if (existingController == null) {
             connect()
             scope.launch {
@@ -655,15 +712,17 @@ class AuraPlayerController(
         if (activeId != expectedCurrentTrackId) return
 
         val existingIds = currentQueue.map { it.id }.toSet()
-        val playableNew = extraTracks.filter { track ->
+        val rawPlayableNew = extraTracks.filter { track ->
             track.id !in existingIds &&
-                (hasValidLocalFile(track) || track.streamUrl.startsWith("https://"))
+                if (activeForceOnlineStream) track.streamUrl.startsWith("https://")
+                else (hasValidLocalFile(track) || track.streamUrl.startsWith("https://"))
         }
-        if (playableNew.isEmpty()) return
+        if (rawPlayableNew.isEmpty()) return
 
+        val playableNew = rawPlayableNew.map { adaptTrackForNetwork(it, forceOnline = activeForceOnlineStream) }
         playableNew.forEach { trackMap[it.id] = it }
         currentQueue = currentQueue + playableNew
-        controller.addMediaItems(playableNew.map { buildMediaItem(it) })
+        controller.addMediaItems(playableNew.map { buildMediaItem(it, activeAlbumTitle, forceOnline = activeForceOnlineStream) })
         _playbackState.update { state ->
             state.copy(queue = currentQueue)
         }
@@ -1076,9 +1135,13 @@ class AuraPlayerController(
         private const val EXTRA_IS_FAVORITE = "aura_extra_is_favorite"
         private const val EXTRA_QUEUE_ALBUM_TITLE = "aura_extra_queue_album_title"
 
-        fun buildMediaItem(track: TrackEntity, albumTitle: String? = null): MediaItem {
+        fun buildMediaItem(
+            track: TrackEntity,
+            albumTitle: String? = null,
+            forceOnline: Boolean = false
+        ): MediaItem {
             val localFile = track.localFilePath?.let { File(it) }
-            val isLocal = localFile != null && localFile.exists() && localFile.length() > 0L
+            val isLocal = !forceOnline && localFile != null && localFile.exists() && localFile.length() > 0L
             val uri = if (isLocal) {
                 Uri.fromFile(localFile)
             } else {

@@ -58,12 +58,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import com.example.R
+import com.example.data.local.PlaybackNetworkMode
 import com.example.data.local.TrackEntity
 import com.example.data.remote.MusicAlbum
 import com.example.data.remote.MusicArtist
 import com.example.data.remote.SingerGroup
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.GlassTrackRow
+import com.example.ui.components.LiquidSegmentItem
+import com.example.ui.components.LiquidWaterSegmentedBar
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.formatAlbumDuration
 import com.example.ui.components.formatTimeMs
@@ -95,6 +98,7 @@ fun SearchScreen(
     bottomInsetPadding: Dp,
     onSearchQueryChange: (String) -> Unit,
     onSubmitSearch: (String) -> Unit,
+    onSelectNetworkMode: (PlaybackNetworkMode) -> Unit,
     onDeleteSearchHistory: (String) -> Unit,
     onClearSearchHistory: () -> Unit,
     onClearPlayHistory: () -> Unit,
@@ -177,8 +181,13 @@ fun SearchScreen(
                     Spacer(modifier = Modifier.width(10.dp))
                     Box(modifier = Modifier.weight(1f)) {
                         if (uiState.searchQuery.isEmpty()) {
+                            val hintText = when (uiState.settings.networkMode) {
+                                PlaybackNetworkMode.OFFLINE_ONLY -> "Search offline songs, artists, albums…"
+                                PlaybackNetworkMode.ONLINE_ONLY -> "Search online songs, singers, DJs…"
+                                PlaybackNetworkMode.HYBRID -> stringResource(R.string.search_tracks_hint)
+                            }
                             Text(
-                                text = stringResource(R.string.search_tracks_hint),
+                                text = hintText,
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = colors.textMuted,
                                 maxLines = 1,
@@ -228,30 +237,138 @@ fun SearchScreen(
             }
         }
 
+        // Online / Offline Search & Play Mode Selector
+        item(key = "search_network_mode_bar", contentType = "network_mode_bar") {
+            val modes = PlaybackNetworkMode.entries
+            val activeIdx = modes.indexOf(uiState.settings.networkMode).coerceAtLeast(0)
+            LiquidWaterSegmentedBar(
+                items = modes.map { mode ->
+                    LiquidSegmentItem(
+                        label = mode.label,
+                        testTag = "search_mode_${mode.name.lowercase()}",
+                        activeColor = when (mode) {
+                            PlaybackNetworkMode.HYBRID -> colors.accentPrimary
+                            PlaybackNetworkMode.ONLINE_ONLY -> colors.accentEmerald
+                            PlaybackNetworkMode.OFFLINE_ONLY -> colors.accentAmber
+                        }
+                    )
+                },
+                selectedIndex = activeIdx,
+                ecoMode = uiState.settings.ecoBatteryMode,
+                onSelectIndex = { idx -> onSelectNetworkMode(modes[idx]) },
+                height = 48.dp,
+                outerCornerRadius = 24.dp,
+                textStyle = MaterialTheme.typography.labelMedium
+            )
+        }
+
         // Quick Search Suggestion Pills
-        item(key = "quick_search_pills", contentType = "quick_pills") {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(QUICK_SEARCH_TAGS, key = { it }, contentType = { "quick_tag" }) { tag ->
-                    val selected = uiState.searchQuery.equals(tag, ignoreCase = true)
-                    GlassPanel(
-                        shape = RoundedCornerShape(18.dp),
-                        tintColor = if (selected) colors.accentPrimary.copy(alpha = 0.22f) else colors.glassSubtle,
-                        accentBorder = if (selected) colors.accentPrimary else null,
-                        onClick = { onSearchQueryChange(tag) },
-                        modifier = Modifier.testTag("quick_search_${tag.lowercase().replace(" ", "_")}")
-                    ) {
-                        Text(
-                            text = tag,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) colors.accentPrimary else colors.textSecondary,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                        )
+        if (uiState.settings.networkMode != PlaybackNetworkMode.OFFLINE_ONLY) {
+            item(key = "quick_search_pills", contentType = "quick_pills") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(QUICK_SEARCH_TAGS, key = { it }, contentType = { "quick_tag" }) { tag ->
+                        val selected = uiState.searchQuery.equals(tag, ignoreCase = true)
+                        GlassPanel(
+                            shape = RoundedCornerShape(18.dp),
+                            tintColor = if (selected) colors.accentPrimary.copy(alpha = 0.22f) else colors.glassSubtle,
+                            accentBorder = if (selected) colors.accentPrimary else null,
+                            onClick = { onSearchQueryChange(tag) },
+                            modifier = Modifier.testTag("quick_search_${tag.lowercase().replace(" ", "_")}")
+                        ) {
+                            Text(
+                                text = tag,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (selected) colors.accentPrimary else colors.textSecondary,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
                     }
                 }
             }
         }
 
-        if (uiState.searchQuery.isBlank()) {
+        if (uiState.searchQuery.isBlank() && uiState.settings.networkMode == PlaybackNetworkMode.OFFLINE_ONLY) {
+            item(key = "offline_search_all_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "All Offline Songs (${tracks.size})",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.textPrimary
+                    )
+                    if (tracks.isNotEmpty()) {
+                        Text(
+                            text = "Play All",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.accentAmber,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onPlayTracks(tracks, 0, null, "Offline Songs") }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .testTag("search_offline_play_all")
+                        )
+                    }
+                }
+            }
+            if (tracks.isEmpty()) {
+                item(key = "offline_search_empty", contentType = "empty_state") {
+                    GlassPanel(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(24.dp),
+                        tintColor = colors.glassSubtle
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = AuraIcons.OfflinePin,
+                                contentDescription = null,
+                                tint = colors.accentAmber,
+                                modifier = Modifier.size(34.dp)
+                            )
+                            Text(
+                                text = "No offline songs saved yet",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                text = "Download songs or switch above to Online + Offline to stream.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.textSecondary
+                            )
+                        }
+                    }
+                }
+            } else {
+                itemsIndexed(
+                    items = tracks,
+                    key = { _, t -> "srch_off_${t.id}" },
+                    contentType = { _, _ -> "track_row" }
+                ) { index, track ->
+                    val isActive = uiState.playback.currentTrack?.id == track.id
+                    GlassTrackRow(
+                        track = track,
+                        isActive = isActive,
+                        isPlaying = isActive && uiState.playback.showPauseButton,
+                        ecoMode = uiState.settings.ecoBatteryMode,
+                        downloadProgress = uiState.downloadProgress[track.id],
+                        onPlayClick = { onPlayTracks(tracks, index, null, "Offline Songs") },
+                        onDownloadClick = { onDownloadTrack(track) },
+                        onAddToPlaylistClick = { onAddToPlaylistClick(track) },
+                        onToggleFavoriteClick = { onToggleFavorite(track) },
+                        activeDurationMs = uiState.playback.durationMs
+                    )
+                }
+            }
+        } else if (uiState.searchQuery.isBlank()) {
             // Compact Circular Top Singers & Artists Profile Strip
             item(key = "search_top_singers_header", contentType = "section_header") {
                 Row(

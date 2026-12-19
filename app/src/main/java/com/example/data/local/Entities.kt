@@ -53,7 +53,11 @@ data class PlaylistEntity(
     val description: String = "",
     val accentKey: String = "aurora",
     val createdAt: Long = System.currentTimeMillis()
-)
+) {
+    companion object {
+        const val LIKED_SONGS_ID: Long = -101L
+    }
+}
 
 @Entity(
     tableName = "playlist_track_cross_ref",

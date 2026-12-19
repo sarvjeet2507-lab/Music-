@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.local.PlaylistEntity
 import com.example.data.local.PlaylistWithTracks
 import com.example.data.local.TrackEntity
 import com.example.ui.components.GlassCircleIconButton
@@ -105,7 +107,7 @@ fun PlaylistsScreen(
     } else {
         PlaylistsListContent(
             playlists = uiState.playlists,
-            favoriteTracks = uiState.allLibraryTracks.filter { it.isFavorite },
+            likedSongsPlaylist = uiState.likedSongsPlaylist,
             bottomInsetPadding = bottomInsetPadding,
             onCreatePlaylistClick = onCreatePlaylistClick,
             onOpenPlaylist = onOpenPlaylist,
@@ -119,7 +121,7 @@ fun PlaylistsScreen(
 @Composable
 private fun PlaylistsListContent(
     playlists: List<PlaylistWithTracks>,
-    favoriteTracks: List<TrackEntity>,
+    likedSongsPlaylist: PlaylistWithTracks,
     bottomInsetPadding: Dp,
     onCreatePlaylistClick: () -> Unit,
     onOpenPlaylist: (Long) -> Unit,
@@ -317,55 +319,106 @@ private fun PlaylistsListContent(
             }
         }
 
-        if (favoriteTracks.isNotEmpty() && !isSelectMode) {
-            item(key = "favorites_banner") {
+        if (!isSelectMode) {
+            item(key = "liked_songs_playlist_card") {
+                val likedTracks = likedSongsPlaylist.tracks
+                val likedDurationMs = likedTracks.sumOf { it.durationMs }
+                val likedOfflineCount = likedTracks.count { it.isOfflineAvailable }
                 GlassPanel(
+                    modifier = Modifier.testTag("liked_songs_playlist_card"),
                     shape = RoundedCornerShape(24.dp),
-                    tintColor = colors.accentCoral.copy(alpha = 0.14f),
+                    tintColor = colors.accentCoral.copy(alpha = if (colors.isDark) 0.16f else 0.12f),
                     accentBorder = colors.accentCoral.copy(alpha = 0.65f),
-                    onClick = { onPlayTracks(favoriteTracks, 0, false) }
+                    onClick = { onOpenPlaylist(PlaylistEntity.LIKED_SONGS_ID) }
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
+                            .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(54.dp)
-                                .clip(RoundedCornerShape(16.dp))
+                                .size(66.dp)
+                                .clip(RoundedCornerShape(18.dp))
                                 .background(
                                     Brush.linearGradient(listOf(colors.accentCoral, colors.accentPrimary))
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = AuraIcons.Sparkles,
-                                contentDescription = null,
+                                imageVector = Icons.Filled.Favorite,
+                                contentDescription = "Liked Songs",
                                 tint = colors.onAccent,
-                                modifier = Modifier.size(26.dp)
+                                modifier = Modifier.size(30.dp)
                             )
                         }
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Loved Tracks",
+                                text = likedSongsPlaylist.playlist.name,
                                 style = MaterialTheme.typography.titleLarge,
-                                color = colors.textPrimary
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${favoriteTracks.size} favorited track(s) • Tap to play",
+                                text = if (likedTracks.isEmpty()) {
+                                    "Tap ♥ on any song to add it here"
+                                } else {
+                                    "Auto-synced liked songs • Tap to open"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textSecondary
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = if (likedTracks.isEmpty()) {
+                                        "0 songs"
+                                    } else {
+                                        "${likedTracks.size} songs • ${formatAlbumDuration(likedDurationMs)}"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.accentCoral
+                                )
+                                if (likedOfflineCount > 0) {
+                                    Text(
+                                        text = "• $likedOfflineCount offline",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.accentEmerald
+                                    )
+                                }
+                            }
                         }
-                        Icon(
-                            imageVector = AuraIcons.Play,
-                            contentDescription = "Play favorites",
-                            tint = colors.accentCoral,
-                            modifier = Modifier.size(26.dp)
-                        )
+                        if (likedTracks.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(colors.accentCoral, colors.accentPrimary)
+                                        )
+                                    )
+                                    .clickable { onPlayTracks(likedTracks, 0, false) }
+                                    .testTag("play_liked_songs_playlist_button"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = AuraIcons.Play,
+                                    contentDescription = "Play Liked Songs",
+                                    tint = colors.onAccent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -573,6 +626,7 @@ private fun PlaylistDetailContent(
     modifier: Modifier = Modifier
 ) {
     val colors = AuraGlassTheme.colors
+    val isLikedSongsPlaylist = playlistWithTracks.playlist.id == PlaylistEntity.LIKED_SONGS_ID
     val coverTrack = playlistWithTracks.tracks.firstOrNull()
     var showAddSongsDialog by remember(playlistWithTracks.playlist.id) { mutableStateOf(false) }
     var isSelectMode by remember(playlistWithTracks.playlist.id) { mutableStateOf(false) }
@@ -712,7 +766,7 @@ private fun PlaylistDetailContent(
                         }
                     }
 
-                    if (!isSelectMode) {
+                    if (!isSelectMode && !isLikedSongsPlaylist) {
                         IconButton(
                             onClick = onDeletePlaylist,
                             modifier = Modifier.testTag("delete_playlist_button")
@@ -732,7 +786,11 @@ private fun PlaylistDetailContent(
             GlassPanel(
                 shape = RoundedCornerShape(28.dp),
                 tintColor = colors.glassMedium,
-                accentBorder = colors.accentPrimary.copy(alpha = 0.65f)
+                accentBorder = if (isLikedSongsPlaylist) {
+                    colors.accentCoral.copy(alpha = 0.65f)
+                } else {
+                    colors.accentPrimary.copy(alpha = 0.65f)
+                }
             ) {
                 Column(
                     modifier = Modifier
@@ -741,14 +799,55 @@ private fun PlaylistDetailContent(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TrackArtwork(
-                            artworkUrl = coverTrack?.artworkUrl.orEmpty(),
-                            localKey = coverTrack?.localArtworkKey ?: playlistWithTracks.playlist.accentKey,
-                            contentDescription = "${playlistWithTracks.playlist.name} artwork",
-                            modifier = Modifier
-                                .size(82.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                        )
+                        if (isLikedSongsPlaylist && coverTrack == null) {
+                            Box(
+                                modifier = Modifier
+                                    .size(82.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(
+                                        Brush.linearGradient(listOf(colors.accentCoral, colors.accentPrimary))
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Favorite,
+                                    contentDescription = "Liked Songs artwork",
+                                    tint = colors.onAccent,
+                                    modifier = Modifier.size(36.dp)
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(82.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                            ) {
+                                TrackArtwork(
+                                    artworkUrl = coverTrack?.artworkUrl.orEmpty(),
+                                    localKey = coverTrack?.localArtworkKey ?: playlistWithTracks.playlist.accentKey,
+                                    contentDescription = "${playlistWithTracks.playlist.name} artwork",
+                                    modifier = Modifier.matchParentSize()
+                                )
+                                if (isLikedSongsPlaylist) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(6.dp)
+                                            .size(26.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.accentCoral),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Favorite,
+                                            contentDescription = null,
+                                            tint = colors.onAccent,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         Spacer(modifier = Modifier.width(16.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -1010,7 +1109,11 @@ private fun PlaylistDetailContent(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "No songs in this playlist yet. Select songs right now to add them!",
+                            text = if (isLikedSongsPlaylist) {
+                                "No liked songs yet. Tap the heart icon on any song or select songs right now!"
+                            } else {
+                                "No songs in this playlist yet. Select songs right now to add them!"
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.textSecondary
                         )

@@ -15,6 +15,7 @@ import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 object CurrentMonthCatalogInfo {
     private val monthFullFormatter = SimpleDateFormat("MMMM", Locale.US)
@@ -123,7 +124,14 @@ class LatestMusicApi(
         private const val AUDIUS_BASE = "https://api.audius.co/v1"
         private const val APP_NAME = "AuraPlay"
         private const val MIN_FULL_SONG_SECONDS = 60
+        private const val TEXT_CACHE_TTL_MS = 5 * 60_000L
+        private const val MAX_TEXT_CACHE_ENTRIES = 36
         const val LOFI_VERSION_ID_PREFIX = "lofi_ver_"
+
+        @Volatile
+        var preferLowBandwidth: Boolean = false
+
+        private val textResponseCache = ConcurrentHashMap<String, Pair<Long, String>>()
 
         fun isFullLengthPlayableTrack(track: TrackEntity): Boolean {
             if (track.isOfflineAvailable) return true
@@ -230,14 +238,46 @@ class LatestMusicApi(
                 MusicCategory.BOLLYWOOD
             )
 
+        val isWeakSignal = preferLowBandwidth || SaavnCatalogApi.preferLowBandwidth
         var featuredDeewana: TrackEntity? = null
         coroutineScope {
-            val featuredDeewanaDef = if (shouldIncludeNetflixDeewana) {
+            val featuredDeewanaDef = if (shouldIncludeNetflixDeewana && (!isWeakSignal || cachedNetflixDeewana != null)) {
                 async { fetchNetflixDeewanaTrack() }
             } else null
 
-            when (category) {
-            MusicCategory.LATEST_HITS -> {
+            when {
+            isWeakSignal -> {
+                // Weak / 1-bar signal fast path: limit concurrent requests to 2 lightweight endpoints
+                // so cellular bandwidth isn't choked by 6-7 simultaneous sockets.
+                when (category) {
+                    MusicCategory.PHONK -> {
+                        val a1 = async { fetchAudiusSearch(query = primaryQ, genreLabel = "Phonk", fallbackArtKey = category.fallbackArtKey, limit = 18) }
+                        val s1 = async { SaavnCatalogApi.searchSongs(primaryQ, genreLabel = "Phonk", fallbackArtKey = category.fallbackArtKey, limit = 16, page = saavnPage) }
+                        rawBatch.addAll(interleaveLists(listOf(a1.await(), s1.await())))
+                    }
+                    MusicCategory.HIP_HOP -> {
+                        val s1 = async { SaavnCatalogApi.searchSongs(primaryQ, "Hip-Hop", category.fallbackArtKey, limit = 22, page = saavnPage) }
+                        val a1 = async { fetchAudiusTrending(genre = "Hip-Hop/Rap", genreLabel = "Hip-Hop", fallbackArtKey = category.fallbackArtKey, limit = 16) }
+                        rawBatch.addAll(interleaveLists(listOf(s1.await(), a1.await())))
+                    }
+                    MusicCategory.CHILL -> {
+                        val s1 = async { SaavnCatalogApi.searchSongs(primaryQ, "Chill", category.fallbackArtKey, limit = 20, page = saavnPage) }
+                        val a1 = async { fetchAudiusSearch(query = primaryQ, genreLabel = "Chill", fallbackArtKey = category.fallbackArtKey, limit = 16) }
+                        rawBatch.addAll(interleaveLists(listOf(s1.await(), a1.await())))
+                    }
+                    else -> {
+                        val s1 = async { SaavnCatalogApi.searchSongsWithMeta(primaryQ, displayGenre, category.fallbackArtKey, limit = 24, page = saavnPage) }
+                        val s2 = async { SaavnCatalogApi.searchSongsWithMeta(secondaryQ, displayGenre, category.fallbackArtKey, limit = 20, page = saavnPage) }
+                        val combined = if (effectiveEra == SongEra.NEW || category == MusicCategory.LATEST_HITS) {
+                            rankMonthMetaTracks(interleaveMetaLists(listOf(s1.await(), s2.await())))
+                        } else {
+                            interleaveLists(listOf(s1.await().map { it.track }, s2.await().map { it.track }))
+                        }
+                        rawBatch.addAll(combined)
+                    }
+                }
+            }
+            category == MusicCategory.LATEST_HITS -> {
                 val timeWindow = when (Math.abs(refreshSeed + page) % 3) {
                     1 -> "month"
                     2 -> "allTime"
@@ -257,7 +297,7 @@ class LatestMusicApi(
                 }
             }
 
-            MusicCategory.HIP_HOP -> {
+            category == MusicCategory.HIP_HOP -> {
                 coroutineScope {
                     val s1 = async { SaavnCatalogApi.searchSongs(primaryQ, "Hip-Hop", category.fallbackArtKey, limit = 30, page = saavnPage) }
                     val s2 = async { SaavnCatalogApi.searchSongs(secondaryQ, "Hip-Hop", category.fallbackArtKey, limit = 25, page = saavnPage) }
@@ -267,21 +307,23 @@ class LatestMusicApi(
                 }
             }
 
-            MusicCategory.ALL_SONGS,
-            MusicCategory.HINDI,
-            MusicCategory.OLD_HINDI,
-            MusicCategory.BOLLYWOOD,
-            MusicCategory.BHOJPURI,
-            MusicCategory.PUNJABI,
-            MusicCategory.HARYANVI,
-            MusicCategory.SOUTH_SONGS,
-            MusicCategory.ROMANTIC,
-            MusicCategory.SAD_HEARTBREAK,
-            MusicCategory.PARTY_DJ,
-            MusicCategory.GHAZAL_RETRO,
-            MusicCategory.ENGLISH_GLOBAL,
-            MusicCategory.REGIONAL_MIX,
-            MusicCategory.WORKOUT_GYM -> {
+            category in setOf(
+                MusicCategory.ALL_SONGS,
+                MusicCategory.HINDI,
+                MusicCategory.OLD_HINDI,
+                MusicCategory.BOLLYWOOD,
+                MusicCategory.BHOJPURI,
+                MusicCategory.PUNJABI,
+                MusicCategory.HARYANVI,
+                MusicCategory.SOUTH_SONGS,
+                MusicCategory.ROMANTIC,
+                MusicCategory.SAD_HEARTBREAK,
+                MusicCategory.PARTY_DJ,
+                MusicCategory.GHAZAL_RETRO,
+                MusicCategory.ENGLISH_GLOBAL,
+                MusicCategory.REGIONAL_MIX,
+                MusicCategory.WORKOUT_GYM
+            ) -> {
                 coroutineScope {
                     if (effectiveEra == SongEra.NEW) {
                         val saavn1 = async {
@@ -350,7 +392,7 @@ class LatestMusicApi(
                 }
             }
 
-            MusicCategory.PHONK -> {
+            category == MusicCategory.PHONK -> {
                 coroutineScope {
                     val a1 = async { fetchAudiusSearch(query = primaryQ, genreLabel = "Phonk", fallbackArtKey = category.fallbackArtKey, limit = 28) }
                     val a2 = async { fetchAudiusSearch(query = secondaryQ, genreLabel = "Phonk", fallbackArtKey = category.fallbackArtKey, limit = 25) }
@@ -360,7 +402,7 @@ class LatestMusicApi(
                 }
             }
 
-            MusicCategory.SUPERHIT_BGM -> {
+            category == MusicCategory.SUPERHIT_BGM -> {
                 coroutineScope {
                     val s1 = async { SaavnCatalogApi.searchSongs(primaryQ, genreLabel = "Superhit BGM", fallbackArtKey = category.fallbackArtKey, limit = 30, page = saavnPage) }
                     val s2 = async { SaavnCatalogApi.searchSongs(secondaryQ, genreLabel = "Superhit BGM", fallbackArtKey = category.fallbackArtKey, limit = 25, page = saavnPage) }
@@ -371,7 +413,7 @@ class LatestMusicApi(
                 }
             }
 
-            MusicCategory.LOFI_ALL -> {
+            category == MusicCategory.LOFI_ALL -> {
                 coroutineScope {
                     val s1 = async { SaavnCatalogApi.searchSongs(primaryQ, genreLabel = "Lo-Fi", fallbackArtKey = category.fallbackArtKey, limit = 30, page = saavnPage) }
                     val s2 = async { SaavnCatalogApi.searchSongs(secondaryQ, genreLabel = "Lo-Fi", fallbackArtKey = category.fallbackArtKey, limit = 25, page = saavnPage) }
@@ -2703,34 +2745,59 @@ class LatestMusicApi(
     }
 
     private fun httpGetText(endpoint: String): String? {
-        var currentUrl = endpoint
-        repeat(4) {
-            var connection: HttpURLConnection? = null
-            try {
-                connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 9_000
-                    readTimeout = 12_000
-                    instanceFollowRedirects = false
-                    setRequestProperty("Accept", "application/json")
-                    setRequestProperty("User-Agent", "AuraPlay/1.0 Android")
+        val now = System.currentTimeMillis()
+        val cached = textResponseCache[endpoint]
+        if (cached != null && (now - cached.first) < TEXT_CACHE_TTL_MS) {
+            return cached.second
+        }
+
+        val maxAttempts = 2
+        for (attempt in 0 until maxAttempts) {
+            var currentUrl = endpoint
+            var failedTransient = false
+            repeat(4) {
+                var connection: HttpURLConnection? = null
+                try {
+                    connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = if (attempt == 0) 14_000 else 20_000
+                        readTimeout = if (attempt == 0) 20_000 else 26_000
+                        instanceFollowRedirects = false
+                        setRequestProperty("Accept", "application/json")
+                        setRequestProperty("User-Agent", "AuraPlay/1.0 Android")
+                    }
+                    val code = connection.responseCode
+                    if (code in 301..308) {
+                        val location = connection.getHeaderField("Location") ?: return@repeat
+                        if (!location.startsWith("https://")) return@repeat
+                        currentUrl = location
+                    } else if (code in 200..299) {
+                        val body = connection.inputStream.bufferedReader().use { it.readText() }
+                        if (textResponseCache.size >= MAX_TEXT_CACHE_ENTRIES) {
+                            val oldest = textResponseCache.entries.minByOrNull { it.value.first }?.key
+                            if (oldest != null) textResponseCache.remove(oldest)
+                        }
+                        textResponseCache[endpoint] = System.currentTimeMillis() to body
+                        return body
+                    } else {
+                        return cached?.second
+                    }
+                } catch (_: Exception) {
+                    failedTransient = true
+                    return@repeat
+                } finally {
+                    connection?.disconnect()
                 }
-                val code = connection.responseCode
-                if (code in 301..308) {
-                    val location = connection.getHeaderField("Location") ?: return null
-                    if (!location.startsWith("https://")) return null
-                    currentUrl = location
-                } else if (code in 200..299) {
-                    return connection.inputStream.bufferedReader().use { it.readText() }
-                } else {
-                    return null
+            }
+            if (!failedTransient) break
+            if (attempt == 0) {
+                try {
+                    Thread.sleep(250L)
+                } catch (_: InterruptedException) {
+                    break
                 }
-            } catch (_: Exception) {
-                return null
-            } finally {
-                connection?.disconnect()
             }
         }
-        return null
+        return cached?.second
     }
 }

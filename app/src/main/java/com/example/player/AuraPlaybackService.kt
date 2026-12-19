@@ -26,6 +26,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
@@ -70,16 +71,17 @@ class AuraPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
 
-        // Follow cross-host/protocol HTTPS redirects (required for Audius, Archive, Deezer & iTunes streams)
+        // Follow cross-host/protocol HTTPS redirects & sustain weak 1-bar signal retries
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(10_000)
-            .setReadTimeoutMs(18_000)
+            .setConnectTimeoutMs(20_000)
+            .setReadTimeoutMs(30_000)
             .setUserAgent("AuraPlay/1.0 Android")
 
         val dataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
         val mediaSourceFactory = DefaultMediaSourceFactory(this)
             .setDataSourceFactory(dataSourceFactory)
+            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
 
         // Audio-only RenderersFactory: skip video MediaCodec allocation completely and enable
         // automatic decoder fallback so MediaResourceManager codec reclamation never breaks playback.
@@ -111,15 +113,16 @@ class AuraPlaybackService : MediaSessionService() {
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
 
-        // Balanced buffer strategy: starts rapidly (1.2s) and caps memory at 45s
-        // to stay lightweight under Android MediaResourceManager constraints.
+        // Weak-signal resilient buffer strategy: starts fast (0.9s) even on 1-bar mobile links
+        // and holds up to 60s ahead + 15s back-buffer to eliminate micro-stutters.
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                15_000,
-                45_000,
-                1_200,
-                2_500
+                18_000,
+                60_000,
+                900,
+                1_800
             )
+            .setBackBuffer(15_000, true)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 

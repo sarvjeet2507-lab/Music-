@@ -22,10 +22,17 @@ enum class AppThemeMode(val label: String) {
     SYSTEM("System")
 }
 
+enum class PlaybackNetworkMode(val label: String, val shortLabel: String) {
+    HYBRID("Online + Offline", "Hybrid"),
+    ONLINE_ONLY("Online", "Online"),
+    OFFLINE_ONLY("Offline", "Offline")
+}
+
 data class UserSettings(
     val themeMode: AppThemeMode = AppThemeMode.LIGHT,
     val ecoBatteryMode: Boolean = true,
     val dynamicBlurEnabled: Boolean = true,
+    val networkMode: PlaybackNetworkMode = PlaybackNetworkMode.HYBRID,
     val offlineOnlyMode: Boolean = false,
     val autoNextEnabled: Boolean = true,
     val playbackSpeed: Float = 1.0f,
@@ -51,6 +58,7 @@ class PreferencesRepository(context: Context) {
         val ECO_BATTERY = booleanPreferencesKey("eco_battery_mode")
         val DYNAMIC_BLUR = booleanPreferencesKey("dynamic_blur_enabled")
         val OFFLINE_ONLY = booleanPreferencesKey("offline_only_mode")
+        val NETWORK_MODE = stringPreferencesKey("playback_network_mode")
         val AUTO_NEXT = booleanPreferencesKey("auto_next_enabled")
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
         val REPEAT_MODE = intPreferencesKey("repeat_mode")
@@ -70,11 +78,17 @@ class PreferencesRepository(context: Context) {
         val rawSound = prefs[Keys.SOUND_QUALITY_PROFILE]
         val parsedSound = com.example.player.SoundQualityProfile.entries
             .firstOrNull { it.name == rawSound } ?: com.example.player.SoundQualityProfile.ULTRA_HD
+        val legacyOffline = prefs[Keys.OFFLINE_ONLY] ?: false
+        val rawNetworkMode = prefs[Keys.NETWORK_MODE]
+        val parsedNetworkMode = PlaybackNetworkMode.entries
+            .firstOrNull { it.name == rawNetworkMode }
+            ?: if (legacyOffline) PlaybackNetworkMode.OFFLINE_ONLY else PlaybackNetworkMode.HYBRID
         UserSettings(
             themeMode = parsedTheme,
             ecoBatteryMode = prefs[Keys.ECO_BATTERY] ?: true,
             dynamicBlurEnabled = prefs[Keys.DYNAMIC_BLUR] ?: true,
-            offlineOnlyMode = prefs[Keys.OFFLINE_ONLY] ?: false,
+            networkMode = parsedNetworkMode,
+            offlineOnlyMode = parsedNetworkMode == PlaybackNetworkMode.OFFLINE_ONLY,
             autoNextEnabled = prefs[Keys.AUTO_NEXT] ?: true,
             playbackSpeed = prefs[Keys.PLAYBACK_SPEED] ?: 1.0f,
             repeatMode = prefs[Keys.REPEAT_MODE] ?: 0,
@@ -97,8 +111,15 @@ class PreferencesRepository(context: Context) {
         dataStore.edit { it[Keys.DYNAMIC_BLUR] = enabled }
     }
 
+    suspend fun setNetworkMode(mode: PlaybackNetworkMode) {
+        dataStore.edit {
+            it[Keys.NETWORK_MODE] = mode.name
+            it[Keys.OFFLINE_ONLY] = (mode == PlaybackNetworkMode.OFFLINE_ONLY)
+        }
+    }
+
     suspend fun setOfflineOnlyMode(enabled: Boolean) {
-        dataStore.edit { it[Keys.OFFLINE_ONLY] = enabled }
+        setNetworkMode(if (enabled) PlaybackNetworkMode.OFFLINE_ONLY else PlaybackNetworkMode.HYBRID)
     }
 
     suspend fun setAutoNextEnabled(enabled: Boolean) {

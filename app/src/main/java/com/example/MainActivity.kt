@@ -459,6 +459,7 @@ private fun AuraPlayRootApp(
                                 bottomInsetPadding = bottomContentPadding,
                                 onSearchQueryChange = viewModel::updateSearchQuery,
                                 onSubmitSearch = viewModel::submitSearchQuery,
+                                onSelectNetworkMode = viewModel::setNetworkMode,
                                 onDeleteSearchHistory = viewModel::deleteSearchHistoryItem,
                                 onClearSearchHistory = viewModel::clearSearchHistory,
                                 onClearPlayHistory = viewModel::clearPlayHistory,
@@ -537,6 +538,7 @@ private fun AuraPlayRootApp(
                                 onSelectPlaybackSpeed = viewModel::setPlaybackSpeed,
                                 onSelectSleepTimer = viewModel::setSleepTimer,
                                 onToggleEcoBattery = viewModel::setEcoBatteryMode,
+                                onSelectNetworkMode = viewModel::setNetworkMode,
                                 onToggleOfflineOnly = viewModel::setOfflineOnlyMode,
                                 onImportLocalAudio = { localAudioPicker.launch(arrayOf("audio/*")) },
                                 onOpenAddAudioDialog = { showAddAudioDialog = true }
@@ -773,7 +775,7 @@ private fun AuraPlayRootApp(
     trackPendingPlaylist?.let { targetTrack ->
         AddToPlaylistDialog(
             track = targetTrack,
-            playlists = uiState.playlists,
+            playlists = listOf(uiState.likedSongsPlaylist) + uiState.playlists,
             onDismiss = { trackPendingPlaylist = null },
             onSelectPlaylist = { id, name ->
                 viewModel.addTrackToPlaylist(id, name, targetTrack)
@@ -888,15 +890,28 @@ private fun LiquidGlassFloatingDock(
     }
 
     val dockShape = RoundedCornerShape(36.dp)
-    val dockBackgroundColor = Color.White
-    val dockBorderBrush = remember {
+    val dockBackgroundColor = if (colors.isDark) {
+        Color.Black.copy(alpha = 0.90f)
+    } else {
+        Color.White
+    }
+    val dockBorderBrush = remember(colors.isDark) {
         Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFFBAE6FD).copy(alpha = 0.90f),
-                Color(0xFFE2E8F0).copy(alpha = 0.78f),
-                Color(0xFFCBD5E1).copy(alpha = 0.70f),
-                Color(0xFF7DD3FC).copy(alpha = 0.75f)
-            )
+            colors = if (colors.isDark) {
+                listOf(
+                    Color(0xFF3F3F46).copy(alpha = 0.56f),
+                    Color(0xFF27272A).copy(alpha = 0.48f),
+                    Color(0xFF18181B).copy(alpha = 0.45f),
+                    Color(0xFF27272A).copy(alpha = 0.40f)
+                )
+            } else {
+                listOf(
+                    Color(0xFFCBD5E1).copy(alpha = 0.80f),
+                    Color(0xFFE2E8F0).copy(alpha = 0.72f),
+                    Color(0xFFCBD5E1).copy(alpha = 0.68f),
+                    Color(0xFF94A3B8).copy(alpha = 0.54f)
+                )
+            }
         )
     }
     Box(
@@ -913,10 +928,10 @@ private fun LiquidGlassFloatingDock(
                 }
             }
             .shadow(
-                elevation = if (colors.isDark) 16.dp else 10.dp,
+                elevation = if (colors.isDark) 14.dp else 10.dp,
                 shape = dockShape,
-                ambientColor = Color(0xFF0EA5E9).copy(alpha = 0.24f),
-                spotColor = Color(0xFF0284C7).copy(alpha = 0.20f)
+                ambientColor = if (colors.isDark) Color.Black.copy(alpha = 0.65f) else Color(0xFF64748B).copy(alpha = 0.22f),
+                spotColor = if (colors.isDark) Color.Black.copy(alpha = 0.55f) else Color(0xFF475569).copy(alpha = 0.18f)
             )
             .clip(dockShape)
             .background(dockBackgroundColor)
@@ -1099,11 +1114,10 @@ private fun LiquidGlassFloatingDock(
                 items.forEachIndexed { idx, item ->
                     val isSelectedTab = selectedTab == item.tab
                     val interactionSource = remember { MutableInteractionSource() }
-                    val dockActiveColor = Color(0xFF007EA3)
-                    val targetLabelColor = if (isSelectedTab) {
-                        dockActiveColor
-                    } else {
-                        Color(0xFF1B2B3A)
+                    val targetLabelColor = when {
+                        isSelectedTab -> colors.accentPrimary
+                        colors.isDark -> colors.textSecondary
+                        else -> Color(0xFF1B2B3A)
                     }
                     val labelColor by animateColorAsState(
                         targetValue = targetLabelColor,
@@ -1119,7 +1133,7 @@ private fun LiquidGlassFloatingDock(
                             .clip(RoundedCornerShape(28.dp))
                             .clickable(
                                 interactionSource = interactionSource,
-                                indication = ripple(color = dockActiveColor.copy(alpha = 0.20f)),
+                                indication = ripple(color = colors.accentPrimary.copy(alpha = 0.20f)),
                                 onClick = { onSelectTab(item.tab) }
                             )
                             .testTag("nav_tab_${item.tab.route}"),
@@ -1194,18 +1208,19 @@ private fun Dock3DIcon(
     isActive: Boolean,
     size: Dp = 22.dp
 ) {
-    val targetPrimaryColor = if (isActive) {
-        Color(0xFF007EA3)
-    } else {
-        Color(0xFF1E3245)
+    val colors = AuraGlassTheme.colors
+    val targetPrimaryColor = when {
+        isActive -> colors.accentPrimary
+        colors.isDark -> Color(0xFFE4ECF5)
+        else -> Color(0xFF1E3245)
     }
     val primaryColor by animateColorAsState(
         targetValue = targetPrimaryColor,
         animationSpec = tween(durationMillis = 220),
         label = "dock3dIconColor"
     )
-    val extrudeColor = lerp(primaryColor, Color.Black, 0.36f)
-    val shadowColor = Color.Black.copy(alpha = 0.20f)
+    val extrudeColor = lerp(primaryColor, Color.Black, if (colors.isDark) 0.50f else 0.36f)
+    val shadowColor = Color.Black.copy(alpha = if (colors.isDark) 0.72f else 0.22f)
 
     Box(
         modifier = Modifier.size(size + 9.dp),
@@ -1313,8 +1328,16 @@ private fun GlassSideNavigationRail(
     }
 
     val railShape = RoundedCornerShape(28.dp)
-    val railBackgroundColor = Color.White
-    val railBorderColor = Color(0xFFBAE6FD).copy(alpha = 0.85f)
+    val railBackgroundColor = if (colors.isDark) {
+        Color.Black.copy(alpha = 0.90f)
+    } else {
+        Color.White
+    }
+    val railBorderColor = if (colors.isDark) {
+        Color(0xFF27272A).copy(alpha = 0.55f)
+    } else {
+        Color(0xFFCBD5E1).copy(alpha = 0.78f)
+    }
     Box(
         modifier = Modifier
             .fillMaxHeight()
@@ -1323,10 +1346,10 @@ private fun GlassSideNavigationRail(
             .navigationBarsPadding()
             .padding(vertical = 12.dp, horizontal = 10.dp)
             .shadow(
-                elevation = if (colors.isDark) 14.dp else 8.dp,
+                elevation = if (colors.isDark) 12.dp else 8.dp,
                 shape = railShape,
-                ambientColor = Color(0xFF0EA5E9).copy(alpha = 0.22f),
-                spotColor = Color(0xFF0284C7).copy(alpha = 0.18f)
+                ambientColor = if (colors.isDark) Color.Black.copy(alpha = 0.60f) else Color(0xFF64748B).copy(alpha = 0.20f),
+                spotColor = if (colors.isDark) Color.Black.copy(alpha = 0.50f) else Color(0xFF475569).copy(alpha = 0.16f)
             )
             .clip(railShape)
             .background(railBackgroundColor)
@@ -1462,11 +1485,10 @@ private fun GlassSideNavigationRail(
             ) {
                 items.forEachIndexed { idx, item ->
                     val isSelectedTab = selectedTab == item.tab
-                    val dockActiveColor = Color(0xFF007EA3)
-                    val targetLabelColor = if (isSelectedTab) {
-                        dockActiveColor
-                    } else {
-                        Color(0xFF1B2B3A)
+                    val targetLabelColor = when {
+                        isSelectedTab -> colors.accentPrimary
+                        colors.isDark -> colors.textSecondary
+                        else -> Color(0xFF1B2B3A)
                     }
                     val labelColor by animateColorAsState(
                         targetValue = targetLabelColor,
@@ -1481,7 +1503,7 @@ private fun GlassSideNavigationRail(
                             .clip(RoundedCornerShape(18.dp))
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
-                                indication = ripple(color = dockActiveColor.copy(alpha = 0.22f)),
+                                indication = ripple(color = colors.accentPrimary.copy(alpha = 0.22f)),
                                 onClick = { onSelectTab(item.tab) }
                             )
                             .testTag("rail_tab_${item.tab.route}"),

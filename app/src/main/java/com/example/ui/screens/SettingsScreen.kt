@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.AppThemeMode
+import com.example.data.local.PlaybackNetworkMode
 import com.example.player.RepeatModeState
 import com.example.player.SoundQualityProfile
 import com.example.ui.components.GlassPanel
@@ -79,6 +80,7 @@ fun SettingsScreen(
     onSelectPlaybackSpeed: (Float) -> Unit,
     onSelectSleepTimer: (Int) -> Unit,
     onToggleEcoBattery: (Boolean) -> Unit,
+    onSelectNetworkMode: (PlaybackNetworkMode) -> Unit,
     onToggleOfflineOnly: (Boolean) -> Unit,
     onImportLocalAudio: () -> Unit,
     onOpenAddAudioDialog: () -> Unit,
@@ -680,9 +682,50 @@ fun SettingsScreen(
                         testTag = "settings_eco_battery_switch"
                     )
 
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Search & Play Mode (Online / Offline)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.textPrimary
+                        )
+                        Text(
+                            text = when (settings.networkMode) {
+                                PlaybackNetworkMode.HYBRID ->
+                                    "Online + Offline: search & play both live catalog and downloaded songs"
+                                PlaybackNetworkMode.ONLINE_ONLY ->
+                                    "Online Only: search & stream live online songs (auto 96kbps on weak 1-bar signal)"
+                                PlaybackNetworkMode.OFFLINE_ONLY ->
+                                    "Offline Only: search & play exclusively from Download List with zero mobile data"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textSecondary
+                        )
+                        val networkModes = PlaybackNetworkMode.entries
+                        val activeNetIdx = networkModes.indexOf(settings.networkMode).coerceAtLeast(0)
+                        LiquidWaterSegmentedBar(
+                            items = networkModes.map { mode ->
+                                LiquidSegmentItem(
+                                    label = mode.label,
+                                    testTag = "settings_network_mode_${mode.name.lowercase()}",
+                                    activeColor = when (mode) {
+                                        PlaybackNetworkMode.HYBRID -> colors.accentPrimary
+                                        PlaybackNetworkMode.ONLINE_ONLY -> colors.accentEmerald
+                                        PlaybackNetworkMode.OFFLINE_ONLY -> colors.accentAmber
+                                    }
+                                )
+                            },
+                            selectedIndex = activeNetIdx,
+                            ecoMode = settings.ecoBatteryMode,
+                            onSelectIndex = { idx -> onSelectNetworkMode(networkModes[idx]) },
+                            height = 50.dp,
+                            outerCornerRadius = 25.dp,
+                            textStyle = MaterialTheme.typography.labelMedium
+                        )
+                    }
+
                     SettingsSwitchRow(
                         title = "Offline-Only Mode",
-                        subtitle = "Play exclusively from Download List with zero mobile data",
+                        subtitle = "Quick toggle to lock search & playback to Download List only",
                         checked = settings.offlineOnlyMode,
                         onCheckedChange = onToggleOfflineOnly,
                         accentColor = colors.accentAmber,

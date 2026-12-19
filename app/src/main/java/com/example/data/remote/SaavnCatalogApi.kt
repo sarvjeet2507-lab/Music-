@@ -9,18 +9,34 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
 
 /**
  * Full-length Spotify Alternative catalog client backed by JioSaavn's public web API
- * (zero API key required) with full 3–7 minute 160/320kbps AAC streams and exact durations
- * across Old & New Hindi, Bhojpuri, Punjabi, Haryanvi, South, Superhit BGM, Lo-Fi & Global music.
+ * (zero API key required) with full 3–7 minute 160/320kbps AAC streams (and adaptive 96kbps
+ * fallback for 1-bar weak cellular signals) and exact durations.
  */
 object SaavnCatalogApi {
 
     private const val WEB_API_BASE = "https://www.jiosaavn.com/api.php"
     private const val DES_KEY = "38346591"
+    private const val RESPONSE_CACHE_TTL_MS = 6 * 60_000L
+    private const val MAX_CACHE_ENTRIES = 48
+
+    @Volatile
+    var preferLowBandwidth: Boolean = false
+
+    private val responseCache = ConcurrentHashMap<String, Pair<Long, String>>()
+
+    fun toLowBandwidthStreamUrl(url: String): String {
+        return when {
+            url.contains("_320.mp4") -> url.replace("_320.mp4", "_96.mp4")
+            url.contains("_160.mp4") -> url.replace("_160.mp4", "_96.mp4")
+            else -> url
+        }
+    }
 
     data class SaavnTrackWithMeta(
         val track: TrackEntity,
@@ -315,6 +331,7 @@ object SaavnCatalogApi {
             val httpsUrl = decrypted.replace("http://", "https://")
             if (!httpsUrl.startsWith("https://")) return@runCatching null
             val upgraded = when {
+                preferLowBandwidth -> toLowBandwidthStreamUrl(httpsUrl)
                 prefer320 && httpsUrl.contains("_96.mp4") -> httpsUrl.replace("_96.mp4", "_320.mp4")
                 httpsUrl.contains("_96.mp4") -> httpsUrl.replace("_96.mp4", "_160.mp4")
                 else -> httpsUrl
@@ -345,25 +362,49 @@ object SaavnCatalogApi {
 
     private fun httpGet(endpoint: String): String? {
         if (!endpoint.startsWith("https://www.jiosaavn.com/")) return null
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 9_000
-                readTimeout = 12_000
-                setRequestProperty("Accept", "application/json, text/plain, */*")
-                setRequestProperty(
-                    "User-Agent",
-                    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
-                )
-            }
-            if (conn.responseCode in 200..299) {
-                conn.inputStream.bufferedReader().use { it.readText() }
-            } else null
-        } catch (_: Exception) {
-            null
-        } finally {
-            conn?.disconnect()
+        val now = System.currentTimeMillis()
+        val cached = responseCache[endpoint]
+        if (cached != null && (now - cached.first) < RESPONSE_CACHE_TTL_MS) {
+            return cached.second
         }
+
+        val attempts = 2
+        for (attempt in 0 until attempts) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = if (attempt == 0) 12_000 else 18_000
+                    readTimeout = if (attempt == 0) 16_000 else 24_000
+                    setRequestProperty("Accept", "application/json, text/plain, */*")
+                    setRequestProperty(
+                        "User-Agent",
+                        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
+                    )
+                }
+                val code = conn.responseCode
+                if (code in 200..299) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    if (responseCache.size >= MAX_CACHE_ENTRIES) {
+                        val oldestKey = responseCache.entries.minByOrNull { it.value.first }?.key
+                        if (oldestKey != null) responseCache.remove(oldestKey)
+                    }
+                    responseCache[endpoint] = System.currentTimeMillis() to body
+                    return body
+                }
+            } catch (_: Exception) {
+                // Retry once on transient 1-bar cellular timeout or IO glitch
+            } finally {
+                conn?.disconnect()
+            }
+            if (attempt == 0) {
+                try {
+                    Thread.sleep(220L)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+        }
+        return cached?.second
     }
 }
