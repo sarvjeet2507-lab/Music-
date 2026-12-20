@@ -828,7 +828,7 @@ class AuraPlayerController(
             controller.seekTo(0, 0L)
         }
         controller.prepare()
-        controller.play()
+        fadeInAndPlay(controller)
         syncFromPlayer()
         persistSnapshotIfReady(force = true)
     }
@@ -844,7 +844,7 @@ class AuraPlayerController(
             controller.seekTo(0L)
         }
         controller.prepare()
-        controller.play()
+        fadeInAndPlay(controller)
         syncFromPlayer()
         persistSnapshotIfReady(force = true)
     }
