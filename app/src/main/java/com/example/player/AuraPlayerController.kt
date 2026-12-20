@@ -855,7 +855,7 @@ class AuraPlayerController(
         if (index in 0 until controller.mediaItemCount) {
             controller.seekTo(index, 0L)
             controller.prepare()
-            controller.play()
+            fadeInAndPlay(controller)
             syncFromPlayer()
             persistSnapshotIfReady(force = true)
         }
