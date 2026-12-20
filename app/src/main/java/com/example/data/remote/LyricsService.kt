@@ -387,7 +387,7 @@ object LyricsService {
         if (baseLines.isEmpty()) return emptyList()
 
         val result = ArrayList<LyricLine>(baseLines.size)
-        val batchSize = 14
+        val batchSize = 30
         var offset = 0
         while (offset < baseLines.size) {
             val end = minOf(offset + batchSize, baseLines.size)

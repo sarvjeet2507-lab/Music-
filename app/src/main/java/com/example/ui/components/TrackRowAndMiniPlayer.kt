@@ -335,8 +335,8 @@ fun FloatingGlassMiniPlayer(
     }
 
     val isDark = colors.isDark
-    val containerBg = if (isDark) Color(0xFF0F172A) else Color.White
-    val containerBorder = if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0)
+    val containerBg = if (isDark) Color(0xFF000000) else Color.White
+    val containerBorder = if (isDark) Color(0xFF141414) else Color(0xFFE2E8F0)
     val titleColor = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
     val subtitleColor = if (isDark) Color(0xFF94A3B8) else Color(0xFF475569)
 
@@ -364,7 +364,7 @@ fun FloatingGlassMiniPlayer(
                 durationMs = playback.durationMs,
                 startColor = colors.accentPrimary,
                 endColor = colors.accentCoral,
-                inactiveColor = if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0)
+                inactiveColor = if (isDark) Color(0xFF161616) else Color(0xFFE2E8F0)
             )
 
             Row(

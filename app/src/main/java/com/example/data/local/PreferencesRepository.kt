@@ -38,7 +38,7 @@ data class UserSettings(
     val playbackSpeed: Float = 1.0f,
     val repeatMode: Int = 0,
     val shuffleEnabled: Boolean = false,
-    val soundQualityProfile: com.example.player.SoundQualityProfile = com.example.player.SoundQualityProfile.ULTRA_HD,
+    val soundQualityProfile: com.example.player.SoundQualityProfile = com.example.player.SoundQualityProfile.DOLBY_ATMOS_VISION_8K,
     val dolbyAtmosEnabled: Boolean = false,
     val smoothFadeEnabled: Boolean = true
 )

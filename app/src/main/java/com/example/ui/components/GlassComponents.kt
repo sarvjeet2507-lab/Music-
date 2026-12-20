@@ -1672,22 +1672,12 @@ fun GlassPanel(
             val solidBase = if (colors.isDark) Color(0xFF090D16) else colors.surface
             Brush.verticalGradient(listOf(solidBase, solidBase))
         } else if (colors.isDark) {
-            if (resolvedTint.alpha < 0.95f) {
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF0EA5E9).copy(alpha = 0.16f),
-                        Color(0xFF0284C7).copy(alpha = 0.08f),
-                        Color(0xFF030712)
-                    )
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFF000000),
+                    Color(0xFF000000)
                 )
-            } else {
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF0B132B),
-                        Color(0xFF030712)
-                    )
-                )
-            }
+            )
         } else {
             Brush.verticalGradient(
                 colors = listOf(
