@@ -12,15 +12,25 @@ enum class SoundQualityProfile(
     val shortBadge: String,
     val description: String
 ) {
-    ULTRA_HD(
+    DOLBY_ATMOS_VISION_8K(
         label = "Dolby Atmos Vision 8K (32-bit / 64-bit)",
-        shortBadge = "8K DOLBY 32/64-BIT",
-        description = "Universal 32-bit & 64-bit Hi-Res 8K mastering with cinematic Dolby Atmos spatial headroom"
+        shortBadge = "8K DOLBY ATMOS",
+        description = "Master-grade 32-bit/64-bit 8K spatial audio with extreme clarity & cinematic height"
+    ),
+    DOLBY_ATMOS_VISION_4K(
+        label = "Dolby Atmos Vision 4K (Hi-Res Studio)",
+        shortBadge = "4K DOLBY ATMOS",
+        description = "High-definition 4K spatial mastering with rich surround staging"
+    ),
+    ULTRA_HD(
+        label = "Ultra HD 32-bit",
+        shortBadge = "ULTRA HD",
+        description = "32-bit Hi-Res clarity, wide studio headroom & crystal detail"
     ),
     DOLBY_ATMOS(
-        label = "Dolby Atmos Vision 8K Cinema",
-        shortBadge = "8K ATMOS CINEMA",
-        description = "Full 3D spatial surround dome engineered for 32-bit and 64-bit audio pipelines"
+        label = "Dolby Atmos",
+        shortBadge = "DOLBY ATMOS",
+        description = "Universal 3D spatial surround dome & cinematic vocals"
     ),
     ULTRA_SMOOTH(
         label = "Ultra Smooth",
@@ -140,6 +150,8 @@ class UltraSmoothAudioEngine {
         runCatching {
             bassBoost?.let { bb ->
                 val baseStrength: Short = when (profile) {
+                    SoundQualityProfile.DOLBY_ATMOS_VISION_8K -> 420
+                    SoundQualityProfile.DOLBY_ATMOS_VISION_4K -> 360
                     SoundQualityProfile.ULTRA_HD -> 200
                     SoundQualityProfile.DOLBY_ATMOS -> 320
                     SoundQualityProfile.ULTRA_SMOOTH -> 220
@@ -159,6 +171,8 @@ class UltraSmoothAudioEngine {
         runCatching {
             virtualizer?.let { virt ->
                 val spatialStrength: Short = when {
+                    profile == SoundQualityProfile.DOLBY_ATMOS_VISION_8K -> 1000
+                    profile == SoundQualityProfile.DOLBY_ATMOS_VISION_4K -> 950
                     atmosActive -> 920
                     profile == SoundQualityProfile.ULTRA_HD -> 360
                     profile == SoundQualityProfile.STUDIO_CLEAR -> 240
@@ -175,6 +189,8 @@ class UltraSmoothAudioEngine {
         runCatching {
             loudnessEnhancer?.let { le ->
                 val gainMb = when {
+                    profile == SoundQualityProfile.DOLBY_ATMOS_VISION_8K -> 340
+                    profile == SoundQualityProfile.DOLBY_ATMOS_VISION_4K -> 300
                     profile == SoundQualityProfile.ULTRA_HD && atmosActive -> 280
                     profile == SoundQualityProfile.ULTRA_HD -> 260
                     atmosActive -> 240
@@ -198,6 +214,8 @@ class UltraSmoothAudioEngine {
                     dp.enabled = useLimiter
                     if (useLimiter) {
                         val inputGainDb = when {
+                            profile == SoundQualityProfile.DOLBY_ATMOS_VISION_8K -> 2.6f
+                            profile == SoundQualityProfile.DOLBY_ATMOS_VISION_4K -> 2.4f
                             atmosActive -> 2.2f
                             profile == SoundQualityProfile.ULTRA_HD -> 1.8f
                             else -> 0.8f
@@ -214,6 +232,22 @@ class UltraSmoothAudioEngine {
      */
     private fun targetGainMilliBels(profile: SoundQualityProfile, centerHz: Int): Int {
         return when (profile) {
+            SoundQualityProfile.DOLBY_ATMOS_VISION_8K -> when {
+                centerHz <= 90 -> 380      // +3.8 dB 8K master sub extension
+                centerHz <= 320 -> 210     // +2.1 dB 32-bit / 64-bit body warmth
+                centerHz <= 1600 -> 290    // +2.9 dB studio 8K vocal presence
+                centerHz <= 4500 -> 220    // +2.2 dB spatial width
+                else -> 380                // +3.8 dB 8K ultra air
+            }
+
+            SoundQualityProfile.DOLBY_ATMOS_VISION_4K -> when {
+                centerHz <= 90 -> 350
+                centerHz <= 320 -> 190
+                centerHz <= 1600 -> 250
+                centerHz <= 4500 -> 190
+                else -> 320
+            }
+
             SoundQualityProfile.ULTRA_HD -> when {
                 centerHz <= 90 -> 220      // +2.2 dB tight Hi-Res sub extension
                 centerHz <= 320 -> 110     // +1.1 dB clean body warmth

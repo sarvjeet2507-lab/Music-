@@ -565,17 +565,16 @@ class AuraPlayerController(
             updatePollingState()
             return
         }
-        controller.volume = 0.08f
+        controller.volume = 0.5f
         controller.play()
         updatePollingState()
         volumeFadeJob = scope.launch {
-            val steps = 8
+            val steps = 3
             for (i in 1..steps) {
                 val frac = i.toFloat() / steps.toFloat()
-                // Smooth quadratic ease-out curve for zero audible pops
-                val vol = (0.08f + 0.92f * (1f - (1f - frac) * (1f - frac))).coerceIn(0.08f, 1.0f)
+                val vol = (0.5f + 0.5f * frac).coerceIn(0.5f, 1.0f)
                 mediaController?.volume = vol
-                delay(22L)
+                delay(12L)
             }
             mediaController?.volume = 1.0f
         }
