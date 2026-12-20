@@ -634,7 +634,7 @@ class AuraPlayerController(
                 }
             }
             onlineOnly -> tracks.filter { it.streamUrl.startsWith("https://") }
-            else -> tracks.filter { hasValidLocalFile(it) || it.streamUrl.startsWith("https://") }
+            else -> tracks.filter { hasPlayableOfflineSource(it) || it.streamUrl.startsWith("https://") }
         }
 
         if (rawPlayableTracks.isEmpty()) {
@@ -1023,9 +1023,20 @@ class AuraPlayerController(
     private fun reconstructTrackFromMediaItem(item: MediaItem): TrackEntity? =
         Companion.reconstructTrackFromMediaItem(item)
 
+    private fun isLocalUriString(value: String): Boolean {
+        return value.startsWith("content://") ||
+            value.startsWith("file://") ||
+            value.startsWith("android.resource://")
+    }
+
     private fun hasValidLocalFile(track: TrackEntity): Boolean {
-        val path = track.localFilePath ?: return false
-        return File(path).let { it.exists() && it.length() > 0L }
+        val path = track.localFilePath
+        if (!path.isNullOrBlank()) {
+            if (isLocalUriString(path)) return true
+            val file = File(path.removePrefix("file://"))
+            if (file.exists() && file.length() > 0L) return true
+        }
+        return isLocalUriString(track.streamUrl)
     }
 
     private fun hasPlayableOfflineSource(track: TrackEntity): Boolean =

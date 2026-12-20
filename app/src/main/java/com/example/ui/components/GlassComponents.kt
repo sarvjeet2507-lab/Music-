@@ -1666,34 +1666,34 @@ fun GlassPanel(
         }
     }
 
-    // 100% Pure Black body in Dark Mode, 30% white frost in Light Mode
+    // Pure water droplet color (crystal aqua / glass water refractions)
     val liquidBodyBrush = remember(liquidGlass, colors.isDark, resolvedTint, colors.surface) {
         if (!liquidGlass) {
-            val solidBase = if (colors.isDark) Color.Black else colors.surface
+            val solidBase = if (colors.isDark) Color(0xFF090D16) else colors.surface
             Brush.verticalGradient(listOf(solidBase, solidBase))
         } else if (colors.isDark) {
             if (resolvedTint.alpha < 0.95f) {
                 Brush.verticalGradient(
                     colors = listOf(
-                        resolvedTint.copy(alpha = resolvedTint.alpha.coerceAtMost(0.18f)),
-                        Color(0xF8020202),
-                        Color.Black
+                        Color(0xFF0EA5E9).copy(alpha = 0.16f),
+                        Color(0xFF0284C7).copy(alpha = 0.08f),
+                        Color(0xFF030712)
                     )
                 )
             } else {
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF040404),
-                        Color.Black
+                        Color(0xFF0B132B),
+                        Color(0xFF030712)
                     )
                 )
             }
         } else {
             Brush.verticalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = (resolvedTint.alpha * 0.52f).coerceIn(0.32f, 0.52f)),
-                    Color.White.copy(alpha = (resolvedTint.alpha * 0.36f).coerceIn(0.26f, 0.38f)),
-                    resolvedTint.copy(alpha = (resolvedTint.alpha * 0.30f).coerceIn(0.22f, 0.34f))
+                    Color(0xFFF0F9FF).copy(alpha = 0.88f),
+                    Color(0xFFE0F2FE).copy(alpha = 0.72f),
+                    Color(0xFFBAE6FD).copy(alpha = 0.46f)
                 )
             )
         }

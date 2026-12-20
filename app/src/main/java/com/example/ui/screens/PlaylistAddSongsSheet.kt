@@ -72,7 +72,6 @@ import com.example.ui.components.GlassPanel
 import com.example.ui.components.TrackArtwork
 import com.example.ui.theme.AuraGlassTheme
 import com.example.ui.theme.AuraIcons
-import java.text.BreakIterator
 import kotlinx.coroutines.delay
 
 /**
@@ -115,30 +114,9 @@ fun PlaylistAddSongsDialog(
         showIme()
     }
 
-    val performBackspaceSingle: () -> Unit = {
-        val currentText = textFieldValue.text
-        if (currentText.isNotEmpty()) {
-            val rawStart = textFieldValue.selection.start.coerceIn(0, currentText.length)
-            val rawEnd = textFieldValue.selection.end.coerceIn(0, currentText.length)
-            val newText: String
-            val newCursorPos: Int
-            if (rawStart != rawEnd) {
-                val minSel = minOf(rawStart, rawEnd)
-                val maxSel = maxOf(rawStart, rawEnd)
-                newText = currentText.removeRange(minSel, maxSel)
-                newCursorPos = minSel
-            } else {
-                val deleteEnd = if (rawStart > 0) rawStart else currentText.length
-                val iterator = BreakIterator.getCharacterInstance().apply { setText(currentText) }
-                val prevBoundary = iterator.preceding(deleteEnd)
-                val deleteStart = if (prevBoundary != BreakIterator.DONE) prevBoundary else (deleteEnd - 1).coerceAtLeast(0)
-                newText = currentText.removeRange(deleteStart, deleteEnd)
-                newCursorPos = deleteStart
-            }
-            textFieldValue = TextFieldValue(
-                text = newText,
-                selection = TextRange(newCursorPos.coerceIn(0, newText.length))
-            )
+    val performBackspaceWord: () -> Unit = {
+        if (textFieldValue.text.isNotEmpty()) {
+            textFieldValue = deletePreviousWord(textFieldValue)
         }
         openKeyboard()
     }
@@ -325,7 +303,7 @@ fun PlaylistAddSongsDialog(
                                         .size(48.dp)
                                         .clip(CircleShape)
                                         .combinedClickable(
-                                            onClick = { performBackspaceSingle() },
+                                            onClick = { performBackspaceWord() },
                                             onLongClick = { performBackspaceLong() }
                                         )
                                         .testTag("playlist_add_songs_backspace_button"),
@@ -333,7 +311,7 @@ fun PlaylistAddSongsDialog(
                                 ) {
                                     Icon(
                                         imageVector = AuraIcons.Backspace,
-                                        contentDescription = "Backspace character or long press to clear all",
+                                        contentDescription = "Delete last word or long press to clear all words",
                                         tint = colors.accentPrimary,
                                         modifier = Modifier.size(18.dp)
                                     )

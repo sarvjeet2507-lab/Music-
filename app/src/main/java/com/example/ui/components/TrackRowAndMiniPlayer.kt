@@ -334,23 +334,37 @@ fun FloatingGlassMiniPlayer(
         Brush.linearGradient(listOf(colors.accentPrimary, colors.accentEmerald))
     }
 
-    GlassPanel(
+    val isDark = colors.isDark
+    val containerBg = if (isDark) Color(0xFF0F172A) else Color.White
+    val containerBorder = if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0)
+    val titleColor = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
+    val subtitleColor = if (isDark) Color(0xFF94A3B8) else Color(0xFF475569)
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("mini_player_bar"),
-        shape = RoundedCornerShape(28.dp),
-        tintColor = colors.glassStrong,
-        borderWidth = 1.25.dp,
-        accentBorder = colors.accentPrimary.copy(alpha = 0.75f),
-        elevationShadow = if (colors.isDark) 20.dp else 14.dp,
-        onClick = onOpenFullPlayer
+            .shadow(
+                elevation = if (isDark) 18.dp else 12.dp,
+                shape = RoundedCornerShape(28.dp),
+                ambientColor = if (isDark) Color.Black else Color(0xFF0F172A).copy(alpha = 0.14f),
+                spotColor = if (isDark) Color.Black else Color(0xFF0F172A).copy(alpha = 0.14f)
+            )
+            .clip(RoundedCornerShape(28.dp))
+            .background(containerBg)
+            .border(
+                width = 1.dp,
+                color = containerBorder,
+                shape = RoundedCornerShape(28.dp)
+            )
+            .clickable(onClick = onOpenFullPlayer)
+            .testTag("mini_player_bar")
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             LiveCanvasProgressBar(
                 durationMs = playback.durationMs,
                 startColor = colors.accentPrimary,
                 endColor = colors.accentCoral,
-                inactiveColor = colors.trackInactive
+                inactiveColor = if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0)
             )
 
             Row(
@@ -378,7 +392,7 @@ fun FloatingGlassMiniPlayer(
                         Text(
                             text = track.title,
                             style = MaterialTheme.typography.titleMedium,
-                            color = colors.textPrimary,
+                            color = titleColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
@@ -399,7 +413,7 @@ fun FloatingGlassMiniPlayer(
                         Text(
                             text = track.artist,
                             style = MaterialTheme.typography.labelMedium,
-                            color = colors.textSecondary,
+                            color = subtitleColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
@@ -425,7 +439,7 @@ fun FloatingGlassMiniPlayer(
                     Icon(
                         imageVector = AuraIcons.SkipPrevious,
                         contentDescription = "Previous track",
-                        tint = colors.textPrimary,
+                        tint = titleColor,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -442,7 +456,7 @@ fun FloatingGlassMiniPlayer(
                         .background(playBtnBrush)
                         .border(
                             width = 1.dp,
-                            color = if (colors.isDark) colors.accentPrimary.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.65f),
+                            color = if (isDark) colors.accentPrimary.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.65f),
                             shape = CircleShape
                         )
                         .clickable(onClick = onTogglePlayPause)
@@ -471,7 +485,7 @@ fun FloatingGlassMiniPlayer(
                     Icon(
                         imageVector = AuraIcons.SkipNext,
                         contentDescription = "Next track",
-                        tint = colors.textPrimary,
+                        tint = titleColor,
                         modifier = Modifier.size(22.dp)
                     )
                 }

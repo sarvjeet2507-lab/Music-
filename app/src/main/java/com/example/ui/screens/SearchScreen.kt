@@ -68,7 +68,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import java.text.BreakIterator
 import kotlinx.coroutines.delay
 import com.example.R
 import com.example.data.local.PlaybackNetworkMode
@@ -104,6 +103,45 @@ private val QUICK_SEARCH_TAGS = listOf(
     "Gym Workout",
     "Arijit Singh Lo-Fi"
 )
+
+internal fun deletePreviousWord(value: TextFieldValue): TextFieldValue {
+    val text = value.text
+    if (text.isEmpty()) return TextFieldValue("", TextRange.Zero)
+    val rawStart = value.selection.start.coerceIn(0, text.length)
+    val rawEnd = value.selection.end.coerceIn(0, text.length)
+    if (rawStart != rawEnd) {
+        val minSel = minOf(rawStart, rawEnd)
+        val maxSel = maxOf(rawStart, rawEnd)
+        val updated = text.removeRange(minSel, maxSel)
+        return TextFieldValue(
+            text = updated,
+            selection = TextRange(minSel.coerceIn(0, updated.length))
+        )
+    }
+    val cursor = if (rawStart > 0) rawStart else text.length
+    var idx = cursor
+    // Skip any whitespace immediately left of the cursor
+    while (idx > 0 && text[idx - 1].isWhitespace()) {
+        idx--
+    }
+    // Delete the preceding word
+    while (idx > 0 && !text[idx - 1].isWhitespace()) {
+        idx--
+    }
+    // If deleting at the end of the query, also trim spaces right before the deleted word
+    // so "Arijit Singh" -> "Arijit" -> "" cleanly in two taps.
+    val hasTextAfterCursor = cursor < text.length
+    if (!hasTextAfterCursor) {
+        while (idx > 0 && text[idx - 1].isWhitespace()) {
+            idx--
+        }
+    }
+    val updated = text.removeRange(idx, cursor)
+    return TextFieldValue(
+        text = updated,
+        selection = TextRange(idx.coerceIn(0, updated.length))
+    )
+}
 
 @Composable
 fun SearchScreen(
@@ -185,32 +223,11 @@ fun SearchScreen(
         showIme()
     }
 
-    val performBackspaceSingle: () -> Unit = {
+    val performBackspaceWord: () -> Unit = {
         val currentText = textFieldValue.text
         if (currentText.isNotEmpty()) {
-            val rawStart = textFieldValue.selection.start.coerceIn(0, currentText.length)
-            val rawEnd = textFieldValue.selection.end.coerceIn(0, currentText.length)
-            val newText: String
-            val newCursorPos: Int
-            if (rawStart != rawEnd) {
-                val minSel = minOf(rawStart, rawEnd)
-                val maxSel = maxOf(rawStart, rawEnd)
-                newText = currentText.removeRange(minSel, maxSel)
-                newCursorPos = minSel
-            } else {
-                val deleteEnd = if (rawStart > 0) rawStart else currentText.length
-                val iterator = BreakIterator.getCharacterInstance().apply { setText(currentText) }
-                val prevBoundary = iterator.preceding(deleteEnd)
-                val deleteStart = if (prevBoundary != BreakIterator.DONE) prevBoundary else (deleteEnd - 1).coerceAtLeast(0)
-                newText = currentText.removeRange(deleteStart, deleteEnd)
-                newCursorPos = deleteStart
-            }
-            dispatchLocalQuery(
-                TextFieldValue(
-                    text = newText,
-                    selection = TextRange(newCursorPos.coerceIn(0, newText.length))
-                )
-            )
+            val nextVal = deletePreviousWord(textFieldValue)
+            dispatchLocalQuery(nextVal)
         }
         openKeyboard()
     }
@@ -347,7 +364,7 @@ fun SearchScreen(
                                     .size(48.dp)
                                     .clip(CircleShape)
                                     .combinedClickable(
-                                        onClick = { performBackspaceSingle() },
+                                        onClick = { performBackspaceWord() },
                                         onLongClick = { performBackspaceLong() }
                                     )
                                     .testTag("search_backspace_button"),
@@ -355,7 +372,7 @@ fun SearchScreen(
                             ) {
                                 Icon(
                                     imageVector = AuraIcons.Backspace,
-                                    contentDescription = "Backspace character or long press to clear all",
+                                    contentDescription = "Delete last word or long press to clear all words",
                                     tint = colors.accentPrimary,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -368,30 +385,7 @@ fun SearchScreen(
             }
         }
 
-        // Online / Offline Search & Play Mode Selector
-        item(key = "search_network_mode_bar", contentType = "network_mode_bar") {
-            val modes = PlaybackNetworkMode.entries
-            val activeIdx = modes.indexOf(uiState.settings.networkMode).coerceAtLeast(0)
-            LiquidWaterSegmentedBar(
-                items = modes.map { mode ->
-                    LiquidSegmentItem(
-                        label = mode.label,
-                        testTag = "search_mode_${mode.name.lowercase()}",
-                        activeColor = when (mode) {
-                            PlaybackNetworkMode.HYBRID -> colors.accentPrimary
-                            PlaybackNetworkMode.ONLINE_ONLY -> colors.accentEmerald
-                            PlaybackNetworkMode.OFFLINE_ONLY -> colors.accentAmber
-                        }
-                    )
-                },
-                selectedIndex = activeIdx,
-                ecoMode = uiState.settings.ecoBatteryMode,
-                onSelectIndex = { idx -> onSelectNetworkMode(modes[idx]) },
-                height = 48.dp,
-                outerCornerRadius = 24.dp,
-                textStyle = MaterialTheme.typography.labelMedium
-            )
-        }
+
 
         // Quick Search Suggestion Pills
         if (uiState.settings.networkMode != PlaybackNetworkMode.OFFLINE_ONLY) {
@@ -420,7 +414,9 @@ fun SearchScreen(
             }
         }
 
-        if (uiState.searchQuery.isBlank() && uiState.settings.networkMode == PlaybackNetworkMode.OFFLINE_ONLY) {
+        if (uiState.searchQuery.isBlank() &&
+            (uiState.settings.networkMode == PlaybackNetworkMode.OFFLINE_ONLY || !uiState.isOnline)
+        ) {
             item(key = "offline_search_all_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

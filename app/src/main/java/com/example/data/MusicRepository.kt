@@ -15,6 +15,7 @@ import com.example.data.local.TrackEntity
 import com.example.data.local.TrackSourceType
 import com.example.data.local.UserSettings
 import com.example.data.remote.LatestMusicApi
+import com.example.data.remote.LyricsService
 import com.example.data.remote.MusicAlbum
 import com.example.data.remote.MusicArtist
 import com.example.data.remote.MusicCategory
@@ -408,7 +409,12 @@ class MusicRepository(private val context: Context) {
         val downloadResult = downloadManager.downloadTrack(track)
         return downloadResult.map { offline ->
             dao.updateOfflineFile(track.id, offline.localPath, offline.sizeBytes)
-            track.copy(localFilePath = offline.localPath, fileSizeBytes = offline.sizeBytes)
+            val saved = track.copy(localFilePath = offline.localPath, fileSizeBytes = offline.sizeBytes)
+            runCatching {
+                LyricsService.init(context)
+                LyricsService.getLyricsForTrack(saved)
+            }
+            saved
         }
     }
 

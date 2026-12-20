@@ -48,14 +48,30 @@ object AuraMediaCache {
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     }
 
+    private fun cacheUrlVariants(rawUrl: String): List<String> {
+        val variants = LinkedHashSet<String>()
+        variants.add(rawUrl)
+        val lowUrl = SaavnCatalogApi.toLowBandwidthStreamUrl(rawUrl)
+        variants.add(lowUrl)
+        when {
+            rawUrl.contains("_320.mp4") -> variants.add(rawUrl.replace("_320.mp4", "_160.mp4"))
+            rawUrl.contains("_160.mp4") -> variants.add(rawUrl.replace("_160.mp4", "_320.mp4"))
+            rawUrl.contains("_96.mp4") -> {
+                variants.add(rawUrl.replace("_96.mp4", "_160.mp4"))
+                variants.add(rawUrl.replace("_96.mp4", "_320.mp4"))
+            }
+        }
+        return variants.toList()
+    }
+
     fun isTrackCachedOnDisk(context: Context, track: TrackEntity): Boolean {
         val url = track.streamUrl
         if (!url.startsWith("https://")) return false
         return runCatching {
             val cache = getSimpleCache(context)
-            val lowUrl = SaavnCatalogApi.toLowBandwidthStreamUrl(url)
-            cache.getCachedBytes(url, 0L, 64_000L) > 16_384L ||
-                (lowUrl != url && cache.getCachedBytes(lowUrl, 0L, 64_000L) > 16_384L)
+            cacheUrlVariants(url).any { variant ->
+                cache.getCachedBytes(variant, 0L, 64_000L) > 16_384L
+            }
         }.getOrDefault(false)
     }
 
@@ -63,16 +79,9 @@ object AuraMediaCache {
         if (!rawUrl.startsWith("https://")) return rawUrl
         return runCatching {
             val cache = getSimpleCache(context)
-            if (cache.getCachedBytes(rawUrl, 0L, 64_000L) > 16_384L) {
-                rawUrl
-            } else {
-                val lowUrl = SaavnCatalogApi.toLowBandwidthStreamUrl(rawUrl)
-                if (lowUrl != rawUrl && cache.getCachedBytes(lowUrl, 0L, 64_000L) > 16_384L) {
-                    lowUrl
-                } else {
-                    rawUrl
-                }
-            }
+            cacheUrlVariants(rawUrl).firstOrNull { variant ->
+                cache.getCachedBytes(variant, 0L, 64_000L) > 16_384L
+            } ?: rawUrl
         }.getOrDefault(rawUrl)
     }
 }

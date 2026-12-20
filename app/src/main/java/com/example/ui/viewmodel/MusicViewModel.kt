@@ -470,11 +470,22 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val playlistTracksFlat = lib.playlists.flatMap { it.tracks } + likedSongs
         val playlistTrackIds = playlistTracksFlat.mapTo(HashSet()) { it.id }
         val offlineAllSongsPool = TrackDeduplicator.deduplicate(
-            (lib.offlineTracks + playlistTracksFlat + history.recentlyPlayedTracks + lib.allTracks + StarterCatalog.fullLengthMixes())
+            (lib.offlineTracks +
+                playlistTracksFlat +
+                history.recentlyPlayedTracks +
+                lib.allTracks +
+                remote.catalogTracks +
+                extras.suggestedTracks +
+                remote.searchResults +
+                StarterCatalog.fullLengthMixes())
                 .map { libraryById[it.id] ?: it }
-                .filter { LatestMusicApi.isFullLengthPlayableTrack(it) }
+                .filter {
+                    it.isOfflineAvailable ||
+                        it.localFilePath != null ||
+                        LatestMusicApi.isFullLengthPlayableTrack(it)
+                }
         ).sortedWith(
-            compareByDescending<TrackEntity> { it.isOfflineAvailable }
+            compareByDescending<TrackEntity> { it.isOfflineAvailable || it.localFilePath != null }
                 .thenByDescending { it.id in playlistTrackIds }
                 .thenByDescending { it.lastPlayedAt }
         )
@@ -516,15 +527,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val queryTokens = trimmedQueryLower.split(Regex("\\s+")).filter { it.isNotEmpty() }
         val compactQuery = trimmedQueryLower.replace(" ", "")
         val isBrowseAllOffline = trimmedQueryLower == "all" || trimmedQueryLower == "offline" || trimmedQueryLower == "all offline"
-        val computedSearchTracks = when (lib.settings.networkMode) {
-            PlaybackNetworkMode.OFFLINE_ONLY -> {
+        val effectiveOfflineSearch = lib.settings.networkMode == PlaybackNetworkMode.OFFLINE_ONLY ||
+            !remote.networkStatus.isOnline
+        val computedSearchTracks = when {
+            effectiveOfflineSearch -> {
                 if (queryTokens.isEmpty() || isBrowseAllOffline) {
                     offlineAllSongsPool
                 } else {
                     offlineAllSongsPool.filter { matchesOfflineSearchQuery(it, queryTokens, compactQuery) }
                 }
             }
-            PlaybackNetworkMode.ONLINE_ONLY -> {
+            lib.settings.networkMode == PlaybackNetworkMode.ONLINE_ONLY -> {
                 if (queryTokens.isEmpty()) {
                     emptyList()
                 } else {
@@ -538,7 +551,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
-            PlaybackNetworkMode.HYBRID -> {
+            else -> {
                 if (queryTokens.isEmpty()) {
                     emptyList()
                 } else {
@@ -1599,6 +1612,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     uiState.value.likedSongsPlaylist.tracks +
                     uiState.value.recentlyPlayedTracks +
                     uiState.value.allLibraryTracks +
+                    uiState.value.catalogTracks +
+                    uiState.value.suggestedTracks +
                     StarterCatalog.fullLengthMixes()).distinctBy { it.id }
                 val isBrowseAll = trimmed.equals("all", ignoreCase = true) ||
                     trimmed.equals("offline", ignoreCase = true)
@@ -1753,7 +1768,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val onlineOnly = networkMode == PlaybackNetworkMode.ONLINE_ONLY
         val target = tracks.getOrNull(startIndex) ?: tracks.first()
         val rawTargetId = target.id.removePrefix(com.example.data.remote.LatestMusicApi.LOFI_VERSION_ID_PREFIX)
-        val needsFullStreamResolve = (onlineOnly || !target.isOfflineAvailable) && (
+        val hasLocalSource = target.isOfflineAvailable ||
+            !target.localFilePath.isNullOrBlank() ||
+            target.streamUrl.startsWith("content://") ||
+            target.streamUrl.startsWith("file://")
+        val needsFullStreamResolve = (onlineOnly || !hasLocalSource) && (
             !target.streamUrl.startsWith("https://") ||
                 rawTargetId.startsWith("dz_") ||
                 rawTargetId.startsWith("itunes_") ||
@@ -2121,7 +2140,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val trimmed = query.trim()
         if (trimmed.length < 2) return emptyList()
         if (uiState.value.settings.offlineOnlyMode || !_isOnline.value) {
-            val pool = (uiState.value.offlineTracks + uiState.value.allLibraryTracks + StarterCatalog.fullLengthMixes()).distinctBy { it.id }
+            val pool = (uiState.value.offlineTracks +
+                uiState.value.allLibraryTracks +
+                uiState.value.catalogTracks +
+                uiState.value.suggestedTracks +
+                uiState.value.playlists.flatMap { it.tracks } +
+                StarterCatalog.fullLengthMixes()).distinctBy { it.id }
             val tokens = trimmed.lowercase().split("\\s+".toRegex()).filter { it.isNotBlank() }
             val compact = trimmed.lowercase().replace(" ", "")
             return pool.filter { matchesOfflineSearchQuery(it, tokens, compact) }
@@ -2131,17 +2155,29 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectLyricsLanguage(language: LyricLanguage) {
         _selectedLyricsLanguage.value = language
-        val currentLyrics = _currentTrackLyrics.value ?: return
-        if (language == LyricLanguage.ORIGINAL || !currentLyrics.linesByLanguage[language].isNullOrEmpty()) {
+        val activeTrack = playerController.playbackState.value.currentTrack ?: return
+        val currentLyrics = _currentTrackLyrics.value
+        if (currentLyrics != null && currentLyrics.hasRealLyrics &&
+            (language == LyricLanguage.ORIGINAL || !currentLyrics.linesByLanguage[language].isNullOrEmpty())
+        ) {
             _isTranslatingLyrics.value = false
             return
         }
         lyricsTranslationJob?.cancel()
         lyricsTranslationJob = viewModelScope.launch {
             _isTranslatingLyrics.value = true
-            val translated = LyricsService.translateLyricsIfNeeded(currentLyrics, language)
-            if (_currentTrackLyrics.value?.trackId == translated.trackId) {
-                _currentTrackLyrics.value = translated
+            val baseLyrics = if (currentLyrics == null || !currentLyrics.hasRealLyrics || currentLyrics.trackId != activeTrack.id) {
+                LyricsService.getLyricsForTrack(activeTrack)
+            } else {
+                currentLyrics
+            }
+            val result = if (language != LyricLanguage.ORIGINAL && baseLyrics.hasRealLyrics) {
+                LyricsService.translateLyricsIfNeeded(baseLyrics, language)
+            } else {
+                baseLyrics
+            }
+            if (playerController.playbackState.value.currentTrack?.id == activeTrack.id) {
+                _currentTrackLyrics.value = result
             }
             _isTranslatingLyrics.value = false
         }
@@ -2151,6 +2187,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _isHomeLyricsExpanded.value = !_isHomeLyricsExpanded.value
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun scheduleBackgroundOfflineCache(tracks: List<TrackEntity>, maxToCache: Int = 8) {
         val appContext = getApplication<Application>()
         autoCacheJob?.cancel()
@@ -2163,26 +2200,29 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
             if (toCache.isEmpty()) return@launch
 
+            val upstreamFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+                .setConnectTimeoutMs(5_000)
+                .setReadTimeoutMs(6_000)
+                .setAllowCrossProtocolRedirects(true)
+            val cacheDataSource = AuraMediaCache.buildCacheDataSourceFactory(appContext, upstreamFactory)
+                .createDataSource()
+
             for (track in toCache) {
                 if (!isActive) break
                 val targetUrl = SaavnCatalogApi.toLowBandwidthStreamUrl(track.streamUrl)
                 runCatching {
-                    val url = java.net.URL(targetUrl)
-                    val conn = url.openConnection() as java.net.HttpURLConnection
-                    conn.connectTimeout = 4000
-                    conn.readTimeout = 4000
-                    conn.setRequestProperty("Range", "bytes=0-131072")
-                    conn.connect()
-                    conn.inputStream.use { input ->
-                        val buffer = ByteArray(8192)
-                        var totalRead = 0
-                        while (totalRead < 131072) {
-                            val r = input.read(buffer)
-                            if (r == -1) break
-                            totalRead += r
-                        }
-                    }
-                    conn.disconnect()
+                    val dataSpec = androidx.media3.datasource.DataSpec.Builder()
+                        .setUri(targetUrl)
+                        .setPosition(0L)
+                        .setLength(196_608L)
+                        .build()
+                    val writer = androidx.media3.datasource.cache.CacheWriter(
+                        cacheDataSource,
+                        dataSpec,
+                        ByteArray(16_384),
+                        null
+                    )
+                    writer.cache()
                 }
                 delay(200L)
             }

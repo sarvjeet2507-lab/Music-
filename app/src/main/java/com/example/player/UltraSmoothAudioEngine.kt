@@ -13,14 +13,14 @@ enum class SoundQualityProfile(
     val description: String
 ) {
     ULTRA_HD(
-        label = "Ultra HD",
-        shortBadge = "ULTRA HD",
-        description = "32-bit Hi-Res clarity, wide studio headroom & crystal detail"
+        label = "Dolby Atmos Vision 8K (32-bit / 64-bit)",
+        shortBadge = "8K DOLBY 32/64-BIT",
+        description = "Universal 32-bit & 64-bit Hi-Res 8K mastering with cinematic Dolby Atmos spatial headroom"
     ),
     DOLBY_ATMOS(
-        label = "Dolby Atmos",
-        shortBadge = "DOLBY ATMOS",
-        description = "Universal 3D spatial surround dome & cinematic vocals"
+        label = "Dolby Atmos Vision 8K Cinema",
+        shortBadge = "8K ATMOS CINEMA",
+        description = "Full 3D spatial surround dome engineered for 32-bit and 64-bit audio pipelines"
     ),
     ULTRA_SMOOTH(
         label = "Ultra Smooth",

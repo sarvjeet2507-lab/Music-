@@ -64,9 +64,9 @@ object LyricsService {
 
     suspend fun getLyricsForTrack(track: TrackEntity): SongLyrics = withContext(Dispatchers.IO) {
         val cacheKey = track.id
-        lyricsCache[cacheKey]?.let { return@withContext it }
+        lyricsCache[cacheKey]?.takeIf { it.hasRealLyrics }?.let { return@withContext it }
 
-        loadFromDisk(cacheKey)?.let { cached ->
+        loadFromDisk(cacheKey)?.takeIf { it.hasRealLyrics }?.let { cached ->
             lyricsCache[cacheKey] = cached
             return@withContext cached
         }
@@ -74,7 +74,7 @@ object LyricsService {
         val onlineLyrics = tryFetchOnlineLyrics(track)
         val finalLyrics = if (onlineLyrics != null && onlineLyrics.second.isNotEmpty()) {
             val baseLines = onlineLyrics.second
-            val detectedLang = detectLanguageFromText(baseLines.take(4).joinToString(" ") { it.text })
+            val detectedLang = detectLanguageFromText(baseLines.take(6).joinToString(" ") { it.text })
             SongLyrics(
                 trackId = track.id,
                 trackTitle = track.title,
@@ -87,8 +87,8 @@ object LyricsService {
             generateUnavailableOrInstrumentalLyrics(track)
         }
 
-        lyricsCache[cacheKey] = finalLyrics
         if (finalLyrics.hasRealLyrics) {
+            lyricsCache[cacheKey] = finalLyrics
             saveToDisk(finalLyrics)
         }
         finalLyrics
@@ -97,6 +97,7 @@ object LyricsService {
     /**
      * Automatically translates the song's original lyrics into [targetLanguage] on demand,
      * preserving exact karaoke timestamps and caching the translated lines in memory and on disk.
+     * Avoids poisoning the cache if translation fails offline.
      */
     suspend fun translateLyricsIfNeeded(
         lyrics: SongLyrics,
@@ -108,8 +109,18 @@ object LyricsService {
 
         val originalLines = lyrics.linesByLanguage[LyricLanguage.ORIGINAL].orEmpty()
         if (originalLines.isEmpty()) return@withContext lyrics
+        if (!lyrics.hasRealLyrics) return@withContext lyrics
 
         val translatedLines = translateLines(originalLines, targetLanguage)
+        val anyChanged = translatedLines.indices.any { i ->
+            translatedLines[i].text.trim() != originalLines[i].text.trim()
+        }
+        val sourceAlreadyMatches = lyrics.detectedSourceLang == targetLanguage.translateCode
+        if (!anyChanged && !sourceAlreadyMatches) {
+            // Transient network/translation failure — return original temporarily without caching
+            return@withContext lyrics
+        }
+
         val updatedMap = lyrics.linesByLanguage.toMutableMap().apply {
             put(targetLanguage, translatedLines)
         }
@@ -125,25 +136,28 @@ object LyricsService {
         // 1. Try JioSaavn official lyrics if track ID is from JioSaavn
         if (track.id.startsWith("saavn_")) {
             val saavnId = track.id.removePrefix("saavn_")
-            val url = "$WEB_API_BASE?__call=lyrics.getLyrics&lyrics_id=$saavnId&ctx=web6dot0&_format=json"
-            val body = httpGet(url)
-            if (body != null) {
-                runCatching {
-                    val root = JSONObject(body)
-                    val rawLyrics = root.optString("lyrics", "").trim()
-                    if (rawLyrics.isNotEmpty() && !rawLyrics.equals("null", ignoreCase = true)) {
-                        val parsed = parseHtmlOrPlainLyrics(rawLyrics, track.durationMs)
-                        if (parsed.isNotEmpty()) {
-                            return Pair(false, parsed)
-                        }
-                    }
-                }
-            }
+            fetchJioSaavnLyricsById(saavnId, track.durationMs)?.let { return it }
         }
 
         val cleanTitle = cleanSongTitle(track.title)
-        val cleanArtist = cleanArtistName(track.artist)
+        val rawArtist = cleanArtistName(track.artist)
+        val cleanArtist = if (rawArtist.equals("Unknown Artist", ignoreCase = true) ||
+            rawArtist.equals("Local Device", ignoreCase = true) ||
+            rawArtist.equals("Offline Import", ignoreCase = true)
+        ) "" else rawArtist
         if (cleanTitle.isBlank()) return null
+
+        val isOttTrack = track.album.contains("Netflix", ignoreCase = true) ||
+            track.album.contains("Prime", ignoreCase = true) ||
+            track.album.contains("Disney", ignoreCase = true) ||
+            track.album.contains("HBO", ignoreCase = true) ||
+            track.album.contains("Apple TV", ignoreCase = true) ||
+            track.album.contains("SonyLIV", ignoreCase = true) ||
+            track.album.contains("Zee5", ignoreCase = true) ||
+            track.album.contains("Soundtrack", ignoreCase = true) ||
+            track.genre.contains("Soundtrack", ignoreCase = true) ||
+            track.title.contains("Theme", ignoreCase = true) ||
+            track.title.contains("Soundtrack", ignoreCase = true)
 
         // 2. Try LRCLIB exact match (synced LRC preferred)
         if (cleanArtist.isNotEmpty()) {
@@ -157,7 +171,7 @@ object LyricsService {
             }
         }
 
-        // 3. Try LRCLIB search (track_name + artist_name) — handles preview durations and subtitles
+        // 3. Try LRCLIB search (track_name + artist_name)
         if (cleanArtist.isNotEmpty()) {
             val encodedTitle = URLEncoder.encode(cleanTitle, "UTF-8")
             val encodedArtist = URLEncoder.encode(cleanArtist, "UTF-8")
@@ -167,7 +181,16 @@ object LyricsService {
             }
         }
 
-        // 4. Try LRCLIB broad query search ("<title> <artist>")
+        // 4. Try OTT-specific and broad query searches on LRCLIB
+        val ottKeywords = listOf("Netflix", "Prime Video", "Soundtrack", "Theme", "Original Series", "Web Series")
+        for (keyword in ottKeywords) {
+            val queryWithOtt = "$cleanTitle $keyword"
+            val encodedOttQ = URLEncoder.encode(queryWithOtt, "UTF-8")
+            parseLrclibSearchArray(httpGet("$LRCLIB_SEARCH?q=$encodedOttQ"), cleanTitle, cleanArtist, track.durationMs)?.let {
+                return it
+            }
+        }
+
         val combinedQuery = listOf(cleanTitle, cleanArtist).filter { it.isNotEmpty() }.joinToString(" ")
         if (combinedQuery.isNotEmpty()) {
             val encodedQ = URLEncoder.encode(combinedQuery, "UTF-8")
@@ -176,15 +199,21 @@ object LyricsService {
             }
         }
 
-        // 5. Try LRCLIB title-only fallback if artist metadata differed (e.g. movie album credits)
-        if (cleanArtist.isNotEmpty()) {
-            val encodedTitleOnly = URLEncoder.encode(cleanTitle, "UTF-8")
-            parseLrclibSearchArray(httpGet("$LRCLIB_SEARCH?q=$encodedTitleOnly"), cleanTitle, cleanArtist, track.durationMs)?.let {
-                return it
+        // 5. Try LRCLIB title-only fallback (handles movie credits & missing/local artist metadata)
+        val encodedTitleOnly = URLEncoder.encode(cleanTitle, "UTF-8")
+        parseLrclibSearchArray(httpGet("$LRCLIB_SEARCH?q=$encodedTitleOnly"), cleanTitle, cleanArtist, track.durationMs)?.let {
+            return it
+        }
+
+        // 6. Try searching JioSaavn for non-saavn tracks (local MP3, OTT tracks, iTunes, Deezer, playlists)
+        if (!track.id.startsWith("saavn_")) {
+            searchJioSaavnLyrics(cleanTitle, cleanArtist, track.durationMs)?.let { return it }
+            if (isOttTrack) {
+                searchJioSaavnLyrics("$cleanTitle soundtrack", cleanArtist, track.durationMs)?.let { return it }
             }
         }
 
-        // 6. Try lyrics.ovh fallback
+        // 7. Try lyrics.ovh fallback
         if (cleanArtist.isNotEmpty()) {
             val ovhArtist = URLEncoder.encode(cleanArtist, "UTF-8").replace("+", "%20")
             val ovhTitle = URLEncoder.encode(cleanTitle, "UTF-8").replace("+", "%20")
@@ -203,6 +232,50 @@ object LyricsService {
         }
 
         return null
+    }
+
+    private fun fetchJioSaavnLyricsById(saavnId: String, durationMs: Long): Pair<Boolean, List<LyricLine>>? {
+        if (saavnId.isBlank()) return null
+        val url = "$WEB_API_BASE?__call=lyrics.getLyrics&lyrics_id=$saavnId&ctx=web6dot0&_format=json"
+        val body = httpGet(url) ?: return null
+        return runCatching {
+            val root = JSONObject(body)
+            val rawLyrics = root.optString("lyrics", "").trim()
+            if (rawLyrics.isNotEmpty() && !rawLyrics.equals("null", ignoreCase = true)) {
+                val parsed = parseHtmlOrPlainLyrics(rawLyrics, durationMs)
+                if (parsed.isNotEmpty()) return@runCatching Pair(false, parsed)
+            }
+            null
+        }.getOrNull()
+    }
+
+    private fun searchJioSaavnLyrics(
+        cleanTitle: String,
+        cleanArtist: String,
+        durationMs: Long
+    ): Pair<Boolean, List<LyricLine>>? {
+        val query = listOf(cleanTitle, cleanArtist).filter { it.isNotEmpty() }.joinToString(" ")
+        if (query.isBlank()) return null
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val endpoint = "$WEB_API_BASE?__call=search.getResults&p=1&q=$encoded&_format=json&_marker=0&ctx=web6dot0&n=6"
+        val body = httpGet(endpoint) ?: return null
+        return runCatching {
+            val root = JSONObject(body)
+            val results = root.optJSONArray("results") ?: return@runCatching null
+            for (i in 0 until minOf(results.length(), 5)) {
+                val item = results.optJSONObject(i) ?: continue
+                val id = item.optString("id", "")
+                val hasLyrics = item.optString("has_lyrics", "false").equals("true", ignoreCase = true) ||
+                    item.optJSONObject("more_info")?.optString("has_lyrics", "false").equals("true", ignoreCase = true)
+                val itemTitle = item.optString("song", item.optString("title", ""))
+                val titleMatches = itemTitle.contains(cleanTitle, ignoreCase = true) ||
+                    cleanTitle.contains(itemTitle, ignoreCase = true)
+                if (id.isNotBlank() && hasLyrics && (titleMatches || i == 0)) {
+                    fetchJioSaavnLyricsById(id, durationMs)?.let { return@runCatching it }
+                }
+            }
+            null
+        }.getOrNull()
     }
 
     private fun parseLrclibObject(body: String, durationMs: Long): Pair<Boolean, List<LyricLine>>? {
@@ -235,7 +308,7 @@ object LyricsService {
             if (arr.length() == 0) return@runCatching null
 
             var bestMatch: Pair<Int, Pair<Boolean, List<LyricLine>>>? = null
-            for (i in 0 until minOf(arr.length(), 10)) {
+            for (i in 0 until minOf(arr.length(), 15)) {
                 val obj = arr.optJSONObject(i) ?: continue
                 if (obj.optBoolean("instrumental", false)) continue
 
@@ -378,25 +451,22 @@ object LyricsService {
             val translatedText = direct.first
             val detectedSource = direct.second
 
-            // If target is Hindi (Devanagari) and input was Romanized Hindi (hi-Latn),
-            // Google Translate with sl=auto&tl=hi often echoes the Latin text unchanged.
-            // Pivot through English -> Hindi so it genuinely renders in Hindi Devanagari!
-            if (targetLanguage == LyricLanguage.HINDI &&
-                !containsDevanagari(translatedText) &&
-                isMostlyLatin(joined)
-            ) {
+            // When target expects an Indic script (Hindi/Bhojpuri Devanagari or Punjabi Gurmukhi)
+            // and input was Romanized Latin, Google Translate with sl=auto often echoes Latin unchanged.
+            // Pivot through English -> target language so every song renders in real target script!
+            if (needsIndicPivot(targetLanguage, translatedText, joined)) {
                 val viaEn = requestTranslateRaw(joined, sourceLang = "auto", targetLang = "en")?.first
                 if (!viaEn.isNullOrBlank()) {
-                    val enToHi = requestTranslateRaw(viaEn, sourceLang = "en", targetLang = "hi")?.first
-                    if (!enToHi.isNullOrBlank()) {
-                        val split = enToHi.lines()
+                    val enToTarget = requestTranslateRaw(viaEn, sourceLang = "en", targetLang = targetCode)?.first
+                    if (!enToTarget.isNullOrBlank()) {
+                        val split = enToTarget.lines()
                         if (split.size == texts.size) return split
                     }
                 }
                 // Line-by-line pivot fallback if line counts differed
                 return texts.map { line ->
                     val enLine = requestTranslateRaw(line, sourceLang = "auto", targetLang = "en")?.first ?: line
-                    requestTranslateRaw(enLine, sourceLang = "en", targetLang = "hi")?.first ?: line
+                    requestTranslateRaw(enLine, sourceLang = "en", targetLang = targetCode)?.first ?: line
                 }
             }
 
@@ -415,15 +485,28 @@ object LyricsService {
         return texts.map { line ->
             val single = requestTranslateRaw(line, sourceLang = "auto", targetLang = targetCode)?.first
             if (!single.isNullOrBlank()) {
-                if (targetLanguage == LyricLanguage.HINDI && !containsDevanagari(single) && isMostlyLatin(line)) {
+                if (needsIndicPivot(targetLanguage, single, line)) {
                     val enLine = requestTranslateRaw(line, sourceLang = "auto", targetLang = "en")?.first ?: line
-                    requestTranslateRaw(enLine, sourceLang = "en", targetLang = "hi")?.first ?: single
+                    requestTranslateRaw(enLine, sourceLang = "en", targetLang = targetCode)?.first ?: single
                 } else {
                     single
                 }
             } else {
                 line
             }
+        }
+    }
+
+    private fun needsIndicPivot(
+        targetLanguage: LyricLanguage,
+        translatedText: String,
+        originalText: String
+    ): Boolean {
+        if (!isMostlyLatin(originalText)) return false
+        return when (targetLanguage) {
+            LyricLanguage.HINDI, LyricLanguage.BHOJPURI -> !containsDevanagari(translatedText)
+            LyricLanguage.PUNJABI -> !containsGurmukhi(translatedText)
+            else -> false
         }
     }
 
@@ -533,12 +616,24 @@ object LyricsService {
         return when {
             sample.any { it in '\u0900'..'\u097F' } -> "hi"
             sample.any { it in '\u0A00'..'\u0A7F' } -> "pa"
+            sample.any { it in '\u0980'..'\u09FF' } -> "bn"
+            sample.any { it in '\u0B80'..'\u0BFF' } -> "ta"
+            sample.any { it in '\u0C00'..'\u0C7F' } -> "te"
+            sample.any { it in '\u0C80'..'\u0CFF' } -> "kn"
+            sample.any { it in '\u0D00'..'\u0D7F' } -> "ml"
+            sample.any { it in '\u0A80'..'\u0AFF' } -> "gu"
+            sample.any { it in '\u0600'..'\u06FF' } -> "ur"
+            isMostlyLatin(sample) -> "en"
             else -> "auto"
         }
     }
 
     private fun containsDevanagari(text: String): Boolean {
         return text.any { it in '\u0900'..'\u097F' }
+    }
+
+    private fun containsGurmukhi(text: String): Boolean {
+        return text.any { it in '\u0A00'..'\u0A7F' }
     }
 
     private fun isMostlyLatin(text: String): Boolean {
@@ -627,19 +722,23 @@ object LyricsService {
     }
 
     private fun httpGet(endpoint: String): String? {
+        var conn: HttpURLConnection? = null
         return runCatching {
             val url = URL(endpoint)
-            val conn = (url.openConnection() as HttpURLConnection).apply {
+            conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 5_000
-                readTimeout = 8_000
+                connectTimeout = 7_000
+                readTimeout = 10_000
                 setRequestProperty("User-Agent", "AuraPlay/1.0 Android")
             }
-            if (conn.responseCode in 200..299) {
-                conn.inputStream.bufferedReader().use { it.readText() }
+            val activeConn = conn ?: return@runCatching null
+            if (activeConn.responseCode in 200..299) {
+                activeConn.inputStream.bufferedReader().use { it.readText() }
             } else {
                 null
             }
-        }.getOrNull()
+        }.getOrNull().also {
+            runCatching { conn?.disconnect() }
+        }
     }
 }
