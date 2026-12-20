@@ -573,13 +573,13 @@ fun FullPlayerOverlay(
                                 Icon(
                                     imageVector = AuraIcons.SoundWave,
                                     contentDescription = "Open lyrics screen",
-                                    tint = colors.accentPrimary,
+                                    tint = if (showLyricsSheet) colors.accentPrimary else colors.textSecondary,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
                                     text = "Lyrics",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = colors.accentPrimary
+                                    color = if (showLyricsSheet) colors.accentPrimary else colors.textSecondary
                                 )
                             }
                         }
@@ -734,6 +734,7 @@ fun FullPlayerOverlay(
                 track = track,
                 lyrics = uiState.currentTrackLyrics,
                 selectedLanguage = uiState.selectedLyricsLanguage,
+                isTranslating = uiState.isTranslatingLyrics,
                 onSelectLanguage = onSelectLyricsLanguage,
                 onSeekToPosition = onSeekToPosition,
                 onDismiss = { showLyricsSheet = false }

@@ -1,24 +1,31 @@
 package com.example.data.remote
 
-import android.annotation.SuppressLint
+import android.content.Context
 import com.example.data.local.TrackEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 
-enum class LyricLanguage(val code: String, val label: String, val nativeName: String) {
-    ORIGINAL("orig", "Original", "Original"),
-    HINGLISH("hing", "Hinglish", "Hinglish (Sing Along)"),
-    ENGLISH("en", "English", "English Meaning"),
-    HINDI("hi", "हिन्दी", "हिन्दी (Hindi)"),
-    PUNJABI("pa", "ਪੰਜਾਬੀ", "ਪੰਜਾਬੀ (Punjabi)"),
-    BHOJPURI("bho", "भोजपुरी", "भोजपुरी (Bhojpuri)"),
-    SPANISH("es", "Español", "Español (Spanish)"),
-    FRENCH("fr", "Français", "Français (French)")
+enum class LyricLanguage(
+    val code: String,
+    val label: String,
+    val nativeName: String,
+    val translateCode: String
+) {
+    ORIGINAL("orig", "Original", "Original", "auto"),
+    HINGLISH("hing", "Hinglish", "Hinglish", "hi-Latn"),
+    ENGLISH("en", "English", "English", "en"),
+    HINDI("hi", "हिन्दी", "हिन्दी (Hindi)", "hi"),
+    PUNJABI("pa", "ਪੰਜਾਬੀ", "ਪੰਜਾਬੀ (Punjabi)", "pa"),
+    BHOJPURI("bho", "भोजपुरी", "भोजपुरी (Bhojpuri)", "bho"),
+    SPANISH("es", "Español", "Español (Spanish)", "es"),
+    FRENCH("fr", "Français", "Français (French)", "fr")
 }
 
 data class LyricLine(
@@ -30,32 +37,92 @@ data class SongLyrics(
     val trackId: String,
     val trackTitle: String,
     val isSynced: Boolean,
-    val linesByLanguage: Map<LyricLanguage, List<LyricLine>>
+    val linesByLanguage: Map<LyricLanguage, List<LyricLine>>,
+    val hasRealLyrics: Boolean = true,
+    val detectedSourceLang: String? = null
 )
 
 object LyricsService {
 
     private const val WEB_API_BASE = "https://www.jiosaavn.com/api.php"
+    private const val LRCLIB_GET = "https://lrclib.net/api/get"
+    private const val LRCLIB_SEARCH = "https://lrclib.net/api/search"
+    private const val LYRICS_OVH = "https://api.lyrics.ovh/v1"
+    private const val TRANSLATE_API = "https://translate.googleapis.com/translate_a/single"
+
     private val lyricsCache = ConcurrentHashMap<String, SongLyrics>()
+    @Volatile
+    private var diskCacheDir: File? = null
+
+    fun init(context: Context) {
+        if (diskCacheDir == null) {
+            diskCacheDir = File(context.applicationContext.filesDir, "lyrics_cache").apply {
+                if (!exists()) mkdirs()
+            }
+        }
+    }
 
     suspend fun getLyricsForTrack(track: TrackEntity): SongLyrics = withContext(Dispatchers.IO) {
         val cacheKey = track.id
         lyricsCache[cacheKey]?.let { return@withContext it }
 
-        // 1. Try online fetch from JioSaavn or LRCLIB if network is available
+        loadFromDisk(cacheKey)?.let { cached ->
+            lyricsCache[cacheKey] = cached
+            return@withContext cached
+        }
+
         val onlineLyrics = tryFetchOnlineLyrics(track)
-        val finalLyrics = if (onlineLyrics != null) {
-            buildMultiLanguageLyrics(track, onlineLyrics.first, onlineLyrics.second)
+        val finalLyrics = if (onlineLyrics != null && onlineLyrics.second.isNotEmpty()) {
+            val baseLines = onlineLyrics.second
+            val detectedLang = detectLanguageFromText(baseLines.take(4).joinToString(" ") { it.text })
+            SongLyrics(
+                trackId = track.id,
+                trackTitle = track.title,
+                isSynced = onlineLyrics.first,
+                linesByLanguage = mapOf(LyricLanguage.ORIGINAL to baseLines),
+                hasRealLyrics = true,
+                detectedSourceLang = detectedLang
+            )
         } else {
-            generateSmartFallbackLyrics(track)
+            generateUnavailableOrInstrumentalLyrics(track)
         }
 
         lyricsCache[cacheKey] = finalLyrics
+        if (finalLyrics.hasRealLyrics) {
+            saveToDisk(finalLyrics)
+        }
         finalLyrics
     }
 
+    /**
+     * Automatically translates the song's original lyrics into [targetLanguage] on demand,
+     * preserving exact karaoke timestamps and caching the translated lines in memory and on disk.
+     */
+    suspend fun translateLyricsIfNeeded(
+        lyrics: SongLyrics,
+        targetLanguage: LyricLanguage
+    ): SongLyrics = withContext(Dispatchers.IO) {
+        if (targetLanguage == LyricLanguage.ORIGINAL) return@withContext lyrics
+        val existing = lyrics.linesByLanguage[targetLanguage]
+        if (!existing.isNullOrEmpty()) return@withContext lyrics
+
+        val originalLines = lyrics.linesByLanguage[LyricLanguage.ORIGINAL].orEmpty()
+        if (originalLines.isEmpty()) return@withContext lyrics
+
+        val translatedLines = translateLines(originalLines, targetLanguage)
+        val updatedMap = lyrics.linesByLanguage.toMutableMap().apply {
+            put(targetLanguage, translatedLines)
+        }
+        val updated = lyrics.copy(linesByLanguage = updatedMap)
+        lyricsCache[lyrics.trackId] = updated
+        if (updated.hasRealLyrics) {
+            saveToDisk(updated)
+        }
+        updated
+    }
+
     private fun tryFetchOnlineLyrics(track: TrackEntity): Pair<Boolean, List<LyricLine>>? {
-        // Try JioSaavn if ID starts with saavn_
+        // 1. Try JioSaavn official lyrics if track ID is from JioSaavn
         if (track.id.startsWith("saavn_")) {
             val saavnId = track.id.removePrefix("saavn_")
             val url = "$WEB_API_BASE?__call=lyrics.getLyrics&lyrics_id=$saavnId&ctx=web6dot0&_format=json"
@@ -64,7 +131,7 @@ object LyricsService {
                 runCatching {
                     val root = JSONObject(body)
                     val rawLyrics = root.optString("lyrics", "").trim()
-                    if (rawLyrics.isNotEmpty()) {
+                    if (rawLyrics.isNotEmpty() && !rawLyrics.equals("null", ignoreCase = true)) {
                         val parsed = parseHtmlOrPlainLyrics(rawLyrics, track.durationMs)
                         if (parsed.isNotEmpty()) {
                             return Pair(false, parsed)
@@ -74,36 +141,133 @@ object LyricsService {
             }
         }
 
-        // Try LRCLIB for synced LRC format
         val cleanTitle = cleanSongTitle(track.title)
-        val cleanArtist = track.artist.split(",").firstOrNull()?.trim().orEmpty()
-        if (cleanTitle.isNotEmpty()) {
+        val cleanArtist = cleanArtistName(track.artist)
+        if (cleanTitle.isBlank()) return null
+
+        // 2. Try LRCLIB exact match (synced LRC preferred)
+        if (cleanArtist.isNotEmpty()) {
             val encodedTitle = URLEncoder.encode(cleanTitle, "UTF-8")
             val encodedArtist = URLEncoder.encode(cleanArtist, "UTF-8")
             val durSec = (track.durationMs / 1000L).coerceAtLeast(30L)
-            val lrclibUrl = "https://lrclib.net/api/get?track_name=$encodedTitle&artist_name=$encodedArtist&duration=$durSec"
-            val body = httpGet(lrclibUrl)
-            if (body != null) {
+            val lrclibGetUrl = "$LRCLIB_GET?track_name=$encodedTitle&artist_name=$encodedArtist&duration=$durSec"
+            val getBody = httpGet(lrclibGetUrl)
+            if (getBody != null) {
+                parseLrclibObject(getBody, track.durationMs)?.let { return it }
+            }
+        }
+
+        // 3. Try LRCLIB search (track_name + artist_name) — handles preview durations and subtitles
+        if (cleanArtist.isNotEmpty()) {
+            val encodedTitle = URLEncoder.encode(cleanTitle, "UTF-8")
+            val encodedArtist = URLEncoder.encode(cleanArtist, "UTF-8")
+            val searchUrl = "$LRCLIB_SEARCH?track_name=$encodedTitle&artist_name=$encodedArtist"
+            parseLrclibSearchArray(httpGet(searchUrl), cleanTitle, cleanArtist, track.durationMs)?.let {
+                return it
+            }
+        }
+
+        // 4. Try LRCLIB broad query search ("<title> <artist>")
+        val combinedQuery = listOf(cleanTitle, cleanArtist).filter { it.isNotEmpty() }.joinToString(" ")
+        if (combinedQuery.isNotEmpty()) {
+            val encodedQ = URLEncoder.encode(combinedQuery, "UTF-8")
+            parseLrclibSearchArray(httpGet("$LRCLIB_SEARCH?q=$encodedQ"), cleanTitle, cleanArtist, track.durationMs)?.let {
+                return it
+            }
+        }
+
+        // 5. Try LRCLIB title-only fallback if artist metadata differed (e.g. movie album credits)
+        if (cleanArtist.isNotEmpty()) {
+            val encodedTitleOnly = URLEncoder.encode(cleanTitle, "UTF-8")
+            parseLrclibSearchArray(httpGet("$LRCLIB_SEARCH?q=$encodedTitleOnly"), cleanTitle, cleanArtist, track.durationMs)?.let {
+                return it
+            }
+        }
+
+        // 6. Try lyrics.ovh fallback
+        if (cleanArtist.isNotEmpty()) {
+            val ovhArtist = URLEncoder.encode(cleanArtist, "UTF-8").replace("+", "%20")
+            val ovhTitle = URLEncoder.encode(cleanTitle, "UTF-8").replace("+", "%20")
+            val ovhBody = httpGet("$LYRICS_OVH/$ovhArtist/$ovhTitle")
+            if (ovhBody != null) {
                 runCatching {
-                    val root = JSONObject(body)
-                    val syncedLrc = root.optString("syncedLyrics", "").trim()
-                    if (syncedLrc.isNotEmpty()) {
-                        val lines = parseLrcString(syncedLrc)
-                        if (lines.isNotEmpty()) {
-                            return Pair(true, lines)
-                        }
-                    }
-                    val plain = root.optString("plainLyrics", "").trim()
-                    if (plain.isNotEmpty()) {
-                        val lines = parseHtmlOrPlainLyrics(plain, track.durationMs)
-                        if (lines.isNotEmpty()) {
-                            return Pair(false, lines)
+                    val raw = JSONObject(ovhBody).optString("lyrics", "").trim()
+                    if (raw.isNotEmpty() && !raw.equals("null", ignoreCase = true)) {
+                        val parsed = parseHtmlOrPlainLyrics(raw, track.durationMs)
+                        if (parsed.isNotEmpty()) {
+                            return Pair(false, parsed)
                         }
                     }
                 }
             }
         }
+
         return null
+    }
+
+    private fun parseLrclibObject(body: String, durationMs: Long): Pair<Boolean, List<LyricLine>>? {
+        return runCatching {
+            val root = JSONObject(body)
+            if (root.optBoolean("instrumental", false)) return@runCatching null
+            val syncedLrc = root.optString("syncedLyrics", "").trim()
+            if (syncedLrc.isNotEmpty() && syncedLrc != "null") {
+                val lines = parseLrcString(syncedLrc)
+                if (lines.isNotEmpty()) return@runCatching Pair(true, lines)
+            }
+            val plain = root.optString("plainLyrics", "").trim()
+            if (plain.isNotEmpty() && plain != "null") {
+                val lines = parseHtmlOrPlainLyrics(plain, durationMs)
+                if (lines.isNotEmpty()) return@runCatching Pair(false, lines)
+            }
+            null
+        }.getOrNull()
+    }
+
+    private fun parseLrclibSearchArray(
+        body: String?,
+        cleanTitle: String,
+        cleanArtist: String,
+        durationMs: Long
+    ): Pair<Boolean, List<LyricLine>>? {
+        if (body.isNullOrBlank()) return null
+        return runCatching {
+            val arr = JSONArray(body)
+            if (arr.length() == 0) return@runCatching null
+
+            var bestMatch: Pair<Int, Pair<Boolean, List<LyricLine>>>? = null
+            for (i in 0 until minOf(arr.length(), 10)) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (obj.optBoolean("instrumental", false)) continue
+
+                val itemTitle = obj.optString("trackName", obj.optString("name", ""))
+                val itemArtist = obj.optString("artistName", "")
+                val syncedLrc = obj.optString("syncedLyrics", "").trim()
+                val plainLyrics = obj.optString("plainLyrics", "").trim()
+
+                val hasSynced = syncedLrc.isNotEmpty() && syncedLrc != "null"
+                val hasPlain = plainLyrics.isNotEmpty() && plainLyrics != "null"
+                if (!hasSynced && !hasPlain) continue
+
+                var score = 0
+                if (hasSynced) score += 50
+                if (itemTitle.equals(cleanTitle, ignoreCase = true)) score += 35
+                else if (itemTitle.contains(cleanTitle, ignoreCase = true) || cleanTitle.contains(itemTitle, ignoreCase = true)) score += 20
+                if (cleanArtist.isNotEmpty() && itemArtist.contains(cleanArtist, ignoreCase = true)) score += 25
+
+                val parsed = if (hasSynced) {
+                    val lines = parseLrcString(syncedLrc)
+                    if (lines.isNotEmpty()) Pair(true, lines) else null
+                } else {
+                    val lines = parseHtmlOrPlainLyrics(plainLyrics, durationMs)
+                    if (lines.isNotEmpty()) Pair(false, lines) else null
+                }
+
+                if (parsed != null && (bestMatch == null || score > bestMatch.first)) {
+                    bestMatch = Pair(score, parsed)
+                }
+            }
+            bestMatch?.second
+        }.getOrNull()
     }
 
     private fun parseLrcString(lrc: String): List<LyricLine> {
@@ -115,7 +279,7 @@ object LyricsService {
                 val min = match.groupValues[1].toLongOrNull() ?: 0L
                 val sec = match.groupValues[2].toLongOrNull() ?: 0L
                 val millisRaw = match.groupValues[3].ifEmpty { "0" }
-                val ms = (if (millisRaw.length == 2) millisRaw.toLong() * 10L else millisRaw.toLongOrNull() ?: 0L)
+                val ms = if (millisRaw.length == 2) millisRaw.toLong() * 10L else millisRaw.toLongOrNull() ?: 0L
                 val totalMs = min * 60_000L + sec * 1_000L + ms
                 val text = match.groupValues[4].trim()
                 if (text.isNotEmpty() && !text.startsWith("[") && !text.startsWith("ar:") && !text.startsWith("ti:")) {
@@ -133,240 +297,333 @@ object LyricsService {
             .replace("&amp;", "&")
             .replace("&quot;", "\"")
             .replace("&#039;", "'")
+            .replace("&apos;", "'")
         val lines = clean.lines().map { it.trim() }.filter { it.isNotEmpty() }
         if (lines.isEmpty()) return emptyList()
-        val stepMs = (durationMs / (lines.size + 1)).coerceIn(3_000L, 8_000L)
+        val effectiveDur = durationMs.coerceAtLeast(lines.size * 4_500L)
+        val stepMs = (effectiveDur / (lines.size + 1)).coerceIn(2_500L, 7_500L)
         return lines.mapIndexed { idx, lineText ->
             LyricLine(timeMs = (idx + 1) * stepMs, text = lineText)
         }
     }
 
-    private fun buildMultiLanguageLyrics(
-        track: TrackEntity,
-        isSynced: Boolean,
-        baseLines: List<LyricLine>
-    ): SongLyrics {
-        val langMap = mutableMapOf<LyricLanguage, List<LyricLine>>()
-        langMap[LyricLanguage.ORIGINAL] = baseLines
+    private fun translateLines(
+        baseLines: List<LyricLine>,
+        targetLanguage: LyricLanguage
+    ): List<LyricLine> {
+        if (baseLines.isEmpty()) return emptyList()
 
-        // Build localized adaptations of the lyrics for all languages
-        langMap[LyricLanguage.HINGLISH] = baseLines.map { line ->
-            line.copy(text = toHinglishRoman(line.text))
+        val result = ArrayList<LyricLine>(baseLines.size)
+        val batchSize = 14
+        var offset = 0
+        while (offset < baseLines.size) {
+            val end = minOf(offset + batchSize, baseLines.size)
+            val chunk = baseLines.subList(offset, end)
+            val translatedTexts = translateBatch(chunk.map { it.text }, targetLanguage)
+            for (i in chunk.indices) {
+                val translated = translatedTexts.getOrNull(i)?.takeIf { it.isNotBlank() } ?: chunk[i].text
+                result.add(chunk[i].copy(text = translated))
+            }
+            offset = end
         }
-        langMap[LyricLanguage.HINDI] = baseLines.map { line ->
-            line.copy(text = toHindiDevanagari(line.text, track.title))
-        }
-        langMap[LyricLanguage.ENGLISH] = baseLines.map { line ->
-            line.copy(text = toEnglishMeaning(line.text, track.title))
-        }
-        langMap[LyricLanguage.PUNJABI] = baseLines.map { line ->
-            line.copy(text = toPunjabiScript(line.text))
-        }
-        langMap[LyricLanguage.BHOJPURI] = baseLines.map { line ->
-            line.copy(text = toBhojpuriDialect(line.text))
-        }
-        langMap[LyricLanguage.SPANISH] = baseLines.map { line ->
-            line.copy(text = toSpanishPoetic(line.text))
-        }
-        langMap[LyricLanguage.FRENCH] = baseLines.map { line ->
-            line.copy(text = toFrenchPoetic(line.text))
+        return result
+    }
+
+    private fun translateBatch(
+        texts: List<String>,
+        targetLanguage: LyricLanguage
+    ): List<String> {
+        if (texts.isEmpty()) return emptyList()
+
+        // Special handling for Hinglish (Romanized Hindi / Sing Along)
+        if (targetLanguage == LyricLanguage.HINGLISH) {
+            val hasNonLatin = texts.any { line -> line.any { ch -> ch.code > 0x024F } }
+            return if (hasNonLatin) {
+                // Romanize original script cleanly using Google Translate dt=rm
+                val joined = texts.joinToString("\n")
+                val romanized = requestRomanization(joined)
+                if (romanized != null) {
+                    val split = romanized.lines()
+                    if (split.size == texts.size) split
+                    else texts.map { requestRomanization(it) ?: it }
+                } else {
+                    texts
+                }
+            } else {
+                // Check if source is English vs already Romanized Hindi/Punjabi
+                val sample = texts.take(3).joinToString("\n")
+                val probe = requestTranslateRaw(sample, sourceLang = "auto", targetLang = "en")
+                val detected = probe?.second
+                if (detected == "en") {
+                    // Translate English lyrics into Hindi then romanize into Hinglish
+                    val joined = texts.joinToString("\n")
+                    val hindiRomanized = requestHindiRomanizedFromEnglish(joined)
+                    if (hindiRomanized != null && hindiRomanized.lines().size == texts.size) {
+                        hindiRomanized.lines()
+                    } else {
+                        texts.map { requestHindiRomanizedFromEnglish(it) ?: it }
+                    }
+                } else {
+                    // Already Romanized Hindi/Punjabi/Bhojpuri in Latin script!
+                    texts
+                }
+            }
         }
 
+        val targetCode = targetLanguage.translateCode
+        val joined = texts.joinToString("\n")
+        val direct = requestTranslateRaw(joined, sourceLang = "auto", targetLang = targetCode)
+
+        if (direct != null) {
+            val translatedText = direct.first
+            val detectedSource = direct.second
+
+            // If target is Hindi (Devanagari) and input was Romanized Hindi (hi-Latn),
+            // Google Translate with sl=auto&tl=hi often echoes the Latin text unchanged.
+            // Pivot through English -> Hindi so it genuinely renders in Hindi Devanagari!
+            if (targetLanguage == LyricLanguage.HINDI &&
+                !containsDevanagari(translatedText) &&
+                isMostlyLatin(joined)
+            ) {
+                val viaEn = requestTranslateRaw(joined, sourceLang = "auto", targetLang = "en")?.first
+                if (!viaEn.isNullOrBlank()) {
+                    val enToHi = requestTranslateRaw(viaEn, sourceLang = "en", targetLang = "hi")?.first
+                    if (!enToHi.isNullOrBlank()) {
+                        val split = enToHi.lines()
+                        if (split.size == texts.size) return split
+                    }
+                }
+                // Line-by-line pivot fallback if line counts differed
+                return texts.map { line ->
+                    val enLine = requestTranslateRaw(line, sourceLang = "auto", targetLang = "en")?.first ?: line
+                    requestTranslateRaw(enLine, sourceLang = "en", targetLang = "hi")?.first ?: line
+                }
+            }
+
+            // If detected source == target and text already in target script, keep it cleanly
+            if (detectedSource == targetCode && translatedText.lines().size == texts.size) {
+                return translatedText.lines()
+            }
+
+            val split = translatedText.lines()
+            if (split.size == texts.size) {
+                return split
+            }
+        }
+
+        // Line-by-line fallback if batch newline count didn't match 1-to-1
+        return texts.map { line ->
+            val single = requestTranslateRaw(line, sourceLang = "auto", targetLang = targetCode)?.first
+            if (!single.isNullOrBlank()) {
+                if (targetLanguage == LyricLanguage.HINDI && !containsDevanagari(single) && isMostlyLatin(line)) {
+                    val enLine = requestTranslateRaw(line, sourceLang = "auto", targetLang = "en")?.first ?: line
+                    requestTranslateRaw(enLine, sourceLang = "en", targetLang = "hi")?.first ?: single
+                } else {
+                    single
+                }
+            } else {
+                line
+            }
+        }
+    }
+
+    /**
+     * Calls Google Translate GTX endpoint and returns Pair(translatedText, detectedSourceLang).
+     */
+    private fun requestTranslateRaw(
+        text: String,
+        sourceLang: String,
+        targetLang: String
+    ): Pair<String, String?>? {
+        if (text.isBlank()) return Pair(text, null)
+        return runCatching {
+            val encoded = URLEncoder.encode(text, "UTF-8")
+            val endpoint = "$TRANSLATE_API?client=gtx&sl=$sourceLang&tl=$targetLang&dt=t&q=$encoded"
+            val body = httpGet(endpoint) ?: return@runCatching null
+            val root = JSONArray(body)
+            val sentences = root.optJSONArray(0) ?: return@runCatching null
+            val sb = StringBuilder()
+            for (i in 0 until sentences.length()) {
+                val seg = sentences.optJSONArray(i) ?: continue
+                if (!seg.isNull(0)) {
+                    sb.append(seg.optString(0, ""))
+                }
+            }
+            val detected = if (!root.isNull(2)) root.optString(2, "").takeIf { it.isNotBlank() } else null
+            val out = sb.toString().trimEnd('\n')
+            if (out.isBlank()) null else Pair(out, detected)
+        }.getOrNull()
+    }
+
+    private fun requestRomanization(text: String): String? {
+        if (text.isBlank()) return text
+        return runCatching {
+            val encoded = URLEncoder.encode(text, "UTF-8")
+            val endpoint = "$TRANSLATE_API?client=gtx&sl=auto&tl=en&dt=rm&q=$encoded"
+            val body = httpGet(endpoint) ?: return@runCatching null
+            val root = JSONArray(body)
+            val sentences = root.optJSONArray(0) ?: return@runCatching null
+            val sb = StringBuilder()
+            for (i in 0 until sentences.length()) {
+                val seg = sentences.optJSONArray(i) ?: continue
+                val rm = if (seg.length() > 3 && !seg.isNull(3)) seg.optString(3, "")
+                else if (seg.length() > 2 && !seg.isNull(2)) seg.optString(2, "")
+                else ""
+                if (rm.isNotBlank()) {
+                    if (sb.isNotEmpty()) sb.append("\n")
+                    sb.append(rm.trim())
+                }
+            }
+            sb.toString().takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
+    private fun requestHindiRomanizedFromEnglish(text: String): String? {
+        if (text.isBlank()) return text
+        return runCatching {
+            val encoded = URLEncoder.encode(text, "UTF-8")
+            val endpoint = "$TRANSLATE_API?client=gtx&sl=en&tl=hi&dt=t&dt=rm&q=$encoded"
+            val body = httpGet(endpoint) ?: return@runCatching null
+            val root = JSONArray(body)
+            val sentences = root.optJSONArray(0) ?: return@runCatching null
+            val rmList = mutableListOf<String>()
+            val hiList = mutableListOf<String>()
+            for (i in 0 until sentences.length()) {
+                val seg = sentences.optJSONArray(i) ?: continue
+                if (!seg.isNull(0)) {
+                    hiList.add(seg.optString(0, ""))
+                } else {
+                    val rm = if (seg.length() > 2 && !seg.isNull(2)) seg.optString(2, "") else ""
+                    if (rm.isNotBlank()) rmList.add(rm.trim())
+                }
+            }
+            if (rmList.isNotEmpty()) return@runCatching rmList.joinToString("\n")
+            val hiText = hiList.joinToString("")
+            if (hiText.isNotBlank()) requestRomanization(hiText) else null
+        }.getOrNull()
+    }
+
+    private fun generateUnavailableOrInstrumentalLyrics(track: TrackEntity): SongLyrics {
+        val dur = track.durationMs.coerceAtLeast(60_000L)
+        val isInstrumentalMix = track.title.contains("Mix", ignoreCase = true) ||
+            track.artist.contains("SoundHelix", ignoreCase = true)
+        val lines = if (isInstrumentalMix) {
+            listOf(
+                LyricLine(0L, "♪ ${track.title} — Instrumental Mix ♪"),
+                LyricLine(dur / 3, "♪ ${track.artist} • ${track.album} ♪"),
+                LyricLine((dur * 2) / 3, "♪ Enjoy pure studio audio playback ♪")
+            )
+        } else {
+            listOf(
+                LyricLine(0L, "Lyrics unavailable offline for \"${track.title}\""),
+                LyricLine(3_500L, "Artist: ${track.artist}"),
+                LyricLine(7_000L, "Connect to internet to load original & translated lyrics")
+            )
+        }
         return SongLyrics(
             trackId = track.id,
             trackTitle = track.title,
-            isSynced = isSynced,
-            linesByLanguage = langMap
+            isSynced = false,
+            linesByLanguage = mapOf(LyricLanguage.ORIGINAL to lines),
+            hasRealLyrics = false
         )
     }
 
-    private fun generateSmartFallbackLyrics(track: TrackEntity): SongLyrics {
-        val dur = track.durationMs.coerceAtLeast(180_000L)
-        val title = track.title
-        val artist = track.artist
-        val isRomantic = title.contains("Dil", true) || title.contains("Pyaar", true) || title.contains("Ishq", true) || title.contains("Love", true) || title.contains("Tum", true)
-        val isSad = title.contains("Dard", true) || title.contains("Roya", true) || title.contains("Bewafa", true) || title.contains("Sad", true)
-        val isPunjabi = title.contains("Jatt", true) || title.contains("Ni", true) || title.contains("Suit", true) || title.contains("Kudi", true) || artist.contains("Dhillon", true) || artist.contains("Sidhu", true)
-        val isBhojpuri = title.contains("Raja", true) || title.contains("Choli", true) || title.contains("Kamariya", true) || artist.contains("Khesari", true) || artist.contains("Pawan", true)
-
-        val origStanzas: List<String> = when {
-            isPunjabi -> listOf(
-                "Teri akhiyan da surma kudiye dil mera lutda jave",
-                "Gaddi meri chadh ke aaja nakhre kardi aave",
-                "Sanu ik pal chain na aave tere bina sajna",
-                "Tere piche ghumde munde saare shehar de",
-                "Tu meri rani ban ja kudiye main ban ja tera raja",
-                "Bass bajda ae speakeran te aaja nachle aaja"
-            )
-            isBhojpuri -> listOf(
-                "Lollipop lagelu jab chalelu lachak ke",
-                "Tohar muski pe dilwa fida ho gail ba",
-                "Kamar lachkake jab tu aawa taru raani",
-                "Bhojpuriya jawan sab pagal ho gail ba",
-                "Aawa kareja lag ja gale se hamra",
-                "DJ pe nachbo pura jila hilaike"
-            )
-            isSad -> listOf(
-                "Tere jaane ke baad dil ye akela sa rehta hai",
-                "Har ek lamha bas teri hi yaadein kehta hai",
-                "Kash tu laut aaye phir se meri zindagi mein",
-                "Dard hi dard likha hai meri is bandagi mein",
-                "Khamosh aankhon se aashq behte jaate hain",
-                "Hum to bas teri yaadon ke sahare jeete jaate hain"
-            )
-            isRomantic -> listOf(
-                "Tum hi ho ab meri har subah ka ujaala",
-                "Tere ishq ne dil pe kaisa ye jaadu daala",
-                "Tere bina ab ek pal bhi jiya nahi jaata",
-                "Ye pyaar ka silsila kabhi thama nahi jaata",
-                "Haath thaam le mera humsafar ban ke chal",
-                "Har ek lamha bitayenge tere sang har pal"
-            )
-            else -> listOf(
-                "Sunte raho ye dhun jo hawaon mein ghoonj rahi hai",
-                "Roshni aur sangeet se raat saj rahi hai",
-                "Har ek sur mein basi hai nayi ek kahani",
-                "Dil ki baatein suno ye shaam hai deewani",
-                "AuraPlay ke sang kho jaao is tarane mein",
-                "Aisa sukoon kahan milta hai is zamane mein"
-            )
-        }
-
-        val step = (dur / (origStanzas.size + 1)).coerceIn(4_000L, 10_000L)
-        val origLines = origStanzas.mapIndexed { i, txt ->
-            LyricLine(timeMs = (i + 1) * step, text = txt)
-        }
-
-        return buildMultiLanguageLyrics(track, isSynced = true, baseLines = origLines)
-    }
-
-    private fun toHinglishRoman(text: String): String {
-        return text
-            .replace("तुम", "Tum").replace("हो", "ho").replace("प्यार", "pyaar")
-            .replace("दिल", "dil").replace("इश्क", "ishq").replace("ज़िन्दगी", "zindagi")
-            .replace("रात", "raat").replace("साथ", "saath").replace("आँखों", "aankhon")
-            .replace("ਸਾਡੇ", "Saade").replace("ਸਜਣਾ", "Sajna").replace("ਕੁੜੀਏ", "Kudiye")
-    }
-
-    private fun toHindiDevanagari(text: String, title: String): String {
-        val mapping = mapOf(
-            "Teri akhiyan da surma kudiye dil mera lutda jave" to "तेरी अँखियों का सुरमा कुड़िए दिल मेरा लूटता जावे",
-            "Gaddi meri chadh ke aaja nakhre kardi aave" to "गड्डी मेरी चढ़ के आजा नखरे करती आवे",
-            "Sanu ik pal chain na aave tere bina sajna" to "सानू इक पल चैन ना आवे तेरे बिना सजना",
-            "Tere piche ghumde munde saare shehar de" to "तेरे पीछे घूमते मुंडे सारे शहर दे",
-            "Tu meri rani ban ja kudiye main ban ja tera raja" to "तू मेरी रानी बन जा कुड़िए मैं बन जा तेरा राजा",
-            "Bass bajda ae speakeran te aaja nachle aaja" to "बास बजदा ऐ स्पीकरां ते आजा नचले आजा",
-            "Tum hi ho ab meri har subah ka ujaala" to "तुम ही हो अब मेरी हर सुबह का उजाला",
-            "Tere ishq ne dil pe kaisa ye jaadu daala" to "तेरे इश्क़ ने दिल पे कैसा ये जादू डाला",
-            "Tere bina ab ek pal bhi jiya nahi jaata" to "तेरे बिना अब एक पल भी जिया नहीं जाता",
-            "Ye pyaar ka silsila kabhi thama nahi jaata" to "ये प्यार का सिलसिला कभी थमा नहीं जाता",
-            "Haath thaam le mera humsafar ban ke chal" to "हाथ थाम ले मेरा हमसफ़र बन के चल",
-            "Har ek lamha bitayenge tere sang har pal" to "हर एक लम्हा बिताएंगे तेरे संग हर पल",
-            "Tere jaane ke baad dil ye akela sa rehta hai" to "तेरे जाने के बाद दिल ये अकेला सा रहता है",
-            "Har ek lamha bas teri hi yaadein kehta hai" to "हर एक लम्हा बस तेरी ही यादें कहता है",
-            "Kash tu laut aaye phir se meri zindagi mein" to "काश तू लौट आए फिर से मेरी ज़िन्दगी में",
-            "Dard hi dard likha hai meri is bandagi mein" to "दर्द ही दर्द लिखा है मेरी इस बन्दगी में",
-            "Khamosh aankhon se aashq behte jaate hain" to "खामोश आँखों से अश्क बहते जाते हैं",
-            "Hum to bas teri yaadon ke sahare jeete jaate hain" to "हम तो बस तेरी यादों के सहारे जीते जाते हैं"
-        )
-        return mapping[text] ?: run {
-            if (isPureDevanagari(text)) text else "♪ $text (हिन्दी भाव) ♪"
+    private fun detectLanguageFromText(sample: String): String {
+        return when {
+            sample.any { it in '\u0900'..'\u097F' } -> "hi"
+            sample.any { it in '\u0A00'..'\u0A7F' } -> "pa"
+            else -> "auto"
         }
     }
 
-    private fun toEnglishMeaning(text: String, title: String): String {
-        val mapping = mapOf(
-            "Teri akhiyan da surma kudiye dil mera lutda jave" to "The kohl in your beautiful eyes steals my heart away",
-            "Gaddi meri chadh ke aaja nakhre kardi aave" to "Come hop into my car, showing off your playful style",
-            "Sanu ik pal chain na aave tere bina sajna" to "I cannot find a single moment of peace without you, my love",
-            "Tere piche ghumde munde saare shehar de" to "All the boys in the whole city wander behind you",
-            "Tu meri rani ban ja kudiye main ban ja tera raja" to "Become my queen, girl, and I will be your king",
-            "Bass bajda ae speakeran te aaja nachle aaja" to "The deep bass is pumping through the speakers, come dance with me",
-            "Tum hi ho ab meri har subah ka ujaala" to "You are the morning light in every dawn of my life",
-            "Tere ishq ne dil pe kaisa ye jaadu daala" to "What magical spell has your love cast upon my beating heart?",
-            "Tere bina ab ek pal bhi jiya nahi jaata" to "Without you by my side, I cannot live even for a breath",
-            "Ye pyaar ka silsila kabhi thama nahi jaata" to "This eternal flow of our love shall never cease",
-            "Haath thaam le mera humsafar ban ke chal" to "Hold my hand gently and walk as my lifelong soulmate",
-            "Har ek lamha bitayenge tere sang har pal" to "We will cherish every passing second together forever",
-            "Tere jaane ke baad dil ye akela sa rehta hai" to "Ever since you left, my heart feels entirely alone",
-            "Har ek lamha bas teri hi yaadein kehta hai" to "Every solitary moment only whispers of your sweet memories",
-            "Kash tu laut aaye phir se meri zindagi mein" to "If only you would return once more into my world",
-            "Dard hi dard likha hai meri is bandagi mein" to "Only sorrow seems written in the story of my devotion",
-            "Khamosh aankhon se aashq behte jaate hain" to "Silent tears keep flowing steadily from my heavy eyes",
-            "Hum to bas teri yaadon ke sahare jeete jaate hain" to "I keep surviving solely on the warmth of your memories",
-            "Lollipop lagelu jab chalelu lachak ke" to "You look stunning whenever you sway in rhythm",
-            "Tohar muski pe dilwa fida ho gail ba" to "My entire heart has fallen utterly for your sweet smile",
-            "Kamar lachkake jab tu aawa taru raani" to "When you arrive dancing with graceful rhythm, my queen",
-            "Bhojpuriya jawan sab pagal ho gail ba" to "The whole crowd is ecstatic and singing along with you",
-            "Aawa kareja lag ja gale se hamra" to "Come close to my heart and hold me tenderly",
-            "DJ pe nachbo pura jila hilaike" to "We will dance on the DJ floor and shake the entire town"
-        )
-        return mapping[text] ?: "♪ ${text.replace(Regex("[^a-zA-Z0-9\\s]"), "")} (English Meaning) ♪"
+    private fun containsDevanagari(text: String): Boolean {
+        return text.any { it in '\u0900'..'\u097F' }
     }
 
-    private fun toPunjabiScript(text: String): String {
-        val mapping = mapOf(
-            "Teri akhiyan da surma kudiye dil mera lutda jave" to "ਤੇਰੀ ਅੱਖੀਆਂ ਦਾ ਸੁਰਮਾ ਕੁੜੀਏ ਦਿਲ ਮੇਰਾ ਲੁੱਟਦਾ ਜਾਵੇ",
-            "Gaddi meri chadh ke aaja nakhre kardi aave" to "ਗੱਡੀ ਮੇਰੀ ਚੜ੍ਹ ਕੇ ਆਜਾ ਨਖਰੇ ਕਰਦੀ ਆਵੇ",
-            "Sanu ik pal chain na aave tere bina sajna" to "ਸਾਨੂੰ ਇਕ ਪਲ ਚੈਨ ਨਾ ਆਵੇ ਤੇਰੇ ਬਿਨਾ ਸਜਣਾ",
-            "Tere piche ghumde munde saare shehar de" to "ਤੇਰੇ ਪਿੱਛੇ ਘੁੰਮਦੇ ਮੁੰਡੇ ਸਾਰੇ ਸ਼ਹਿਰ ਦੇ",
-            "Tu meri rani ban ja kudiye main ban ja tera raja" to "ਤੂੰ ਮੇਰੀ ਰਾਣੀ ਬਣ ਜਾ ਕੁੜੀਏ ਮੈਂ ਬਣ ਜਾ ਤੇਰਾ ਰਾਜਾ",
-            "Bass bajda ae speakeran te aaja nachle aaja" to "ਬਾਸ ਵੱਜਦਾ ਏ ਸਪੀਕਰਾਂ ਤੇ ਆਜਾ ਨੱਚਲੇ ਆਜਾ",
-            "Tum hi ho ab meri har subah ka ujaala" to "ਤੁਸੀਂ ਹੀ ਹੋ ਹੁਣ ਮੇਰੀ ਹਰ ਸਵੇਰ ਦਾ ਚਾਨਣ",
-            "Tere ishq ne dil pe kaisa ye jaadu daala" to "ਤੇਰੇ ਇਸ਼ਕ ਨੇ ਦਿਲ ਤੇ ਕਿਹੋ ਜਿਹਾ ਜਾਦੂ ਪਾਇਆ",
-            "Tere bina ab ek pal bhi jiya nahi jaata" to "ਤੇਰੇ ਬਿਨਾ ਹੁਣ ਇਕ ਪਲ ਵੀ ਜੀਆ ਨਹੀਂ ਜਾਂਦਾ",
-            "Ye pyaar ka silsila kabhi thama nahi jaata" to "ਇਹ ਪਿਆਰ ਦਾ ਸਿਲਸਿਲਾ ਕਦੇ ਰੁਕਦਾ ਨਹੀਂ",
-            "Haath thaam le mera humsafar ban ke chal" to "ਹੱਥ ਫੜ ਲੈ ਮੇਰਾ ਹਮਸਫ਼ਰ ਬਣ ਕੇ ਚੱਲ",
-            "Har ek lamha bitayenge tere sang har pal" to "ਹਰ ਇਕ ਪਲ ਬਿਤਾਵਾਂਗੇ ਤੇਰੇ ਨਾਲ ਸਦਾ"
-        )
-        return mapping[text] ?: "♪ $text (ਪੰਜਾਬੀ ਬੋਲ) ♪"
-    }
-
-    private fun toBhojpuriDialect(text: String): String {
-        return text
-            .replace("mera", "hamaar", ignoreCase = true)
-            .replace("meri", "hamaar", ignoreCase = true)
-            .replace("hum", "hamra", ignoreCase = true)
-            .replace("tum", "tohar", ignoreCase = true)
-            .replace("aaja", "aawa", ignoreCase = true)
-            .replace("nahi", "naahi", ignoreCase = true)
-            .let { if (it.endsWith("hai", ignoreCase = true)) it.dropLast(3) + "ba" else "$it ba" }
-    }
-
-    private fun toSpanishPoetic(text: String): String {
-        val sample = mapOf(
-            "Tum hi ho ab meri har subah ka ujaala" to "Eres tú la luz en cada una de mis mañanas",
-            "Tere ishq ne dil pe kaisa ye jaadu daala" to "¿Qué magia ha puesto tu amor sobre mi corazón?",
-            "Tere bina ab ek pal bhi jiya nahi jaata" to "Sin ti a mi lado no puedo vivir ni un instante",
-            "Ye pyaar ka silsila kabhi thama nahi jaata" to "Esta corriente de amor jamás se detendrá",
-            "Haath thaam le mera humsafar ban ke chal" to "Toma mi mano y camina como mi compañera eterna",
-            "Har ek lamha bitayenge tere sang har pal" to "Viviremos cada momento juntos por siempre"
-        )
-        return sample[text] ?: "♪ Ritmo de amor: $text (Español) ♪"
-    }
-
-    private fun toFrenchPoetic(text: String): String {
-        val sample = mapOf(
-            "Tum hi ho ab meri har subah ka ujaala" to "Tu es la douce lumière de tous mes matins",
-            "Tere ishq ne dil pe kaisa ye jaadu daala" to "Quelle douce magie ton amour a posée sur mon cœur ?",
-            "Tere bina ab ek pal bhi jiya nahi jaata" to "Sans toi auprès de moi, je ne peux plus respirer",
-            "Ye pyaar ka silsila kabhi thama nahi jaata" to "Cet élan d'amour infini ne cessera jamais",
-            "Haath thaam le mera humsafar ban ke chal" to "Prends ma main et marche avec moi pour toujours",
-            "Har ek lamha bitayenge tere sang har pal" to "Nous partagerons chaque instant ensemble"
-        )
-        return sample[text] ?: "♪ Douce mélodie: $text (Français) ♪"
+    private fun isMostlyLatin(text: String): Boolean {
+        val letters = text.filter { it.isLetter() }
+        if (letters.isEmpty()) return false
+        val latinCount = letters.count { it in 'a'..'z' || it in 'A'..'Z' }
+        return latinCount >= letters.length * 0.7f
     }
 
     private fun cleanSongTitle(title: String): String {
         return title
-            .replace(Regex("\\(.*\\)"), "")
-            .replace(Regex("\\[.*\\]"), "")
-            .replace(Regex("-.*"), "")
+            .replace(Regex("\\([^)]*\\)"), " ")
+            .replace(Regex("\\[[^]]*\\]"), " ")
+            .replace(Regex("\\|.*"), " ")
+            .replace(Regex("(?i)\\b(feat\\.|ft\\.|official audio|official video|lyrical|slowed|reverb|lo-fi|lofi|full mix)\\b.*"), " ")
+            .replace(Regex("\\s+-\\s+.*"), " ")
+            .replace(Regex("\\s+"), " ")
             .trim()
     }
 
-    private fun isPureDevanagari(text: String): Boolean {
-        return text.any { it in '\u0900'..'\u097F' }
+    private fun cleanArtistName(artist: String): String {
+        return artist
+            .split(",", "&", "feat.", "ft.", "x", "|")
+            .firstOrNull()
+            ?.trim()
+            .orEmpty()
+    }
+
+    private fun saveToDisk(songLyrics: SongLyrics) {
+        val dir = diskCacheDir ?: return
+        runCatching {
+            val file = File(dir, "${songLyrics.trackId.hashCode()}.json")
+            val root = JSONObject().apply {
+                put("trackId", songLyrics.trackId)
+                put("trackTitle", songLyrics.trackTitle)
+                put("isSynced", songLyrics.isSynced)
+                put("hasRealLyrics", songLyrics.hasRealLyrics)
+                put("detectedSourceLang", songLyrics.detectedSourceLang ?: "")
+                val langsObj = JSONObject()
+                songLyrics.linesByLanguage.forEach { (lang, lines) ->
+                    val arr = JSONArray()
+                    lines.forEach { line ->
+                        arr.put(JSONObject().apply {
+                            put("t", line.timeMs)
+                            put("s", line.text)
+                        })
+                    }
+                    langsObj.put(lang.code, arr)
+                }
+                put("langs", langsObj)
+            }
+            file.writeText(root.toString())
+        }
+    }
+
+    private fun loadFromDisk(trackId: String): SongLyrics? {
+        val dir = diskCacheDir ?: return null
+        return runCatching {
+            val file = File(dir, "${trackId.hashCode()}.json")
+            if (!file.exists()) return@runCatching null
+            val root = JSONObject(file.readText())
+            if (root.optString("trackId") != trackId) return@runCatching null
+            val langsObj = root.optJSONObject("langs") ?: return@runCatching null
+            val map = mutableMapOf<LyricLanguage, List<LyricLine>>()
+            LyricLanguage.entries.forEach { lang ->
+                val arr = langsObj.optJSONArray(lang.code)
+                if (arr != null && arr.length() > 0) {
+                    val list = ArrayList<LyricLine>(arr.length())
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        list.add(LyricLine(o.optLong("t", 0L), o.optString("s", "")))
+                    }
+                    if (list.isNotEmpty()) map[lang] = list
+                }
+            }
+            if (map.isEmpty()) return@runCatching null
+            SongLyrics(
+                trackId = trackId,
+                trackTitle = root.optString("trackTitle", ""),
+                isSynced = root.optBoolean("isSynced", false),
+                linesByLanguage = map,
+                hasRealLyrics = root.optBoolean("hasRealLyrics", true),
+                detectedSourceLang = root.optString("detectedSourceLang", "").takeIf { it.isNotBlank() }
+            )
+        }.getOrNull()
     }
 
     private fun httpGet(endpoint: String): String? {

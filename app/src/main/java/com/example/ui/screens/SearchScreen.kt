@@ -7,12 +7,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,6 +42,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -65,6 +68,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import java.text.BreakIterator
 import kotlinx.coroutines.delay
 import com.example.R
 import com.example.data.local.PlaybackNetworkMode
@@ -143,9 +147,16 @@ fun SearchScreen(
             )
         )
     }
+    var lastDispatchedQuery by remember { mutableStateOf(uiState.searchQuery) }
+    var lastLocalEditMs by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(uiState.searchQuery) {
-        if (textFieldValue.text != uiState.searchQuery) {
+        val elapsedSinceEdit = System.currentTimeMillis() - lastLocalEditMs
+        if (uiState.searchQuery != lastDispatchedQuery &&
+            uiState.searchQuery != textFieldValue.text &&
+            (lastLocalEditMs == 0L || elapsedSinceEdit > 280L)
+        ) {
+            lastDispatchedQuery = uiState.searchQuery
             textFieldValue = TextFieldValue(
                 text = uiState.searchQuery,
                 selection = TextRange(uiState.searchQuery.length)
@@ -153,46 +164,61 @@ fun SearchScreen(
         }
     }
 
-    val openKeyboard: () -> Unit = {
-        runCatching { searchFocusRequester.requestFocus() }
+    val dispatchLocalQuery: (TextFieldValue) -> Unit = { newVal ->
+        lastLocalEditMs = System.currentTimeMillis()
+        lastDispatchedQuery = newVal.text
+        textFieldValue = newVal
+        onSearchQueryChange(newVal.text)
+    }
+
+    val showIme: () -> Unit = {
         keyboardController?.show()
         view.post {
+            val target = view.findFocus() ?: view
             val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-            imm?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+            imm?.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)
         }
+    }
+
+    val openKeyboard: () -> Unit = {
+        runCatching { searchFocusRequester.requestFocus() }
+        showIme()
     }
 
     val performBackspaceSingle: () -> Unit = {
         val currentText = textFieldValue.text
         if (currentText.isNotEmpty()) {
-            val selStart = textFieldValue.selection.start
-            val selEnd = textFieldValue.selection.end
+            val rawStart = textFieldValue.selection.start.coerceIn(0, currentText.length)
+            val rawEnd = textFieldValue.selection.end.coerceIn(0, currentText.length)
             val newText: String
             val newCursorPos: Int
-            if (selStart != selEnd) {
-                val minSel = minOf(selStart, selEnd)
-                val maxSel = maxOf(selStart, selEnd)
+            if (rawStart != rawEnd) {
+                val minSel = minOf(rawStart, rawEnd)
+                val maxSel = maxOf(rawStart, rawEnd)
                 newText = currentText.removeRange(minSel, maxSel)
                 newCursorPos = minSel
-            } else if (selStart > 0) {
-                newText = currentText.removeRange(selStart - 1, selStart)
-                newCursorPos = selStart - 1
             } else {
-                newText = currentText.dropLast(1)
-                newCursorPos = newText.length
+                val deleteEnd = if (rawStart > 0) rawStart else currentText.length
+                val iterator = BreakIterator.getCharacterInstance().apply { setText(currentText) }
+                val prevBoundary = iterator.preceding(deleteEnd)
+                val deleteStart = if (prevBoundary != BreakIterator.DONE) prevBoundary else (deleteEnd - 1).coerceAtLeast(0)
+                newText = currentText.removeRange(deleteStart, deleteEnd)
+                newCursorPos = deleteStart
             }
-            textFieldValue = TextFieldValue(
-                text = newText,
-                selection = TextRange(newCursorPos.coerceIn(0, newText.length))
+            dispatchLocalQuery(
+                TextFieldValue(
+                    text = newText,
+                    selection = TextRange(newCursorPos.coerceIn(0, newText.length))
+                )
             )
-            onSearchQueryChange(newText)
         }
+        openKeyboard()
     }
 
     val performBackspaceLong: () -> Unit = {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        textFieldValue = TextFieldValue("", TextRange.Zero)
-        onSearchQueryChange("")
+        dispatchLocalQuery(TextFieldValue("", TextRange.Zero))
+        openKeyboard()
     }
 
     LaunchedEffect(autoFocusSearch) {
@@ -223,98 +249,119 @@ fun SearchScreen(
 
         // Water Liquid Glass Search Input
         item(key = "search_input_bar", contentType = "search_input") {
+            val rowInteractionSource = remember { MutableInteractionSource() }
             GlassPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp)
-                    .clickable { openKeyboard() }
                     .testTag("search_input_container"),
                 shape = RoundedCornerShape(28.dp),
                 tintColor = colors.glassStrong,
-                accentBorder = if (isSearchFocused || uiState.searchQuery.isNotBlank()) colors.accentPrimary else colors.glassBorderTop,
-                onClick = { openKeyboard() }
+                accentBorder = if (isSearchFocused || textFieldValue.text.isNotBlank()) colors.accentPrimary else colors.glassBorderTop,
+                onClick = null
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 16.dp),
+                        .clickable(
+                            interactionSource = rowInteractionSource,
+                            indication = null
+                        ) { openKeyboard() }
+                        .padding(start = 16.dp, end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Search,
-                        contentDescription = null,
+                        contentDescription = "Open search keyboard",
                         tint = colors.accentPrimary,
                         modifier = Modifier.size(22.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
-                    Box(
+                    BasicTextField(
+                        value = textFieldValue,
+                        onValueChange = { newVal -> dispatchLocalQuery(newVal) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = {
+                                onSubmitSearch(textFieldValue.text)
+                                keyboardController?.hide()
+                            }
+                        ),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
+                        cursorBrush = SolidColor(colors.accentPrimary),
                         modifier = Modifier
                             .weight(1f)
-                            .clickable { openKeyboard() }
-                    ) {
-                        if (uiState.searchQuery.isEmpty()) {
-                            val hintText = when (uiState.settings.networkMode) {
-                                PlaybackNetworkMode.OFFLINE_ONLY -> "Search offline songs, artists, albums…"
-                                PlaybackNetworkMode.ONLINE_ONLY -> "Search online songs, singers, DJs…"
-                                PlaybackNetworkMode.HYBRID -> stringResource(R.string.search_tracks_hint)
+                            .defaultMinSize(minHeight = 40.dp)
+                            .focusRequester(searchFocusRequester)
+                            .onFocusChanged { focusState ->
+                                isSearchFocused = focusState.isFocused
+                                if (focusState.isFocused) {
+                                    showIme()
+                                }
                             }
-                            Text(
-                                text = hintText,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = colors.textMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                            .testTag("search_screen_input"),
+                        decorationBox = { innerTextField ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 40.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (textFieldValue.text.isEmpty()) {
+                                    val hintText = when (uiState.settings.networkMode) {
+                                        PlaybackNetworkMode.OFFLINE_ONLY -> "Search offline songs, artists, albums…"
+                                        PlaybackNetworkMode.ONLINE_ONLY -> "Search online songs, singers, DJs…"
+                                        PlaybackNetworkMode.HYBRID -> stringResource(R.string.search_tracks_hint)
+                                    }
+                                    Text(
+                                        text = hintText,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = colors.textMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        }
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        if (uiState.isSearchingOnline) {
+                            CircularProgressIndicator(
+                                modifier = Modifier
+                                    .padding(horizontal = 6.dp)
+                                    .size(18.dp),
+                                color = colors.accentPrimary,
+                                strokeWidth = 2.dp
                             )
                         }
-                        BasicTextField(
-                            value = textFieldValue,
-                            onValueChange = { newVal ->
-                                textFieldValue = newVal
-                                onSearchQueryChange(newVal.text)
-                            },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(
-                                onSearch = {
-                                    onSubmitSearch(textFieldValue.text)
-                                    keyboardController?.hide()
-                                }
-                            ),
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
-                            cursorBrush = SolidColor(colors.accentPrimary),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(searchFocusRequester)
-                                .onFocusChanged { isSearchFocused = it.isFocused }
-                                .testTag("search_screen_input")
-                        )
-                    }
-                    if (uiState.isSearchingOnline) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            color = colors.accentPrimary,
-                            strokeWidth = 2.dp
-                        )
-                    } else if (uiState.searchQuery.isNotEmpty()) {
-                        @OptIn(ExperimentalFoundationApi::class)
-                        Box(
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .combinedClickable(
-                                    onClick = { performBackspaceSingle() },
-                                    onLongClick = { performBackspaceLong() }
+                        if (textFieldValue.text.isNotEmpty()) {
+                            @OptIn(ExperimentalFoundationApi::class)
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .combinedClickable(
+                                        onClick = { performBackspaceSingle() },
+                                        onLongClick = { performBackspaceLong() }
+                                    )
+                                    .testTag("search_backspace_button"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = AuraIcons.Backspace,
+                                    contentDescription = "Backspace character or long press to clear all",
+                                    tint = colors.accentPrimary,
+                                    modifier = Modifier.size(20.dp)
                                 )
-                                .testTag("search_backspace_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = AuraIcons.Backspace,
-                                contentDescription = "Backspace character or long press to clear all",
-                                tint = colors.accentPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            }
+                        } else if (!uiState.isSearchingOnline) {
+                            Spacer(modifier = Modifier.width(10.dp))
                         }
                     }
                 }
@@ -356,7 +403,9 @@ fun SearchScreen(
                             shape = RoundedCornerShape(18.dp),
                             tintColor = if (selected) colors.accentPrimary.copy(alpha = 0.22f) else colors.glassSubtle,
                             accentBorder = if (selected) colors.accentPrimary else null,
-                            onClick = { onSearchQueryChange(tag) },
+                            onClick = {
+                                dispatchLocalQuery(TextFieldValue(tag, TextRange(tag.length)))
+                            },
                             modifier = Modifier.testTag("quick_search_${tag.lowercase().replace(" ", "_")}")
                         ) {
                             Text(
@@ -595,7 +644,13 @@ fun SearchScreen(
                                 shape = RoundedCornerShape(18.dp),
                                 tintColor = colors.glassMedium,
                                 accentBorder = colors.accentPrimary.copy(alpha = 0.4f),
-                                onClick = { onSubmitSearch(entry.query) },
+                                onClick = {
+                                    lastLocalEditMs = System.currentTimeMillis()
+                                    lastDispatchedQuery = entry.query
+                                    textFieldValue = TextFieldValue(entry.query, TextRange(entry.query.length))
+                                    onSubmitSearch(entry.query)
+                                    keyboardController?.hide()
+                                },
                                 modifier = Modifier.testTag("search_history_chip_${entry.query}")
                             ) {
                                 Row(

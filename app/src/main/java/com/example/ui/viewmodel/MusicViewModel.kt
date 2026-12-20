@@ -132,7 +132,8 @@ data class MusicUiState(
     val selectedPlaylist: PlaylistWithTracks? = null,
     val currentTrackLyrics: SongLyrics? = null,
     val selectedLyricsLanguage: LyricLanguage = LyricLanguage.ORIGINAL,
-    val isHomeLyricsExpanded: Boolean = false
+    val isHomeLyricsExpanded: Boolean = false,
+    val isTranslatingLyrics: Boolean = false
 )
 
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
@@ -196,6 +197,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _currentTrackLyrics = MutableStateFlow<SongLyrics?>(null)
     private val _selectedLyricsLanguage = MutableStateFlow(LyricLanguage.ORIGINAL)
     private val _isHomeLyricsExpanded = MutableStateFlow(false)
+    private val _isTranslatingLyrics = MutableStateFlow(false)
+    private var lyricsTranslationJob: Job? = null
     private var autoCacheJob: Job? = null
 
     private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -410,7 +413,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private data class LyricsBundle(
         val lyrics: SongLyrics?,
         val selectedLanguage: LyricLanguage,
-        val isExpanded: Boolean
+        val isExpanded: Boolean,
+        val isTranslating: Boolean
     )
 
     private data class SecondaryBundle(
@@ -423,9 +427,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val lyricsFlow = combine(
         _currentTrackLyrics,
         _selectedLyricsLanguage,
-        _isHomeLyricsExpanded
-    ) { lyrics, lang, expanded ->
-        LyricsBundle(lyrics, lang, expanded)
+        _isHomeLyricsExpanded,
+        _isTranslatingLyrics
+    ) { lyrics, lang, expanded, translating ->
+        LyricsBundle(lyrics, lang, expanded, translating)
     }
 
     private val combinedSecondary = combine(
@@ -670,7 +675,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             selectedPlaylist = computedSelectedPlaylist,
             currentTrackLyrics = lyrics.lyrics,
             selectedLyricsLanguage = lyrics.selectedLanguage,
-            isHomeLyricsExpanded = lyrics.isExpanded
+            isHomeLyricsExpanded = lyrics.isExpanded,
+            isTranslatingLyrics = lyrics.isTranslating
         )
     }
         .flowOn(Dispatchers.Default)
@@ -682,6 +688,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         )
 
     init {
+        LyricsService.init(application)
         syncWeakSignalFlags(_isWeakConnection.value)
         playerController.setIsOnlineProvider { _isOnline.value }
         playerController.connect()
@@ -752,11 +759,28 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 .map { it.currentTrack }
                 .distinctUntilChanged { old, new -> old?.id == new?.id }
                 .collect { track ->
+                    lyricsTranslationJob?.cancel()
+                    _isTranslatingLyrics.value = false
+                    _selectedLyricsLanguage.value = LyricLanguage.ORIGINAL
                     if (track == null) {
                         _currentTrackLyrics.value = null
                     } else {
+                        _currentTrackLyrics.value = null
                         val lyrics = LyricsService.getLyricsForTrack(track)
-                        _currentTrackLyrics.value = lyrics
+                        // Guard against stale emission if track changed while fetching
+                        if (playerController.playbackState.value.currentTrack?.id == track.id) {
+                            val activeLang = _selectedLyricsLanguage.value
+                            if (activeLang != LyricLanguage.ORIGINAL) {
+                                _isTranslatingLyrics.value = true
+                                val translated = LyricsService.translateLyricsIfNeeded(lyrics, activeLang)
+                                if (playerController.playbackState.value.currentTrack?.id == track.id) {
+                                    _currentTrackLyrics.value = translated
+                                }
+                                _isTranslatingLyrics.value = false
+                            } else {
+                                _currentTrackLyrics.value = lyrics
+                            }
+                        }
                     }
                 }
         }
@@ -2107,6 +2131,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectLyricsLanguage(language: LyricLanguage) {
         _selectedLyricsLanguage.value = language
+        val currentLyrics = _currentTrackLyrics.value ?: return
+        if (language == LyricLanguage.ORIGINAL || !currentLyrics.linesByLanguage[language].isNullOrEmpty()) {
+            _isTranslatingLyrics.value = false
+            return
+        }
+        lyricsTranslationJob?.cancel()
+        lyricsTranslationJob = viewModelScope.launch {
+            _isTranslatingLyrics.value = true
+            val translated = LyricsService.translateLyricsIfNeeded(currentLyrics, language)
+            if (_currentTrackLyrics.value?.trackId == translated.trackId) {
+                _currentTrackLyrics.value = translated
+            }
+            _isTranslatingLyrics.value = false
+        }
     }
 
     fun toggleHomeLyricsExpanded() {

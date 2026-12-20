@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -82,6 +83,7 @@ fun FullPlayer50PercentLyricsSheet(
     track: TrackEntity,
     lyrics: SongLyrics?,
     selectedLanguage: LyricLanguage,
+    isTranslating: Boolean = false,
     onSelectLanguage: (LyricLanguage) -> Unit,
     onSeekToPosition: (Long) -> Unit,
     onDismiss: () -> Unit,
@@ -100,11 +102,8 @@ fun FullPlayer50PercentLyricsSheet(
     }
 
     val activeLineIndex = remember(lines, currentPositionMs) {
-        if (lines.isEmpty()) 0
-        else {
-            val idx = lines.indexOfLast { it.timeMs <= currentPositionMs }
-            if (idx == -1) 0 else idx
-        }
+        if (lines.isEmpty()) -1
+        else lines.indexOfLast { it.timeMs <= currentPositionMs }
     }
 
     val scrollState = rememberLazyListState()
@@ -398,21 +397,39 @@ fun FullPlayer50PercentLyricsSheet(
             Spacer(modifier = Modifier.height(10.dp))
 
             // Lyrics Lines Body with real-time scrolling and karaoke highlight
-            if (lines.isEmpty()) {
+            val waitingForTranslation = isTranslating &&
+                selectedLanguage != LyricLanguage.ORIGINAL &&
+                lyrics?.linesByLanguage?.get(selectedLanguage).isNullOrEmpty()
+
+            if (lines.isEmpty() || waitingForTranslation) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(16.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "Loading lyrics for ${track.title}…",
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontFamily = FontFamily.Default,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = if (isDark) Color(0xFF94A3B8) else Color(0xFF475569)
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(26.dp),
+                            color = colors.accentPrimary,
+                            strokeWidth = 2.5.dp
+                        )
+                        Text(
+                            text = if (waitingForTranslation) {
+                                "Translating lyrics to ${selectedLanguage.label}…"
+                            } else {
+                                "Loading original lyrics for ${track.title}…"
+                            },
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = FontFamily.Default,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = if (isDark) Color(0xFF94A3B8) else Color(0xFF475569)
+                        )
+                    }
                 }
             } else {
                 LazyColumn(

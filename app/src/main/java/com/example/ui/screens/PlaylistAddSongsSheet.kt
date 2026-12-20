@@ -1,14 +1,20 @@
 package com.example.ui.screens
 
+import android.content.Context
+import android.view.inputmethod.InputMethodManager
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +27,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -41,10 +49,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -53,6 +71,8 @@ import com.example.data.local.TrackEntity
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.TrackArtwork
 import com.example.ui.theme.AuraGlassTheme
+import com.example.ui.theme.AuraIcons
+import java.text.BreakIterator
 import kotlinx.coroutines.delay
 
 /**
@@ -70,10 +90,64 @@ fun PlaylistAddSongsDialog(
     onDismiss: () -> Unit
 ) {
     val colors = AuraGlassTheme.colors
-    var query by remember { mutableStateOf("") }
+    var textFieldValue by remember { mutableStateOf(TextFieldValue("")) }
+    val query = textFieldValue.text
+    var isSearchFocused by remember { mutableStateOf(false) }
+    val searchFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val view = LocalView.current
+    val haptic = LocalHapticFeedback.current
     var onlineMatches by remember { mutableStateOf<List<TrackEntity>>(emptyList()) }
     var isSearchingOnline by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    val showIme: () -> Unit = {
+        keyboardController?.show()
+        view.post {
+            val target = view.findFocus() ?: view
+            val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    val openKeyboard: () -> Unit = {
+        runCatching { searchFocusRequester.requestFocus() }
+        showIme()
+    }
+
+    val performBackspaceSingle: () -> Unit = {
+        val currentText = textFieldValue.text
+        if (currentText.isNotEmpty()) {
+            val rawStart = textFieldValue.selection.start.coerceIn(0, currentText.length)
+            val rawEnd = textFieldValue.selection.end.coerceIn(0, currentText.length)
+            val newText: String
+            val newCursorPos: Int
+            if (rawStart != rawEnd) {
+                val minSel = minOf(rawStart, rawEnd)
+                val maxSel = maxOf(rawStart, rawEnd)
+                newText = currentText.removeRange(minSel, maxSel)
+                newCursorPos = minSel
+            } else {
+                val deleteEnd = if (rawStart > 0) rawStart else currentText.length
+                val iterator = BreakIterator.getCharacterInstance().apply { setText(currentText) }
+                val prevBoundary = iterator.preceding(deleteEnd)
+                val deleteStart = if (prevBoundary != BreakIterator.DONE) prevBoundary else (deleteEnd - 1).coerceAtLeast(0)
+                newText = currentText.removeRange(deleteStart, deleteEnd)
+                newCursorPos = deleteStart
+            }
+            textFieldValue = TextFieldValue(
+                text = newText,
+                selection = TextRange(newCursorPos.coerceIn(0, newText.length))
+            )
+        }
+        openKeyboard()
+    }
+
+    val performBackspaceLong: () -> Unit = {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        textFieldValue = TextFieldValue("", TextRange.Zero)
+        openKeyboard()
+    }
 
     LaunchedEffect(query, isOnlineAvailable) {
         val trimmed = query.trim()
@@ -166,60 +240,107 @@ fun PlaylistAddSongsDialog(
                 }
 
                 // Search Box
+                val searchRowInteraction = remember { MutableInteractionSource() }
                 GlassPanel(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
                     tintColor = colors.glassMedium,
-                    accentBorder = colors.accentPrimary.copy(alpha = 0.40f)
+                    accentBorder = if (isSearchFocused || query.isNotBlank()) colors.accentPrimary else colors.accentPrimary.copy(alpha = 0.40f),
+                    onClick = null
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            .clickable(
+                                interactionSource = searchRowInteraction,
+                                indication = null
+                            ) { openKeyboard() }
+                            .padding(start = 14.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Search,
-                            contentDescription = null,
+                            contentDescription = "Open search keyboard",
                             tint = colors.accentPrimary,
                             modifier = Modifier.size(18.dp)
                         )
-                        Box(modifier = Modifier.weight(1f)) {
-                            if (query.isEmpty()) {
-                                Text(
-                                    text = "Search songs or singers to add…",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.textMuted
+                        Spacer(modifier = Modifier.width(10.dp))
+                        BasicTextField(
+                            value = textFieldValue,
+                            onValueChange = { textFieldValue = it },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
+                            cursorBrush = SolidColor(colors.accentPrimary),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 44.dp)
+                                .focusRequester(searchFocusRequester)
+                                .onFocusChanged { focusState ->
+                                    isSearchFocused = focusState.isFocused
+                                    if (focusState.isFocused) {
+                                        showIme()
+                                    }
+                                }
+                                .testTag("playlist_add_songs_search_input"),
+                            decorationBox = { innerTextField ->
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 44.dp),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    if (query.isEmpty()) {
+                                        Text(
+                                            text = "Search songs or singers to add…",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = colors.textMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            }
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            if (isSearchingOnline) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier
+                                        .padding(horizontal = 6.dp)
+                                        .size(16.dp),
+                                    color = colors.accentPrimary,
+                                    strokeWidth = 2.dp
                                 )
                             }
-                            BasicTextField(
-                                value = query,
-                                onValueChange = { query = it },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
-                                cursorBrush = SolidColor(colors.accentPrimary),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("playlist_add_songs_search_input")
-                            )
-                        }
-                        if (isSearchingOnline) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                color = colors.accentPrimary,
-                                strokeWidth = 2.dp
-                            )
-                        } else if (query.isNotEmpty()) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = "Clear search",
-                                tint = colors.textSecondary,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .size(18.dp)
-                                    .clickable { query = "" }
-                            )
+                            if (query.isNotEmpty()) {
+                                @OptIn(ExperimentalFoundationApi::class)
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .combinedClickable(
+                                            onClick = { performBackspaceSingle() },
+                                            onLongClick = { performBackspaceLong() }
+                                        )
+                                        .testTag("playlist_add_songs_backspace_button"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = AuraIcons.Backspace,
+                                        contentDescription = "Backspace character or long press to clear all",
+                                        tint = colors.accentPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            } else if (!isSearchingOnline) {
+                                Spacer(modifier = Modifier.width(10.dp))
+                            }
                         }
                     }
                 }
