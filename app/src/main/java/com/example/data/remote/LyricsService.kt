@@ -10,7 +10,6 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.util.concurrent.ConcurrentHashMap
 
 enum class LyricLanguage(
     val code: String,
@@ -50,7 +49,15 @@ object LyricsService {
     private const val LYRICS_OVH = "https://api.lyrics.ovh/v1"
     private const val TRANSLATE_API = "https://translate.googleapis.com/translate_a/single"
 
-    private val lyricsCache = ConcurrentHashMap<String, SongLyrics>()
+    private const val MAX_MEMORY_LYRICS = 30
+    private val lyricsCache: MutableMap<String, SongLyrics> =
+        java.util.Collections.synchronizedMap(
+            object : java.util.LinkedHashMap<String, SongLyrics>(32, 0.75f, true) {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SongLyrics>?): Boolean {
+                    return size > MAX_MEMORY_LYRICS
+                }
+            }
+        )
     @Volatile
     private var diskCacheDir: File? = null
 
@@ -725,13 +732,13 @@ object LyricsService {
         var conn: HttpURLConnection? = null
         return runCatching {
             val url = URL(endpoint)
-            conn = (url.openConnection() as HttpURLConnection).apply {
+            val activeConn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 7_000
                 readTimeout = 10_000
                 setRequestProperty("User-Agent", "AuraPlay/1.0 Android")
             }
-            val activeConn = conn ?: return@runCatching null
+            conn = activeConn
             if (activeConn.responseCode in 200..299) {
                 activeConn.inputStream.bufferedReader().use { it.readText() }
             } else {

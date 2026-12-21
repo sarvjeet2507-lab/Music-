@@ -1181,7 +1181,7 @@ private fun PlaylistDetailContent(
         } else {
             itemsIndexed(
                 items = playlistWithTracks.tracks,
-                key = { _, t -> t.id },
+                key = { idx, t -> "${t.id}_$idx" },
                 contentType = { _, _ -> if (isSelectMode) "selectable_track" else "track_row" }
             ) { index, track ->
                 if (isSelectMode) {

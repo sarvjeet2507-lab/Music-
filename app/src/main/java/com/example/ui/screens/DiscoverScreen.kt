@@ -50,6 +50,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.example.ui.components.AnimatedWaveformBars
 import androidx.compose.ui.Alignment
@@ -109,6 +113,7 @@ fun DiscoverScreen(
     onClearPlayHistory: () -> Unit,
     onRefreshHome: () -> Unit,
     onRefreshRecommendations: () -> Unit = {},
+    onAutoRefreshHome: () -> Unit = {},
     onLoadMoreSongs: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -154,6 +159,20 @@ fun DiscoverScreen(
     LaunchedEffect(shouldAutoLoadMore, tracks.size) {
         if (shouldAutoLoadMore) {
             onLoadMoreSongs()
+        }
+    }
+
+    // Periodically refresh Home feed & recommendations while visibly open and online
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val shouldAutoRefreshFeed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED) &&
+        uiState.isOnline &&
+        !uiState.settings.offlineOnlyMode
+    LaunchedEffect(shouldAutoRefreshFeed, uiState.selectedCategory, uiState.settings.ecoBatteryMode) {
+        if (!shouldAutoRefreshFeed) return@LaunchedEffect
+        val intervalMs = if (uiState.settings.ecoBatteryMode) 300_000L else 180_000L
+        while (true) {
+            delay(intervalMs)
+            onAutoRefreshHome()
         }
     }
 
@@ -434,7 +453,7 @@ fun DiscoverScreen(
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         itemsIndexed(
                             items = recentPlayed.take(12),
-                            key = { _, t -> "recent_home_${t.id}" },
+                            key = { idx, t -> "recent_home_${t.id}_$idx" },
                             contentType = { _, _ -> "recent_card" }
                         ) { index, track ->
                             val isActive = uiState.playback.currentTrack?.id == track.id
@@ -480,12 +499,12 @@ fun DiscoverScreen(
                             modifier = Modifier.weight(1f)
                         ) {
                             Neu3DCircularBadge(
-                                icon = AuraIcons.Sparkles,
+                                icon = AuraIcons.MusicNote,
                                 tint = SoftPeachOrange,
                                 backgroundColor = SoftPeachBg,
                                 borderColor = SoftPeachBorder,
-                                size = 28.dp,
-                                iconSize = 15.dp
+                                size = 30.dp,
+                                iconSize = 17.dp
                             )
                             Text(
                                 text = recTitle,
@@ -516,7 +535,7 @@ fun DiscoverScreen(
                         ) {
                             itemsIndexed(
                                 items = suggestedTracks.take(16),
-                                key = { _, t -> "rec_home_${t.id}" },
+                                key = { idx, t -> "rec_home_${t.id}_$idx" },
                                 contentType = { _, _ -> "trending_card" }
                             ) { index, track ->
                                 val isActive = uiState.playback.currentTrack?.id == track.id
@@ -668,7 +687,7 @@ fun DiscoverScreen(
             val albumLabel = "${uiState.selectedCategory.label} Full Songs"
             itemsIndexed(
                 items = tracks,
-                key = { _, t -> t.id },
+                key = { idx, t -> "${t.id}_$idx" },
                 contentType = { _, _ -> "track_row" }
             ) { index, track ->
                 val isActive = uiState.playback.currentTrack?.id == track.id

@@ -18,8 +18,7 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 object CurrentMonthCatalogInfo {
-    private val monthFullFormatter = SimpleDateFormat("MMMM", Locale.US)
-    private val monthShortFormatter = SimpleDateFormat("MMM", Locale.US)
+    private val decemberWordRegex = Regex("""\b(december|dec)\b""", RegexOption.IGNORE_CASE)
 
     val year: Int
         get() = Calendar.getInstance().get(Calendar.YEAR)
@@ -31,27 +30,33 @@ object CurrentMonthCatalogInfo {
         get() = String.format(Locale.US, "%04d-%02d", year, monthNumber)
 
     val monthFull: String
-        get() = monthFullFormatter.format(Calendar.getInstance().time)
+        get() = SimpleDateFormat("MMMM", Locale.US).format(Calendar.getInstance().time)
 
     val monthShort: String
-        get() = monthShortFormatter.format(Calendar.getInstance().time)
+        get() = SimpleDateFormat("MMM", Locale.US).format(Calendar.getInstance().time)
 
     val monthQueryFull: String
-        get() = monthFull.lowercase(Locale.US)
+        get() = if (monthNumber == 12) "trending" else monthFull.lowercase(Locale.US)
 
     val monthQueryShort: String
-        get() = monthShort.lowercase(Locale.US)
+        get() = if (monthNumber == 12) "latest" else monthShort.lowercase(Locale.US)
 
     val monthYearShort: String
         get() = "$monthShort $year"
 
     val monthYearFull: String
         get() = "$monthFull $year"
+
+    fun isDecemberSong(track: TrackEntity): Boolean {
+        val text = "${track.title} ${track.album}"
+        if (decemberWordRegex.containsMatchIn(text)) return true
+        return text.contains("दिसंबर") || text.contains("दिसम्बर")
+    }
 }
 
 enum class SongEra(val label: String, val shortLabel: String) {
     ALL("All Era (1950s–2026)", "All Era"),
-    NEW("2025–Dec 2026", "2026 New"),
+    NEW("2025–2026 Hits", "2026 New"),
     RETRO_2000S("2000s–2010s", "2000s"),
     OLD("1950s–90s Gold", "50s–90s")
 }

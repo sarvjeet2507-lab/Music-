@@ -453,6 +453,7 @@ private fun AuraPlayRootApp(
                                 onClearPlayHistory = viewModel::clearPlayHistory,
                                 onRefreshHome = viewModel::refreshCurrentCategory,
                                 onRefreshRecommendations = viewModel::refreshCategoryRecommendations,
+                                onAutoRefreshHome = viewModel::autoRefreshHomeFeedIfIdle,
                                 onLoadMoreSongs = { viewModel.loadMoreCategoryTracks(silent = true) }
                             )
 

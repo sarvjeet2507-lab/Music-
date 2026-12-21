@@ -21,6 +21,7 @@ import com.example.data.local.StarterCatalog
 import com.example.data.local.TrackEntity
 import com.example.data.local.UserSettings
 import android.content.Intent
+import com.example.data.remote.CurrentMonthCatalogInfo
 import com.example.data.remote.LatestMusicApi
 import com.example.data.remote.LyricLanguage
 import com.example.data.remote.LyricsService
@@ -520,7 +521,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
         val computedHomeTracks = TrackDeduplicator.deduplicate(
             homeSource.map { libraryById[it.id] ?: it }
-                .filter { com.example.data.remote.LatestMusicApi.isFullLengthPlayableTrack(it) }
+                .filter {
+                    com.example.data.remote.LatestMusicApi.isFullLengthPlayableTrack(it) &&
+                        !CurrentMonthCatalogInfo.isDecemberSong(it)
+                }
         )
 
         val trimmedQueryLower = nav.query.trim().lowercase()
@@ -568,7 +572,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
         val computedSuggestedTracks = extras.suggestedTracks
             .map { libraryById[it.id] ?: it }
-            .filter { com.example.data.remote.LatestMusicApi.isFullLengthPlayableTrack(it) }
+            .filter {
+                com.example.data.remote.LatestMusicApi.isFullLengthPlayableTrack(it) &&
+                    !CurrentMonthCatalogInfo.isDecemberSong(it)
+            }
+            .distinctBy { it.id }
 
         val computedCatalogAlbums = if (albums.catalogAlbums.isEmpty()) {
             emptyList()
@@ -1291,7 +1299,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     refreshSeed = nextSeed,
                     excludeIds = excludeIds,
                     excludeTitleKeys = excludeTitles
-                ).onSuccess { recs ->
+                ).onSuccess { rawRecs ->
+                    val recs = rawRecs.filterNot { CurrentMonthCatalogInfo.isDecemberSong(it) }
                     if (_selectedCategory.value == activeCategory && recs.isNotEmpty()) {
                         recs.forEach { track ->
                             seenIdsQueue.addLast(track.id)
@@ -1311,6 +1320,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     val currentIds = _suggestedTracks.value.map { it.id }.toSet()
                     val fallback = (uiState.value.allLibraryTracks + _catalogTracks.value)
                         .distinctBy { it.id }
+                        .filterNot { CurrentMonthCatalogInfo.isDecemberSong(it) }
                         .filter { it.id !in currentIds }
                         .shuffled()
                         .take(12)
@@ -1328,6 +1338,33 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         categoryRecommendationJob = jobRef
+    }
+
+    /**
+     * Silently refreshes the active Home category feed and Trending Recommended strip
+     * with a rotated seed so fresh non-December songs keep rotating without toast spam.
+     */
+    fun autoRefreshHomeFeedIfIdle() {
+        if (_isLoadingCatalog.value || _isRefreshingHome.value || _isLoadingSuggestions.value) return
+        if (!_isOnline.value || uiState.value.settings.networkMode == PlaybackNetworkMode.OFFLINE_ONLY) return
+        val activeCategory = _selectedCategory.value
+        val fetchCategory = if (activeCategory == MusicCategory.ALL_SONGS || activeCategory == MusicCategory.LATEST_HITS) {
+            MusicCategory.LATEST_HITS
+        } else {
+            activeCategory
+        }
+        val nextSeed = (categoryRefreshSeeds[fetchCategory] ?: 0) + 1
+        categoryRefreshSeeds[fetchCategory] = nextSeed
+        trendingRecRefreshSeeds[activeCategory] = (trendingRecRefreshSeeds[activeCategory] ?: 0) + 1
+        val effectiveEra = if (fetchCategory == MusicCategory.OLD_HINDI) SongEra.OLD else _selectedEra.value
+        loadCategory(
+            category = fetchCategory,
+            isManualRefresh = false,
+            refreshSeed = nextSeed,
+            era = effectiveEra,
+            excludePreviousTracks = true,
+            refreshToastLabel = activeCategory.label
+        )
     }
 
     /**
@@ -1382,6 +1419,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     _isShowingTrendingRefresh.value == trendingModeSnapshot
                 ) {
                     val brandNew = TrackDeduplicator.deduplicate(fetched, existingIds, existingTitles)
+                        .filterNot { CurrentMonthCatalogInfo.isDecemberSong(it) }
                     currentCatalogPage = nextPage
                     if (brandNew.isNotEmpty()) {
                         val combined = currentList + brandNew
@@ -1436,7 +1474,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         .ifEmpty { cachedPool }
                 }
                 if (warmTracks.isNotEmpty() && _catalogTracks.value.isEmpty()) {
-                    _catalogTracks.value = TrackDeduplicator.deduplicate(warmTracks).take(24)
+                    _catalogTracks.value = TrackDeduplicator.deduplicate(warmTracks)
+                        .filterNot { CurrentMonthCatalogInfo.isDecemberSong(it) }
+                        .take(24)
                 }
             }
 
@@ -1469,6 +1509,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     strictExclude = false
                 ).onSuccess { tracks ->
                     val uniqueTracks = TrackDeduplicator.deduplicate(tracks)
+                        .filterNot { CurrentMonthCatalogInfo.isDecemberSong(it) }
                     loadedTracks = uniqueTracks
                     if (uniqueTracks.isNotEmpty()) {
                         _catalogTracks.value = uniqueTracks
@@ -1489,7 +1530,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 repository.fetchCategoryTrendingRecommended(
                     category = category,
                     refreshSeed = refreshSeed
-                ).onSuccess { recs ->
+                ).onSuccess { rawRecs ->
+                    val recs = rawRecs.filterNot { CurrentMonthCatalogInfo.isDecemberSong(it) }
                     val loadedIds = loadedTracks.map { it.id }.toSet()
                     val loadedTitles = TrackDeduplicator.titleKeysOf(loadedTracks)
                     val distinctRecs = TrackDeduplicator.deduplicate(
@@ -1530,6 +1572,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
                 tracksDeferred.await().onSuccess { tracks ->
                     val uniqueTracks = TrackDeduplicator.deduplicate(tracks)
+                        .filterNot { CurrentMonthCatalogInfo.isDecemberSong(it) }
                     loadedTracks = uniqueTracks
                     if (uniqueTracks.isNotEmpty()) {
                         _catalogTracks.value = uniqueTracks
@@ -1545,7 +1588,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     _isRefreshingHome.value = false
                 }
 
-                trendingRecsDeferred.await().onSuccess { recs ->
+                trendingRecsDeferred.await().onSuccess { rawRecs ->
+                    val recs = rawRecs.filterNot { CurrentMonthCatalogInfo.isDecemberSong(it) }
                     val loadedIds = loadedTracks.map { it.id }.toSet()
                     val loadedTitles = TrackDeduplicator.titleKeysOf(loadedTracks)
                     val distinctRecs = TrackDeduplicator.deduplicate(
@@ -1584,6 +1628,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (matched.isNotEmpty()) {
             _catalogTracks.value = TrackDeduplicator.deduplicate(matched)
+                .filterNot { CurrentMonthCatalogInfo.isDecemberSong(it) }
         }
         if (!_isOnline.value) {
             _snackbarMessages.tryEmit("Offline mode: showing cached & downloaded tracks.")
@@ -2188,7 +2233,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    private fun scheduleBackgroundOfflineCache(tracks: List<TrackEntity>, maxToCache: Int = 8) {
+    private fun scheduleBackgroundOfflineCache(tracks: List<TrackEntity>, maxToCache: Int = 4) {
+        if (uiState.value.settings.ecoBatteryMode) return
         val appContext = getApplication<Application>()
         autoCacheJob?.cancel()
         autoCacheJob = viewModelScope.launch(Dispatchers.IO) {

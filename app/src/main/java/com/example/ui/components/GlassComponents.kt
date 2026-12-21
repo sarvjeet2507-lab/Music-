@@ -227,7 +227,7 @@ fun DynamicAuraBackground(
     }
 
     Box(modifier = modifier.fillMaxSize().background(icyBackdropBrush)) {
-        if (ambientBlurReady && dynamicBlurEnabled && !isSystemPowerSaver && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (ambientBlurReady && dynamicBlurEnabled && !ecoMode && !isSystemPowerSaver && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             // Render at 1/4 resolution (1/16th pixels) and GPU-upscale 4x for silky ambient tint with near-zero cost
             Box(
                 modifier = Modifier.fillMaxSize(),

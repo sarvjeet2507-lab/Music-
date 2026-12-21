@@ -1166,7 +1166,7 @@ class AuraPlayerController(
                         _playbackState.update { it.copy(durationMs = dur) }
                     }
                     persistSnapshotIfReady(force = false)
-                    delay(if (ecoBatteryMode) 800L else 500L)
+                    delay(if (ecoBatteryMode) 1_000L else 600L)
                 }
             }
         } else if (!shouldPoll) {

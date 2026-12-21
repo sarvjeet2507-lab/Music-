@@ -735,6 +735,8 @@ fun FullPlayerOverlay(
                 lyrics = uiState.currentTrackLyrics,
                 selectedLanguage = uiState.selectedLyricsLanguage,
                 isTranslating = uiState.isTranslatingLyrics,
+                isPlaying = playback.isPlaying,
+                ecoMode = uiState.settings.ecoBatteryMode,
                 onSelectLanguage = onSelectLyricsLanguage,
                 onSeekToPosition = onSeekToPosition,
                 onDismiss = { showLyricsSheet = false }

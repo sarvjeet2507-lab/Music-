@@ -186,7 +186,7 @@ fun SettingsScreen(
                                     size = 21.dp
                                 )
                                 Text(
-                                    text = settings.themeMode.label,
+                                    text = settings.themeMode.shortLabel,
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = if (colors.isDark) colors.textPrimary else DarkNavyTitle,
                                     maxLines = 1,
@@ -471,7 +471,7 @@ fun SettingsScreen(
                                     color = colors.textPrimary
                                 )
                                 Text(
-                                    text = "3D Soft Glass Neumorphism • Pure Dark & Light",
+                                    text = "Light • AMOLED Dark • System Mode",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.textSecondary
                                 )
@@ -992,7 +992,7 @@ private fun LiquidWaterThemeSwitcher(
         onSelectIndex = { idx -> onSelectThemeMode(modes[idx]) },
         height = 56.dp,
         outerCornerRadius = 28.dp,
-        textStyle = MaterialTheme.typography.labelLarge
+        textStyle = MaterialTheme.typography.labelMedium
     )
 }
 

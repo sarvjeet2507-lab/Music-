@@ -364,7 +364,7 @@ fun OfflineVaultScreen(
         } else {
             itemsIndexed(
                 items = offlineTracks,
-                key = { _, t -> t.id },
+                key = { idx, t -> "${t.id}_$idx" },
                 contentType = { _, _ -> "track_row" }
             ) { index, track ->
                 val isActive = uiState.playback.currentTrack?.id == track.id

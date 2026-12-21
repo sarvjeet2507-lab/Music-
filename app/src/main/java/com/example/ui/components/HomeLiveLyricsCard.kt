@@ -4,11 +4,6 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -44,7 +39,13 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import kotlinx.coroutines.isActive
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,6 +84,8 @@ fun HomeLiveLyricsCard(
     onSelectLanguage: (LyricLanguage) -> Unit,
     onToggleExpanded: () -> Unit,
     onSeekToPosition: (Long) -> Unit = {},
+    isPlaying: Boolean = true,
+    ecoMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val colors = AuraGlassTheme.colors
@@ -105,16 +108,22 @@ fun HomeLiveLyricsCard(
         }
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "lyricsWaveTransition")
-    val wavePhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wavePhase"
-    )
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val shouldAnimateWave = isPlaying && !ecoMode && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    val wavePhaseState = remember { mutableFloatStateOf(0.25f) }
+    LaunchedEffect(shouldAnimateWave) {
+        if (!shouldAnimateWave) return@LaunchedEffect
+        var lastTick = 0L
+        while (isActive) {
+            withFrameNanos { nanos ->
+                if (lastTick == 0L || nanos - lastTick >= 48_000_000L) {
+                    val dt = if (lastTick == 0L) 0f else ((nanos - lastTick) / 1_000_000_000f).coerceIn(0f, 0.1f)
+                    wavePhaseState.floatValue = (wavePhaseState.floatValue + dt * 0.7f) % 1f
+                    lastTick = nanos
+                }
+            }
+        }
+    }
 
     GlassPanel(
         modifier = modifier
@@ -149,6 +158,7 @@ fun HomeLiveLyricsCard(
                     ) {
                         val barWidth = 3.2.dp.toPx()
                         val space = 2.4.dp.toPx()
+                        val wavePhase = wavePhaseState.floatValue
                         for (i in 0 until 3) {
                             val factor = kotlin.math.abs(kotlin.math.sin(wavePhase * Math.PI.toFloat() * 2f + (i * 1.3f)))
                             val barH = size.height * (0.28f + 0.68f * factor)

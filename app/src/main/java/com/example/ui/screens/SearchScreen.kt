@@ -770,7 +770,7 @@ fun SearchScreen(
                 val recentList = recentlyPlayed.take(15)
                 itemsIndexed(
                     items = recentList,
-                    key = { _, t -> "recent_played_${t.id}" },
+                    key = { idx, t -> "recent_played_${t.id}_$idx" },
                     contentType = { _, _ -> "track_row" }
                 ) { index, track ->
                     val isActive = uiState.playback.currentTrack?.id == track.id
@@ -873,7 +873,7 @@ fun SearchScreen(
             } else {
                 itemsIndexed(
                     items = tracks,
-                    key = { _, t -> "srch_${t.id}" },
+                    key = { idx, t -> "srch_${t.id}_$idx" },
                     contentType = { _, _ -> "track_row" }
                 ) { index, track ->
                     val isActive = uiState.playback.currentTrack?.id == track.id

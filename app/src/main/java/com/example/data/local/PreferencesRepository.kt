@@ -16,10 +16,10 @@ import kotlinx.coroutines.flow.map
 
 private val Context.auraDataStore: DataStore<Preferences> by preferencesDataStore(name = "auraplay_prefs")
 
-enum class AppThemeMode(val label: String) {
-    LIGHT("Light"),
-    DARK("Dark"),
-    SYSTEM("System")
+enum class AppThemeMode(val label: String, val shortLabel: String) {
+    LIGHT("Light", "Light"),
+    DARK("AMOLED Dark", "AMOLED"),
+    SYSTEM("System", "System")
 }
 
 enum class PlaybackNetworkMode(val label: String, val shortLabel: String) {
