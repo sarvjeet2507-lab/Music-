@@ -277,7 +277,7 @@ fun FullPlayer50PercentLyricsSheet(
                                 clipboard.setText(AnnotatedString(allText))
                                 Toast.makeText(
                                     context,
-                                    "Copied ${selectedLanguage.label} lyrics to clipboard",
+                                    "Copied lyrics to clipboard",
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
@@ -321,87 +321,8 @@ fun FullPlayer50PercentLyricsSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Multi-Language Pill Selector (All 8 Languages)
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("lyrics_sheet_language_selector"),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                contentPadding = PaddingValues(horizontal = 2.dp)
-            ) {
-                items(
-                    items = LyricLanguage.entries,
-                    key = { it.code }
-                ) { lang ->
-                    val isSelected = lang == selectedLanguage
-                    val chipBgColor by animateColorAsState(
-                        targetValue = if (isSelected) {
-                            colors.accentPrimary.copy(alpha = if (isDark) 0.22f else 0.15f)
-                        } else {
-                            if (isDark) Color(0xFF1E293B) else Color(0xFFF1F5F9)
-                        },
-                        animationSpec = tween(200, easing = FastOutSlowInEasing),
-                        label = "langChipBg_${lang.code}"
-                    )
-                    val chipBorderColor by animateColorAsState(
-                        targetValue = if (isSelected) {
-                            colors.accentPrimary
-                        } else {
-                            if (isDark) Color(0xFF334155) else Color(0xFFCBD5E1)
-                        },
-                        animationSpec = tween(200, easing = FastOutSlowInEasing),
-                        label = "langChipBorder_${lang.code}"
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .height(32.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(chipBgColor)
-                            .border(
-                                width = if (isSelected) 1.5.dp else 1.dp,
-                                color = chipBorderColor,
-                                shape = RoundedCornerShape(16.dp)
-                            )
-                            .clickable { onSelectLanguage(lang) }
-                            .padding(horizontal = 11.dp)
-                            .testTag("lyrics_sheet_language_chip_${lang.code}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            if (isSelected) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(colors.accentPrimary)
-                                )
-                            }
-                            Text(
-                                text = lang.nativeName,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = FontFamily.Default,
-                                    fontWeight = if (isSelected) FontWeight.Black else FontWeight.Bold
-                                ),
-                                color = if (isSelected) colors.accentPrimary else (if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A))
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
             // Lyrics Lines Body with real-time scrolling and karaoke highlight
-            val waitingForTranslation = isTranslating &&
-                selectedLanguage != LyricLanguage.ORIGINAL &&
-                lyrics?.linesByLanguage?.get(selectedLanguage).isNullOrEmpty()
-
-            if (lines.isEmpty() || waitingForTranslation) {
+            if (lines.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -418,11 +339,7 @@ fun FullPlayer50PercentLyricsSheet(
                             strokeWidth = 2.5.dp
                         )
                         Text(
-                            text = if (waitingForTranslation) {
-                                "Translating lyrics to ${selectedLanguage.label}…"
-                            } else {
-                                "Loading original lyrics for ${track.title}…"
-                            },
+                            text = "Loading original lyrics for ${track.title}…",
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 fontFamily = FontFamily.Default,
                                 fontWeight = FontWeight.SemiBold

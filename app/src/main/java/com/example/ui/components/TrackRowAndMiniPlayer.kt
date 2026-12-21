@@ -35,6 +35,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -43,6 +44,7 @@ import com.example.player.PlaybackState
 import com.example.ui.theme.AuraGlassTheme
 import com.example.ui.theme.AuraIcons
 import com.example.ui.theme.ObsidianDeep
+import com.example.ui.theme.*
 
 @Composable
 private fun LivePositionTimeText(
@@ -108,22 +110,30 @@ fun GlassTrackRow(
 ) {
     val colors = AuraGlassTheme.colors
     val effectiveDurationMs = if (isActive && activeDurationMs > 1_000L) activeDurationMs else track.durationMs
-    val playActiveBrush = remember(colors.accentPrimary, colors.accentEmerald) {
-        Brush.linearGradient(listOf(colors.accentPrimary, colors.accentEmerald))
+    val playActiveBrush = remember {
+        Brush.verticalGradient(listOf(SoftPurplePlayStart, SoftPurplePlayEnd))
     }
-    val playIdleBrush = remember(colors.glassStrong, colors.glassMedium) {
-        Brush.linearGradient(listOf(colors.glassStrong, colors.glassMedium))
+    val playIdleBrush = remember(colors.isDark) {
+        if (colors.isDark) {
+            Brush.verticalGradient(listOf(Color(0xFF1A1A22), Color(0xFF0E0E14)))
+        } else {
+            Brush.linearGradient(listOf(Color.White, Color(0xFFEFF4FC)))
+        }
     }
 
     GlassPanel(
         modifier = modifier
             .fillMaxWidth()
             .testTag("track_row_${track.id}"),
-        shape = RoundedCornerShape(24.dp),
-        tintColor = if (isActive) colors.glassStrong else colors.glassMedium,
+        shape = RoundedCornerShape(22.dp),
+        tintColor = if (isActive) {
+            if (colors.isDark) SoftLavender.copy(alpha = 0.16f) else Color(0xFFF3EEFF)
+        } else {
+            colors.glassMedium
+        },
         borderWidth = if (isActive) 1.25.dp else 1.dp,
-        accentBorder = if (isActive) colors.accentPrimary else null,
-        elevationShadow = if (isActive) 10.dp else 0.dp,
+        accentBorder = if (isActive) SoftPurplePlayRing else null,
+        elevationShadow = if (isActive) 7.dp else 4.dp,
         onClick = onPlayClick
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -139,7 +149,7 @@ fun GlassTrackRow(
                         .clip(RoundedCornerShape(16.dp))
                         .border(
                             width = 0.85.dp,
-                            color = if (colors.isDark) colors.accentPrimary.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.72f),
+                            color = if (colors.isDark) SoftLavender.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.72f),
                             shape = RoundedCornerShape(16.dp)
                         )
                 ) {
@@ -159,7 +169,7 @@ fun GlassTrackRow(
                             AnimatedWaveformBars(
                                 isPlaying = isPlaying,
                                 ecoMode = ecoMode,
-                                barColor = if (colors.isDark) colors.accentPrimary else Color.White
+                                barColor = if (colors.isDark) SoftLavender else Color.White
                             )
                         }
                     }
@@ -170,8 +180,10 @@ fun GlassTrackRow(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = track.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (isActive) colors.accentPrimary else colors.textPrimary,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold
+                        ),
+                        color = if (isActive) SoftPurplePlayEnd else colors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -184,7 +196,7 @@ fun GlassTrackRow(
                             Icon(
                                 imageVector = AuraIcons.OfflinePin,
                                 contentDescription = "Saved offline",
-                                tint = colors.accentEmerald,
+                                tint = SoftGreen,
                                 modifier = Modifier.size(13.dp)
                             )
                         }
@@ -197,10 +209,22 @@ fun GlassTrackRow(
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         if (isActive) {
-                            LivePositionTimeText(
-                                durationMs = effectiveDurationMs,
-                                color = colors.accentPrimary
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                LivePositionTimeText(
+                                    durationMs = effectiveDurationMs,
+                                    color = SoftLavender
+                                )
+                                if (isPlaying) {
+                                    AnimatedWaveformBars(
+                                        isPlaying = true,
+                                        ecoMode = ecoMode,
+                                        barColor = SoftLavender
+                                    )
+                                }
+                            }
                         } else {
                             Text(
                                 text = "• ${formatTimeMs(effectiveDurationMs)}",
@@ -213,18 +237,28 @@ fun GlassTrackRow(
                     }
                 }
 
-            // Direct Play / Pause Liquid Water Droplet on Every Track Row
+            // Direct Play / Pause 3D Soft Purple Circular Button on Every Track Row
             Box(
                 modifier = Modifier
                     .size(38.dp)
+                    .then(
+                        if (!colors.isDark) {
+                            Modifier.shadow(
+                                elevation = if (isActive && isPlaying) 6.dp else 4.dp,
+                                shape = CircleShape,
+                                ambientColor = if (isActive && isPlaying) SoftPurplePlayEnd.copy(alpha = 0.42f) else NeuShadowCool.copy(alpha = 0.55f),
+                                spotColor = if (isActive && isPlaying) SoftPurplePlayEnd.copy(alpha = 0.36f) else NeuShadowCool.copy(alpha = 0.45f)
+                            )
+                        } else Modifier
+                    )
                     .clip(CircleShape)
                     .background(if (isActive && isPlaying) playActiveBrush else playIdleBrush)
                     .border(
-                        width = 0.9.dp,
+                        width = if (isActive && isPlaying) 1.5.dp else 1.dp,
                         color = if (isActive && isPlaying) {
-                            if (colors.isDark) colors.accentPrimary.copy(alpha = 0.48f) else Color.White.copy(alpha = 0.65f)
+                            if (colors.isDark) SoftLavender.copy(alpha = 0.65f) else SoftPurplePlayRing
                         } else {
-                            colors.glassBorderTop.copy(alpha = 0.65f)
+                            if (colors.isDark) Color(0xFF282834) else Color.White
                         },
                         shape = CircleShape
                     )
@@ -232,11 +266,11 @@ fun GlassTrackRow(
                     .testTag("row_play_pause_${track.id}"),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = if (isActive && isPlaying) AuraIcons.Pause else AuraIcons.Play,
+                Neu3DIcon(
+                    icon = if (isActive && isPlaying) AuraIcons.Pause else AuraIcons.Play,
                     contentDescription = if (isActive && isPlaying) "Pause ${track.title}" else "Play ${track.title}",
-                    tint = if (isActive && isPlaying) colors.onAccent else colors.textPrimary,
-                    modifier = Modifier.size(19.dp)
+                    tint = if (isActive && isPlaying) Color.White else if (colors.isDark) Color(0xFFEAF4FA) else DarkNavyTitle,
+                    size = 18.dp
                 )
             }
 
@@ -248,7 +282,7 @@ fun GlassTrackRow(
                     CircularProgressIndicator(
                         progress = { downloadProgress },
                         modifier = Modifier.size(20.dp),
-                        color = colors.accentPrimary,
+                        color = SoftGreen,
                         trackColor = colors.trackInactive,
                         strokeWidth = 2.5.dp
                     )
@@ -258,11 +292,11 @@ fun GlassTrackRow(
                     onClick = onDownloadClick,
                     modifier = Modifier.size(40.dp).testTag("download_btn_${track.id}")
                 ) {
-                    Icon(
-                        imageVector = AuraIcons.Download,
+                    Neu3DIcon(
+                        icon = AuraIcons.Download,
                         contentDescription = "Save offline",
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(19.dp)
+                        tint = SoftGreen,
+                        size = 19.dp
                     )
                 }
             }
@@ -271,11 +305,11 @@ fun GlassTrackRow(
                 onClick = onToggleFavoriteClick,
                 modifier = Modifier.size(40.dp).testTag("fav_btn_${track.id}")
             ) {
-                Icon(
-                    imageVector = if (track.isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                Neu3DIcon(
+                    icon = if (track.isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                     contentDescription = if (track.isFavorite) "Remove favorite" else "Favorite track",
-                    tint = if (track.isFavorite) colors.accentCoral else colors.textMuted,
-                    modifier = Modifier.size(19.dp)
+                    tint = if (track.isFavorite) SoftRosePink else SoftRosePink.copy(alpha = 0.72f),
+                    size = 19.dp
                 )
             }
 
@@ -284,11 +318,11 @@ fun GlassTrackRow(
                     onClick = onRemoveClick,
                     modifier = Modifier.size(40.dp).testTag("remove_btn_${track.id}")
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
+                    Neu3DIcon(
+                        icon = Icons.Filled.Close,
                         contentDescription = "Remove track",
-                        tint = colors.textMuted,
-                        modifier = Modifier.size(18.dp)
+                        tint = MutedDarkGrey,
+                        size = 18.dp
                     )
                 }
             } else {
@@ -296,21 +330,21 @@ fun GlassTrackRow(
                     onClick = onAddToPlaylistClick,
                     modifier = Modifier.size(40.dp).testTag("playlist_add_btn_${track.id}")
                 ) {
-                    Icon(
-                        imageVector = AuraIcons.PlaylistAdd,
+                    Neu3DIcon(
+                        icon = AuraIcons.PlaylistAdd,
                         contentDescription = "Add to playlist",
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(19.dp)
+                        tint = SoftIndigo,
+                        size = 19.dp
                     )
                 }
-                }
+            }
             }
 
             if (isActive) {
                 LiveCanvasProgressBar(
                     durationMs = effectiveDurationMs,
-                    startColor = colors.accentPrimary,
-                    endColor = colors.accentEmerald,
+                    startColor = SoftLavender,
+                    endColor = SoftTeal,
                     inactiveColor = colors.trackInactive
                 )
             }
@@ -330,30 +364,48 @@ fun FloatingGlassMiniPlayer(
 ) {
     val track = playback.currentTrack ?: return
     val colors = AuraGlassTheme.colors
-    val playBtnBrush = remember(colors.accentPrimary, colors.accentEmerald) {
-        Brush.linearGradient(listOf(colors.accentPrimary, colors.accentEmerald))
+    val playBtnBrush = remember {
+        Brush.verticalGradient(listOf(SoftPurplePlayStart, SoftPurplePlayEnd))
     }
 
     val isDark = colors.isDark
-    val containerBg = if (isDark) Color(0xFF000000) else Color.White
-    val containerBorder = if (isDark) Color(0xFF141414) else Color(0xFFE2E8F0)
-    val titleColor = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
-    val subtitleColor = if (isDark) Color(0xFF94A3B8) else Color(0xFF475569)
+    val containerBrush = remember(isDark) {
+        if (isDark) {
+            Brush.verticalGradient(listOf(Color(0xFF000000), Color(0xFF000000)))
+        } else {
+            Brush.linearGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.94f),
+                    Color(0xFFF3F8FF).copy(alpha = 0.92f),
+                    Color(0xFFE9F1FD).copy(alpha = 0.90f)
+                )
+            )
+        }
+    }
+    val containerBorderBrush = remember(isDark) {
+        if (isDark) {
+            Brush.linearGradient(listOf(Color(0xFF1A1A1E), Color(0xFF101014)))
+        } else {
+            Brush.linearGradient(listOf(Color.White, Color(0xFFCBD9F0)))
+        }
+    }
+    val titleColor = if (isDark) Color(0xFFF8FAFC) else DarkNavyTitle
+    val subtitleColor = if (isDark) Color(0xFF94A3B8) else MutedDarkGrey
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .shadow(
-                elevation = if (isDark) 18.dp else 12.dp,
+                elevation = if (isDark) 18.dp else 10.dp,
                 shape = RoundedCornerShape(28.dp),
-                ambientColor = if (isDark) Color.Black else Color(0xFF0F172A).copy(alpha = 0.14f),
-                spotColor = if (isDark) Color.Black else Color(0xFF0F172A).copy(alpha = 0.14f)
+                ambientColor = if (isDark) Color.Black else NeuShadowCool.copy(alpha = 0.55f),
+                spotColor = if (isDark) Color.Black else NeuShadowCool.copy(alpha = 0.48f)
             )
             .clip(RoundedCornerShape(28.dp))
-            .background(containerBg)
+            .background(containerBrush)
             .border(
-                width = 1.dp,
-                color = containerBorder,
+                width = 1.2.dp,
+                brush = containerBorderBrush,
                 shape = RoundedCornerShape(28.dp)
             )
             .clickable(onClick = onOpenFullPlayer)
@@ -362,8 +414,8 @@ fun FloatingGlassMiniPlayer(
         Column(modifier = Modifier.fillMaxWidth()) {
             LiveCanvasProgressBar(
                 durationMs = playback.durationMs,
-                startColor = colors.accentPrimary,
-                endColor = colors.accentCoral,
+                startColor = SoftLavender,
+                endColor = SoftRosePink,
                 inactiveColor = if (isDark) Color(0xFF161616) else Color(0xFFE2E8F0)
             )
 
@@ -391,7 +443,7 @@ fun FloatingGlassMiniPlayer(
                     ) {
                         Text(
                             text = track.title,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = titleColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -401,7 +453,7 @@ fun FloatingGlassMiniPlayer(
                             Icon(
                                 imageVector = AuraIcons.OfflinePin,
                                 contentDescription = "Playing offline",
-                                tint = colors.accentEmerald,
+                                tint = SoftGreen,
                                 modifier = Modifier.size(13.dp)
                             )
                         }
@@ -420,13 +472,13 @@ fun FloatingGlassMiniPlayer(
                         )
                         LivePositionTimeText(
                             durationMs = playback.durationMs,
-                            color = colors.accentPrimary
+                            color = SoftLavender
                         )
                         if (playback.isPlaying) {
                             AnimatedWaveformBars(
                                 isPlaying = true,
                                 ecoMode = ecoMode,
-                                barColor = colors.accentPrimary
+                                barColor = SoftLavender
                             )
                         }
                     }
@@ -436,11 +488,11 @@ fun FloatingGlassMiniPlayer(
                     onClick = onSkipPrevious,
                     modifier = Modifier.size(38.dp).testTag("mini_skip_prev_button")
                 ) {
-                    Icon(
-                        imageVector = AuraIcons.SkipPrevious,
+                    Neu3DIcon(
+                        icon = AuraIcons.SkipPrevious,
                         contentDescription = "Previous track",
-                        tint = titleColor,
-                        modifier = Modifier.size(22.dp)
+                        tint = if (isDark) Color(0xFFCBD5E1) else MutedDarkGrey,
+                        size = 21.dp
                     )
                 }
 
@@ -450,13 +502,14 @@ fun FloatingGlassMiniPlayer(
                         .shadow(
                             elevation = 8.dp,
                             shape = CircleShape,
-                            ambientColor = colors.accentPrimary.copy(alpha = 0.45f)
+                            ambientColor = SoftPurplePlayEnd.copy(alpha = 0.45f),
+                            spotColor = SoftPurplePlayEnd.copy(alpha = 0.42f)
                         )
                         .clip(CircleShape)
                         .background(playBtnBrush)
                         .border(
-                            width = 1.dp,
-                            color = if (isDark) colors.accentPrimary.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.65f),
+                            width = 2.dp,
+                            color = if (isDark) SoftLavender.copy(alpha = 0.55f) else SoftPurplePlayRing,
                             shape = CircleShape
                         )
                         .clickable(onClick = onTogglePlayPause)
@@ -466,15 +519,15 @@ fun FloatingGlassMiniPlayer(
                     if (playback.isBuffering) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(36.dp),
-                            color = colors.onAccent.copy(alpha = 0.45f),
+                            color = Color.White.copy(alpha = 0.45f),
                             strokeWidth = 2.dp
                         )
                     }
-                    Icon(
-                        imageVector = if (playback.showPauseButton) AuraIcons.Pause else AuraIcons.Play,
+                    Neu3DIcon(
+                        icon = if (playback.showPauseButton) AuraIcons.Pause else AuraIcons.Play,
                         contentDescription = if (playback.showPauseButton) "Pause" else "Play",
-                        tint = colors.onAccent,
-                        modifier = Modifier.size(22.dp)
+                        tint = Color.White,
+                        size = 21.dp
                     )
                 }
 
@@ -482,11 +535,11 @@ fun FloatingGlassMiniPlayer(
                     onClick = onSkipNext,
                     modifier = Modifier.size(38.dp).testTag("mini_skip_next_button")
                 ) {
-                    Icon(
-                        imageVector = AuraIcons.SkipNext,
+                    Neu3DIcon(
+                        icon = AuraIcons.SkipNext,
                         contentDescription = "Next track",
-                        tint = titleColor,
-                        modifier = Modifier.size(22.dp)
+                        tint = if (isDark) Color(0xFFCBD5E1) else MutedDarkGrey,
+                        size = 21.dp
                     )
                 }
             }

@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -56,11 +57,14 @@ import com.example.player.SoundQualityProfile
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.LiquidSegmentItem
 import com.example.ui.components.LiquidWaterSegmentedBar
+import com.example.ui.components.Neu3DCircularBadge
+import com.example.ui.components.Neu3DIcon
 import com.example.ui.components.formatAlbumDuration
 import com.example.ui.components.formatBytesMb
 import com.example.ui.components.formatTimeMs
 import com.example.ui.theme.AuraGlassTheme
 import com.example.ui.theme.AuraIcons
+import com.example.ui.theme.*
 import com.example.ui.viewmodel.MusicUiState
 import com.example.widget.AuraMusicWidgetProvider
 import kotlin.math.abs
@@ -111,7 +115,7 @@ fun SettingsScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.settings_screen_title),
-                        style = MaterialTheme.typography.displaySmall,
+                        style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.ExtraBold),
                         color = colors.textPrimary
                     )
                     Text(
@@ -120,21 +124,24 @@ fun SettingsScreen(
                         color = colors.textSecondary
                     )
                 }
-                Icon(
-                    imageVector = Icons.Filled.Settings,
-                    contentDescription = null,
-                    tint = colors.accentPrimary,
-                    modifier = Modifier.size(30.dp)
+                Neu3DCircularBadge(
+                    icon = Icons.Filled.Settings,
+                    tint = SoftSlateBlue,
+                    backgroundColor = SoftSlateBlueBg,
+                    borderColor = Color(0xFFC4D1E2),
+                    size = 40.dp,
+                    iconSize = 21.dp
                 )
             }
         }
 
-        // Quick Controls Card (Theme, Charging/Eco Battery, Plus/Add Audio)
+        // Quick Controls Card (Theme, Eco Battery, Add Audio)
         item(key = "settings_quick_controls_card") {
             GlassPanel(
                 shape = RoundedCornerShape(26.dp),
                 tintColor = colors.glassMedium,
-                accentBorder = colors.accentPrimary.copy(alpha = 0.65f)
+                accentBorder = if (colors.isDark) SoftSlateBlue.copy(alpha = 0.45f) else Color(0xFFD5E3F6),
+                elevationShadow = 6.dp
             ) {
                 Column(
                     modifier = Modifier
@@ -144,20 +151,21 @@ fun SettingsScreen(
                 ) {
                     Text(
                         text = "Quick Controls",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = colors.textPrimary
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         GlassPanel(
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("settings_quick_theme_cycle"),
                             shape = RoundedCornerShape(18.dp),
-                            tintColor = colors.glassSubtle,
-                            accentBorder = colors.accentPrimary.copy(alpha = 0.45f),
+                            tintColor = if (colors.isDark) SoftLightBlue.copy(alpha = 0.18f) else SoftLightBlueBg,
+                            accentBorder = if (colors.isDark) SoftLightBlue.copy(alpha = 0.45f) else SoftLightBlueBorder,
+                            elevationShadow = 4.dp,
                             onClick = {
                                 val modes = AppThemeMode.entries
                                 val next = modes[(modes.indexOf(settings.themeMode) + 1) % modes.size]
@@ -167,20 +175,20 @@ fun SettingsScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 12.dp, horizontal = 6.dp),
+                                    .padding(vertical = 13.dp, horizontal = 6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Icon(
-                                    imageVector = AuraIcons.Sparkles,
+                                Neu3DIcon(
+                                    icon = AuraIcons.Sparkles,
                                     contentDescription = "Switch Theme",
-                                    tint = colors.accentPrimary,
-                                    modifier = Modifier.size(22.dp)
+                                    tint = SoftLightBlue,
+                                    size = 21.dp
                                 )
                                 Text(
                                     text = settings.themeMode.label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.textPrimary,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (colors.isDark) colors.textPrimary else DarkNavyTitle,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -192,29 +200,32 @@ fun SettingsScreen(
                                 .weight(1f)
                                 .testTag("settings_quick_eco_toggle"),
                             shape = RoundedCornerShape(18.dp),
-                            tintColor = if (settings.ecoBatteryMode) {
-                                colors.accentEmerald.copy(alpha = 0.20f)
-                            } else colors.glassSubtle,
-                            accentBorder = if (settings.ecoBatteryMode) colors.accentEmerald else null,
+                            tintColor = if (colors.isDark) {
+                                if (settings.ecoBatteryMode) SoftGreen.copy(alpha = 0.22f) else colors.glassSubtle
+                            } else {
+                                if (settings.ecoBatteryMode) SoftMintBg else Color(0xFFF3F8FF)
+                            },
+                            accentBorder = if (settings.ecoBatteryMode) SoftGreenBorder else Color(0xFFD0DEF4),
+                            elevationShadow = 4.dp,
                             onClick = { onToggleEcoBattery(!settings.ecoBatteryMode) }
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 12.dp, horizontal = 6.dp),
+                                    .padding(vertical = 13.dp, horizontal = 6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Icon(
-                                    imageVector = AuraIcons.BatteryEco,
+                                Neu3DIcon(
+                                    icon = AuraIcons.BatteryEco,
                                     contentDescription = "Toggle Battery Saver",
-                                    tint = if (settings.ecoBatteryMode) colors.accentEmerald else colors.textSecondary,
-                                    modifier = Modifier.size(22.dp)
+                                    tint = if (settings.ecoBatteryMode) SoftGreen else MutedDarkGrey,
+                                    size = 21.dp
                                 )
                                 Text(
                                     text = if (settings.ecoBatteryMode) "Eco On" else "Eco Off",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (settings.ecoBatteryMode) colors.accentEmerald else colors.textSecondary,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (settings.ecoBatteryMode) SoftGreen else colors.textSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -226,27 +237,28 @@ fun SettingsScreen(
                                 .weight(1f)
                                 .testTag("settings_quick_add_audio"),
                             shape = RoundedCornerShape(18.dp),
-                            tintColor = colors.accentPrimary.copy(alpha = 0.16f),
-                            accentBorder = colors.accentPrimary.copy(alpha = 0.55f),
+                            tintColor = if (colors.isDark) SoftLavender.copy(alpha = 0.18f) else SoftLavenderBg,
+                            accentBorder = if (colors.isDark) SoftLavender.copy(alpha = 0.45f) else SoftLavenderBorder,
+                            elevationShadow = 4.dp,
                             onClick = onOpenAddAudioDialog
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 12.dp, horizontal = 6.dp),
+                                    .padding(vertical = 13.dp, horizontal = 6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Add,
+                                Neu3DIcon(
+                                    icon = Icons.Filled.Add,
                                     contentDescription = "Add local audio or stream URL",
-                                    tint = colors.accentPrimary,
-                                    modifier = Modifier.size(22.dp)
+                                    tint = SoftLavender,
+                                    size = 21.dp
                                 )
                                 Text(
                                     text = "Add Audio",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.accentPrimary,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (colors.isDark) SoftLavender else DarkNavyTitle,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -264,7 +276,8 @@ fun SettingsScreen(
             GlassPanel(
                 shape = RoundedCornerShape(26.dp),
                 tintColor = colors.glassMedium,
-                accentBorder = colors.accentPrimary.copy(alpha = 0.65f)
+                accentBorder = if (colors.isDark) SoftLightBlue.copy(alpha = 0.45f) else Color(0xFFD5E3F6),
+                elevationShadow = 6.dp
             ) {
                 Column(
                     modifier = Modifier
@@ -279,23 +292,25 @@ fun SettingsScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(
-                                imageVector = AuraIcons.SoundWave,
-                                contentDescription = null,
-                                tint = colors.accentPrimary,
-                                modifier = Modifier.size(21.dp)
+                            Neu3DCircularBadge(
+                                icon = AuraIcons.SoundWave,
+                                tint = SoftLightBlue,
+                                backgroundColor = SoftLightBlueBg,
+                                borderColor = SoftLightBlueBorder,
+                                size = 34.dp,
+                                iconSize = 18.dp
                             )
                             Column {
                                 Text(
                                     text = "Ultra HD & Dolby Atmos Sound",
-                                    style = MaterialTheme.typography.titleLarge,
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                     color = colors.textPrimary
                                 )
                                 Text(
-                                    text = "32-bit Hi-Res • ${activeProfile.description}",
+                                    text = "Hi-Res Studio • ${activeProfile.description}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.textSecondary
                                 )
@@ -303,8 +318,9 @@ fun SettingsScreen(
                         }
                         GlassPanel(
                             shape = CircleShape,
-                            tintColor = colors.accentEmerald.copy(alpha = 0.18f),
-                            accentBorder = colors.accentEmerald.copy(alpha = 0.65f)
+                            tintColor = if (colors.isDark) SoftGreen.copy(alpha = 0.22f) else SoftMintBg,
+                            accentBorder = SoftMintBorder,
+                            elevationShadow = 3.dp
                         ) {
                             Text(
                                 text = if (settings.dolbyAtmosEnabled || activeProfile == SoundQualityProfile.DOLBY_ATMOS) {
@@ -312,9 +328,9 @@ fun SettingsScreen(
                                 } else {
                                     activeProfile.shortBadge
                                 },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.accentEmerald,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = SoftGreen,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
                     }
@@ -324,16 +340,21 @@ fun SettingsScreen(
                             val selected = activeProfile == profile
                             GlassPanel(
                                 modifier = Modifier.testTag("settings_sound_${profile.name.lowercase()}"),
-                                shape = RoundedCornerShape(16.dp),
-                                tintColor = if (selected) colors.accentPrimary.copy(alpha = 0.22f) else colors.glassSubtle,
-                                accentBorder = if (selected) colors.accentPrimary else null,
+                                shape = CircleShape,
+                                tintColor = if (selected) {
+                                    if (colors.isDark) SoftLightBlue.copy(alpha = 0.24f) else SoftLightBlueBg
+                                } else colors.glassStrong,
+                                accentBorder = if (selected) SoftLightBlue else Color(0xFFD0DEF4),
+                                elevationShadow = if (selected) 4.dp else 2.dp,
                                 onClick = { onSelectSoundQuality(profile) }
                             ) {
                                 Text(
                                     text = profile.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (selected) colors.accentPrimary else colors.textSecondary,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = if (selected) SoftLightBlue else colors.textSecondary,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
                                 )
                             }
                         }
@@ -344,7 +365,7 @@ fun SettingsScreen(
                         subtitle = "Universal 3D surround virtualizer, spatial height & deep stage on all phones",
                         checked = settings.dolbyAtmosEnabled,
                         onCheckedChange = onToggleDolbyAtmos,
-                        accentColor = colors.accentPrimary,
+                        accentColor = SoftLightBlue,
                         testTag = "settings_dolby_atmos_switch"
                     )
 
@@ -353,7 +374,7 @@ fun SettingsScreen(
                         subtitle = "Silky 180ms volume ramp on Play & Pause with zero audio clicks or pops",
                         checked = settings.smoothFadeEnabled,
                         onCheckedChange = onToggleSmoothFade,
-                        accentColor = colors.accentEmerald,
+                        accentColor = SoftGreen,
                         testTag = "settings_smooth_fade_switch"
                     )
 
@@ -361,9 +382,10 @@ fun SettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("settings_system_dolby_button"),
-                        shape = RoundedCornerShape(16.dp),
-                        tintColor = colors.accentPrimary.copy(alpha = 0.14f),
-                        accentBorder = colors.accentPrimary.copy(alpha = 0.52f),
+                        shape = CircleShape,
+                        tintColor = if (colors.isDark) SoftTeal.copy(alpha = 0.18f) else Color(0xFFE3F4F4),
+                        accentBorder = if (colors.isDark) SoftTeal.copy(alpha = 0.45f) else Color(0xFFB3DFE0),
+                        elevationShadow = 4.dp,
                         onClick = {
                             val effectIntent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
                                 putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
@@ -391,17 +413,17 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = AuraIcons.SoundWave,
+                            Neu3DIcon(
+                                icon = AuraIcons.SoundWave,
                                 contentDescription = "Open Phone Dolby Atmos or Sound Effects",
-                                tint = colors.accentPrimary,
-                                modifier = Modifier.size(17.dp)
+                                tint = SoftTeal,
+                                size = 17.dp
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "Phone Dolby Atmos / Sound Effects",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = colors.accentPrimary
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (colors.isDark) SoftTeal else DarkNavyTitle
                             )
                         }
                     }
@@ -412,10 +434,11 @@ fun SettingsScreen(
         // 1. Appearance & 100% Pure Water Liquid Glass Theme Card
         item(key = "settings_appearance_card") {
             GlassPanel(
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(26.dp),
                 tintColor = colors.glassStrong,
-                borderWidth = 1.25.dp,
-                accentBorder = colors.accentPrimary.copy(alpha = 0.68f)
+                borderWidth = 1.2.dp,
+                accentBorder = if (colors.isDark) SoftLavender.copy(alpha = 0.45f) else Color(0xFFD5E3F6),
+                elevationShadow = 6.dp
             ) {
                 Column(
                     modifier = Modifier
@@ -430,23 +453,25 @@ fun SettingsScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(
-                                imageVector = AuraIcons.Sparkles,
-                                contentDescription = null,
-                                tint = colors.accentPrimary,
-                                modifier = Modifier.size(20.dp)
+                            Neu3DCircularBadge(
+                                icon = AuraIcons.Sparkles,
+                                tint = SoftLavender,
+                                backgroundColor = SoftLavenderBg,
+                                borderColor = SoftLavenderBorder,
+                                size = 34.dp,
+                                iconSize = 18.dp
                             )
                             Column {
                                 Text(
                                     text = "Appearance & Theme",
-                                    style = MaterialTheme.typography.titleLarge,
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                     color = colors.textPrimary
                                 )
                                 Text(
-                                    text = "100% Pure Water Liquid Glass • Pure Dark & Light",
+                                    text = "3D Soft Glass Neumorphism • Pure Dark & Light",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.textSecondary
                                 )
@@ -454,13 +479,14 @@ fun SettingsScreen(
                         }
                         GlassPanel(
                             shape = CircleShape,
-                            tintColor = colors.accentPrimary.copy(alpha = 0.18f),
-                            accentBorder = colors.accentPrimary.copy(alpha = 0.65f)
+                            tintColor = if (colors.isDark) SoftLavender.copy(alpha = 0.22f) else SoftLavenderBg,
+                            accentBorder = SoftLavenderBorder,
+                            elevationShadow = 3.dp
                         ) {
                             Text(
-                                text = "Liquid",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.accentPrimary,
+                                text = "Glass",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = SoftLavender,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
@@ -477,7 +503,7 @@ fun SettingsScreen(
                         subtitle = "Crystal water meniscus, specular refraction & liquid droplet dock across entire app",
                         checked = settings.dynamicBlurEnabled,
                         onCheckedChange = onToggleDynamicBlur,
-                        accentColor = colors.accentPrimary,
+                        accentColor = SoftLavender,
                         testTag = "settings_dynamic_blur_switch"
                     )
                 }
@@ -489,7 +515,8 @@ fun SettingsScreen(
             GlassPanel(
                 shape = RoundedCornerShape(26.dp),
                 tintColor = colors.glassMedium,
-                accentBorder = colors.accentEmerald.copy(alpha = 0.5f)
+                accentBorder = if (colors.isDark) SoftGreen.copy(alpha = 0.45f) else Color(0xFFD5E3F6),
+                elevationShadow = 6.dp
             ) {
                 Column(
                     modifier = Modifier
@@ -499,17 +526,19 @@ fun SettingsScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            imageVector = AuraIcons.MusicNote,
-                            contentDescription = null,
-                            tint = colors.accentEmerald,
-                            modifier = Modifier.size(20.dp)
+                        Neu3DCircularBadge(
+                            icon = AuraIcons.MusicNote,
+                            tint = SoftGreen,
+                            backgroundColor = SoftGreenBg,
+                            borderColor = SoftGreenBorder,
+                            size = 34.dp,
+                            iconSize = 18.dp
                         )
                         Text(
                             text = "Playback Controls",
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             color = colors.textPrimary
                         )
                     }
@@ -519,7 +548,7 @@ fun SettingsScreen(
                         subtitle = "Automatically play the next song in the album or queue",
                         checked = settings.autoNextEnabled,
                         onCheckedChange = onToggleAutoNext,
-                        accentColor = colors.accentPrimary,
+                        accentColor = SoftLightBlue,
                         testTag = "settings_auto_next_switch"
                     )
 
@@ -1002,12 +1031,12 @@ private fun SettingsSwitchRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = if (colors.isDark) Color(0xFF041C29) else Color(0xFF004963),
-                checkedTrackColor = accentColor.copy(alpha = if (colors.isDark) 0.88f else 0.78f),
+                checkedThumbColor = Color.White,
+                checkedTrackColor = accentColor,
                 checkedBorderColor = accentColor,
-                uncheckedThumbColor = if (colors.isDark) Color(0xFF2C607A) else Color(0xFF457891),
-                uncheckedTrackColor = colors.trackInactive,
-                uncheckedBorderColor = if (colors.isDark) Color(0xFF1F4B61) else Color(0xFF7DA8BF)
+                uncheckedThumbColor = Color.White,
+                uncheckedTrackColor = if (colors.isDark) Color(0xFF1E222D) else Color(0xFFD5E1F2),
+                uncheckedBorderColor = if (colors.isDark) Color(0xFF2D3342) else Color(0xFFBDD0EA)
             ),
             modifier = Modifier.testTag(testTag)
         )

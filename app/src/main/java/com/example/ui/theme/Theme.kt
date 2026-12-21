@@ -9,6 +9,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.data.local.AppThemeMode
 
@@ -39,22 +40,22 @@ private val AuraDarkColorScheme = darkColorScheme(
 )
 
 private val AuraLightColorScheme = lightColorScheme(
-    primary = CrystalCyan,
-    onPrimary = CrystalLightElevated,
-    primaryContainer = CrystalLightSurface,
-    onPrimaryContainer = CrystalCyan,
-    secondary = CrystalCoral,
-    onSecondary = CrystalLightElevated,
-    secondaryContainer = CrystalLightSurface,
-    onSecondaryContainer = CrystalCoral,
-    tertiary = CrystalEmerald,
-    onTertiary = CrystalLightElevated,
-    background = CrystalLightBg,
-    onBackground = LightAuraGlassColors.textPrimary,
-    surface = CrystalLightSurface,
-    onSurface = LightAuraGlassColors.textPrimary,
-    surfaceVariant = CrystalLightElevated,
-    onSurfaceVariant = LightAuraGlassColors.textSecondary,
+    primary = SoftLavender,
+    onPrimary = Color.White,
+    primaryContainer = SoftLavenderBg,
+    onPrimaryContainer = SoftLavender,
+    secondary = SoftGreen,
+    onSecondary = Color.White,
+    secondaryContainer = SoftGreenBg,
+    onSecondaryContainer = SoftGreen,
+    tertiary = SoftRosePink,
+    onTertiary = Color.White,
+    background = IcyBlueCanvasMid,
+    onBackground = DarkNavyTitle,
+    surface = Color(0xFFF3F7FE),
+    onSurface = DarkNavyTitle,
+    surfaceVariant = Color(0xFFE9F0FC),
+    onSurfaceVariant = Color(0xFF475A7B),
     outline = LightAuraGlassColors.glassBorderBottom,
     outlineVariant = LightAuraGlassColors.glassBorderTop
 )

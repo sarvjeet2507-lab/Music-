@@ -167,14 +167,14 @@ object TrackCategoryMatcher {
         if (ENGLISH_ARTISTS.any { full.contains(it) }) return MusicCategory.ENGLISH_GLOBAL
         if (HINDI_ARTISTS.any { full.contains(it) }) {
             // Respect specific Hindi sub-mood context if user is inside Romantic/Sad/Party/Bollywood
-            if (fallbackContext in setOf(
+            if (fallbackContext != null && fallbackContext in setOf(
                     MusicCategory.BOLLYWOOD,
                     MusicCategory.ROMANTIC,
                     MusicCategory.SAD_HEARTBREAK,
                     MusicCategory.PARTY_DJ
                 )
             ) {
-                return fallbackContext!!
+                return fallbackContext
             }
             return MusicCategory.HINDI
         }

@@ -41,6 +41,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import android.media.MediaCodec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -69,6 +70,8 @@ class AuraPlaybackService : MediaSessionService() {
     private val ultraSmoothEngine = UltraSmoothAudioEngine()
     private var activeSoundProfile: SoundQualityProfile = SoundQualityProfile.ULTRA_HD
     private var activeDolbyAtmos: Boolean = false
+    private var codecRecoveryAttempts: Int = 0
+    private var codecRecoveryJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -155,6 +158,9 @@ class AuraPlaybackService : MediaSessionService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    codecRecoveryAttempts = 0
+                }
                 if (isPlaying && player.audioSessionId > 0) {
                     ultraSmoothEngine.attachToSession(player.audioSessionId, activeSoundProfile, activeDolbyAtmos)
                     mediaSession?.setSessionExtras(Bundle().apply {
@@ -167,6 +173,9 @@ class AuraPlaybackService : MediaSessionService() {
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    codecRecoveryAttempts = 0
+                }
                 syncWidgetFromPlayer(player, force = true)
             }
 
@@ -189,12 +198,17 @@ class AuraPlaybackService : MediaSessionService() {
                 syncWidgetFromPlayer(player, force = true)
 
                 // Seamless automatic recovery if MediaCodec was reclaimed by Android resource manager
-                if (isCodecReclaimOrDecoderError(error) && player.mediaItemCount > 0) {
+                if (isCodecReclaimOrDecoderError(error) &&
+                    player.mediaItemCount > 0 &&
+                    codecRecoveryAttempts < 3
+                ) {
+                    val attempt = ++codecRecoveryAttempts
                     val resumePos = player.currentPosition.coerceAtLeast(0L)
                     val resumeIdx = player.currentMediaItemIndex.coerceAtLeast(0)
                     val wasPlaying = player.playWhenReady || player.playbackState == Player.STATE_READY
-                    serviceScope.launch(Dispatchers.Main) {
-                        delay(120L)
+                    codecRecoveryJob?.cancel()
+                    codecRecoveryJob = serviceScope.launch(Dispatchers.Main) {
+                        delay(150L * attempt)
                         runCatching {
                             player.stop()
                             if (resumeIdx < player.mediaItemCount) {

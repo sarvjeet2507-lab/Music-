@@ -51,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
+import com.example.ui.components.AnimatedWaveformBars
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,11 +83,14 @@ import com.example.ui.components.GlassTrackRow
 import com.example.ui.components.LiquidSegmentItem
 import com.example.ui.components.LiquidWaterSegmentedBar
 import com.example.ui.components.LocalPlaybackPositionMsState
+import com.example.ui.components.Neu3DCircularBadge
+import com.example.ui.components.Neu3DIcon
 import com.example.ui.components.PureWaterLiquidDroplet
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.formatTimeMs
 import com.example.ui.theme.AuraGlassTheme
 import com.example.ui.theme.AuraIcons
+import com.example.ui.theme.*
 import com.example.ui.viewmodel.MusicUiState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -225,7 +229,7 @@ fun DiscoverScreen(
             }
         }
 
-        // 2. Sculpted Floating Liquid Search Capsule
+        // 2. Sculpted Floating 3D Neumorphic Search Capsule
         item(key = "home_search_shortcut", contentType = "search_bar") {
             GlassPanel(
                 modifier = Modifier
@@ -234,36 +238,25 @@ fun DiscoverScreen(
                     .testTag("home_search_shortcut"),
                 shape = RoundedCornerShape(27.dp),
                 tintColor = colors.glassStrong,
-                borderWidth = 1.15.dp,
-                elevationShadow = if (colors.isDark) 14.dp else 10.dp,
+                borderWidth = 1.2.dp,
+                elevationShadow = if (colors.isDark) 14.dp else 7.dp,
                 onClick = onOpenSearchTab
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(start = 10.dp, end = 12.dp),
+                        .padding(start = 9.dp, end = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(colors.accentPrimary.copy(alpha = if (colors.isDark) 0.22f else 0.14f))
-                            .border(
-                                width = 0.8.dp,
-                                color = colors.accentPrimary.copy(alpha = 0.45f),
-                                shape = CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Search,
-                            contentDescription = "Open Search",
-                            tint = colors.accentPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    Neu3DCircularBadge(
+                        icon = Icons.Filled.Search,
+                        tint = SoftLavender,
+                        backgroundColor = SoftLavenderBg,
+                        borderColor = SoftLavenderBorder,
+                        size = 38.dp,
+                        iconSize = 18.dp
+                    )
                     Text(
                         text = "Search any song, singer, DJ…",
                         style = MaterialTheme.typography.bodyMedium,
@@ -275,13 +268,18 @@ fun DiscoverScreen(
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(colors.accentEmerald.copy(alpha = if (colors.isDark) 0.18f else 0.12f))
-                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                            .background(if (colors.isDark) SoftLightBlue.copy(alpha = 0.22f) else SoftLightBlueBg)
+                            .border(
+                                width = 0.9.dp,
+                                color = if (colors.isDark) SoftLightBlue.copy(alpha = 0.45f) else SoftLightBlueBorder,
+                                shape = CircleShape
+                            )
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = "HD",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.accentEmerald
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = SoftLightBlue
                         )
                     }
                 }
@@ -289,8 +287,16 @@ fun DiscoverScreen(
         }
 
 
-        // 3. Sculpted 8K Liquid Glass Category Droplets
+        // 3. Sculpted 3D Neumorphic Glass Category Pills (Soft Light Blue, Mint, Lavender & Peach)
         item(key = "categories", contentType = "categories_row") {
+            val categoryPalettes = remember {
+                listOf(
+                    Triple(SoftLightBlue, SoftLightBlueBg, SoftLightBlueBorder),
+                    Triple(SoftMintGreen, SoftMintBg, SoftMintBorder),
+                    Triple(SoftLavender, SoftLavenderBg, SoftLavenderBorder),
+                    Triple(SoftPeachOrange, SoftPeachBg, SoftPeachBorder)
+                )
+            }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(
                     items = MusicCategory.entries,
@@ -298,20 +304,26 @@ fun DiscoverScreen(
                     contentType = { "category_chip" }
                 ) { category ->
                     val selected = uiState.selectedCategory == category
+                    val palette = categoryPalettes[category.ordinal % categoryPalettes.size]
                     val chipScaleState = animateFloatAsState(
-                        targetValue = if (selected) 1.05f else 1.0f,
+                        targetValue = if (selected) 1.04f else 1.0f,
                         animationSpec = spring(
-                            dampingRatio = 0.42f,
+                            dampingRatio = 0.46f,
                             stiffness = 240f
                         ),
                         label = "catChipScale_${category.name}"
                     )
                     GlassPanel(
                         shape = CircleShape,
-                        tintColor = if (colors.isDark) Color(0xFF000000) else colors.glassMedium,
-                        borderWidth = if (selected) 1.3.dp else 1.dp,
-                        accentBorder = if (selected) colors.accentPrimary else null,
-                        elevationShadow = if (selected) 10.dp else 0.dp,
+                        tintColor = when {
+                            selected && colors.isDark -> lerp(Color(0xFF101018), palette.first, 0.20f)
+                            selected -> palette.second
+                            colors.isDark -> Color(0xFF000000)
+                            else -> lerp(colors.glassStrong, palette.second, 0.35f)
+                        },
+                        borderWidth = if (selected) 1.35.dp else 1.dp,
+                        accentBorder = if (selected) palette.first.copy(alpha = 0.72f) else if (!colors.isDark) palette.third.copy(alpha = 0.78f) else null,
+                        elevationShadow = if (selected) 7.dp else 4.dp,
                         waterTextureIntensity = if (selected) 0f else null,
                         onClick = {
                             val now = SystemClock.elapsedRealtime()
@@ -342,7 +354,7 @@ fun DiscoverScreen(
                                 modifier = Modifier.matchParentSize(),
                                 shape = CircleShape,
                                 animateAmbientRipple = false,
-                                textureIntensity = 4.0f,
+                                textureIntensity = 2.6f,
                                 bubble3D = true,
                                 ecoMode = uiState.settings.ecoBatteryMode
                             )
@@ -354,8 +366,10 @@ fun DiscoverScreen(
                         ) {
                             Text(
                                 text = category.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (selected) colors.accentPrimary else colors.textSecondary
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
+                                ),
+                                color = if (selected) palette.first else if (colors.isDark) colors.textPrimary else lerp(DarkNavyTitle, palette.first, 0.35f)
                             )
                         }
                     }
@@ -388,24 +402,26 @@ fun DiscoverScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = AuraIcons.History,
-                                contentDescription = null,
-                                tint = colors.accentPrimary,
-                                modifier = Modifier.size(14.dp)
+                            Neu3DCircularBadge(
+                                icon = AuraIcons.History,
+                                tint = SoftGreen,
+                                backgroundColor = SoftGreenBg,
+                                borderColor = SoftGreenBorder,
+                                size = 28.dp,
+                                iconSize = 15.dp
                             )
                             Text(
                                 text = "Recently Played",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = colors.textSecondary
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = colors.textPrimary
                             )
                         }
                         Text(
                             text = "Clear",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.textMuted,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (colors.isDark) SoftLightBlue.copy(alpha = 0.9f) else SoftLightBlue,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .clip(CircleShape)
@@ -426,6 +442,7 @@ fun DiscoverScreen(
                                 track = track,
                                 isActive = isActive,
                                 isPlaying = isActive && uiState.playback.showPauseButton,
+                                ecoMode = uiState.settings.ecoBatteryMode,
                                 activeDurationMs = uiState.playback.durationMs,
                                 onClick = {
                                     onPlayTracks(recentPlayed, index, null, "Recently Played")
@@ -459,26 +476,20 @@ fun DiscoverScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.accentEmerald.copy(alpha = if (colors.isDark) 0.20f else 0.14f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = AuraIcons.Sparkles,
-                                    contentDescription = null,
-                                    tint = colors.accentEmerald,
-                                    modifier = Modifier.size(10.dp)
-                                )
-                            }
+                            Neu3DCircularBadge(
+                                icon = AuraIcons.Sparkles,
+                                tint = SoftPeachOrange,
+                                backgroundColor = SoftPeachBg,
+                                borderColor = SoftPeachBorder,
+                                size = 28.dp,
+                                iconSize = 15.dp
+                            )
                             Text(
                                 text = recTitle,
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = colors.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -489,7 +500,7 @@ fun DiscoverScreen(
                             Text(
                                 text = "Loading…",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = colors.accentEmerald
+                                color = SoftPeachOrange
                             )
                         }
                     }
@@ -560,20 +571,14 @@ fun DiscoverScreen(
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(colors.accentPrimary.copy(alpha = if (colors.isDark) 0.18f else 0.12f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = AuraIcons.MusicNote,
-                            contentDescription = null,
-                            tint = colors.accentPrimary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    Neu3DCircularBadge(
+                        icon = AuraIcons.MusicNote,
+                        tint = SoftLavender,
+                        backgroundColor = SoftLavenderBg,
+                        borderColor = SoftLavenderBorder,
+                        size = 30.dp,
+                        iconSize = 16.dp
+                    )
                     Text(
                         text = when {
                             uiState.settings.offlineOnlyMode -> "Offline Ready (${tracks.size})"
@@ -589,7 +594,7 @@ fun DiscoverScreen(
                             uiState.selectedCategory == MusicCategory.ALL_SONGS -> "${eraPrefix}All Songs"
                             else -> "$eraPrefix${uiState.selectedCategory.label} Songs"
                         },
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = colors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -599,18 +604,21 @@ fun DiscoverScreen(
                 if (uiState.isLoadingCatalog) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
-                        color = colors.accentPrimary,
+                        color = SoftLavender,
                         strokeWidth = 2.dp
                     )
                 } else if (tracks.isNotEmpty()) {
                     GlassPanel(
                         shape = CircleShape,
-                        tintColor = colors.glassMedium
+                        tintColor = if (colors.isDark) SoftLightBlue.copy(alpha = 0.18f) else SoftLightBlueBg,
+                        borderWidth = 0.9.dp,
+                        accentBorder = SoftLightBlueBorder,
+                        elevationShadow = 3.dp
                     ) {
                         Text(
                             text = "${tracks.size} songs",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.accentPrimary,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = SoftLightBlue,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                         )
                     }
@@ -744,7 +752,6 @@ private fun LiquidSegmentedEraBar(
     ecoMode: Boolean,
     onSelectEra: (SongEra) -> Unit
 ) {
-    val colors = AuraGlassTheme.colors
     val eras = SongEra.entries
     val selectedIndex = eras.indexOf(selectedEra).coerceAtLeast(0)
 
@@ -753,7 +760,7 @@ private fun LiquidSegmentedEraBar(
             LiquidSegmentItem(
                 label = era.shortLabel,
                 testTag = "era_chip_${era.name.lowercase()}",
-                activeColor = colors.accentEmerald
+                activeColor = SoftLightBlue
             )
         },
         selectedIndex = selectedIndex,
@@ -761,7 +768,7 @@ private fun LiquidSegmentedEraBar(
         onSelectIndex = { idx -> onSelectEra(eras[idx]) },
         height = 48.dp,
         outerCornerRadius = 24.dp,
-        textStyle = MaterialTheme.typography.labelMedium
+        textStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
     )
 }
 
@@ -771,16 +778,30 @@ private fun LiquidSegmentedEraBar(
 @Composable
 private fun LiveCompactPlaySubtitle(
     durationMs: Long,
-    color: Color
+    color: Color,
+    isPlaying: Boolean,
+    ecoMode: Boolean
 ) {
     val posMs = LocalPlaybackPositionMsState.current.value
-    Text(
-        text = "${formatTimeMs(posMs)} / ${formatTimeMs(durationMs)}",
-        style = MaterialTheme.typography.labelSmall,
-        color = color,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
-    )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = "${formatTimeMs(posMs)} / ${formatTimeMs(durationMs)}",
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (isPlaying) {
+            AnimatedWaveformBars(
+                isPlaying = true,
+                ecoMode = ecoMode,
+                barColor = color
+            )
+        }
+    }
 }
 
 @Composable
@@ -788,13 +809,14 @@ private fun CompactRecentPlayCard(
     track: TrackEntity,
     isActive: Boolean,
     isPlaying: Boolean,
+    ecoMode: Boolean = false,
     activeDurationMs: Long = 0L,
     onClick: () -> Unit
 ) {
     val colors = AuraGlassTheme.colors
     val effectiveDuration = if (isActive && activeDurationMs > 1_000L) activeDurationMs else track.durationMs
-    val progressBrush = remember(colors.accentPrimary, colors.accentEmerald) {
-        Brush.horizontalGradient(listOf(colors.accentPrimary, colors.accentEmerald))
+    val progressBrush = remember {
+        Brush.horizontalGradient(listOf(SoftTeal, Color(0xFF2DD4BF)))
     }
     val posState = LocalPlaybackPositionMsState.current
 
@@ -803,10 +825,10 @@ private fun CompactRecentPlayCard(
             .width(172.dp)
             .height(54.dp),
         shape = RoundedCornerShape(16.dp),
-        tintColor = if (isActive) colors.accentPrimary.copy(alpha = if (colors.isDark) 0.22f else 0.14f) else colors.glassMedium,
-        borderWidth = if (isActive) 1.15.dp else 0.9.dp,
-        accentBorder = if (isActive) colors.accentPrimary else null,
-        elevationShadow = if (isActive) 6.dp else 0.dp,
+        tintColor = if (isActive) (if (colors.isDark) SoftTeal.copy(alpha = 0.22f) else SoftTealBg) else colors.glassMedium,
+        borderWidth = if (isActive) 1.2.dp else 0.9.dp,
+        accentBorder = if (isActive) SoftTeal else null,
+        elevationShadow = if (isActive) 7.dp else 5.dp,
         onClick = onClick
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -839,7 +861,7 @@ private fun CompactRecentPlayCard(
                         Icon(
                             imageVector = if (isActive && isPlaying) AuraIcons.Pause else AuraIcons.Play,
                             contentDescription = null,
-                            tint = if (colors.isDark) colors.accentPrimary else Color.White,
+                            tint = if (colors.isDark) SoftTeal else Color.White,
                             modifier = Modifier.size(11.dp)
                         )
                     }
@@ -848,15 +870,17 @@ private fun CompactRecentPlayCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = track.title,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (isActive) colors.accentPrimary else colors.textPrimary,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (isActive) SoftTeal else colors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     if (isActive) {
                         LiveCompactPlaySubtitle(
                             durationMs = effectiveDuration,
-                            color = colors.accentPrimary
+                            color = SoftTeal,
+                            isPlaying = isPlaying,
+                            ecoMode = ecoMode
                         )
                     } else {
                         Text(
@@ -915,8 +939,10 @@ private fun StatusGlassBadge(
 
     GlassPanel(
         shape = CircleShape,
-        tintColor = dotColor.copy(alpha = if (colors.isDark) 0.16f else 0.13f),
-        accentBorder = dotColor.copy(alpha = 0.65f)
+        tintColor = if (colors.isDark) dotColor.copy(alpha = 0.16f) else Color(0xFFF6F9FF),
+        borderWidth = 1.dp,
+        accentBorder = dotColor.copy(alpha = 0.55f),
+        elevationShadow = 4.dp
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
@@ -948,8 +974,7 @@ private fun StatusGlassBadge(
 
 /**
  * Sleek, subtle 10%-depth 3D wordmark exclusively for the Home screen "AuraPlay" title:
- * tight soft cast shadow + ultra-shallow 2-step micro-bevel wall + crisp high-contrast
- * crystal-gradient front face.
+ * tight soft cast shadow + ultra-shallow 2-step micro-bevel wall + crisp elegant blue front face.
  */
 @Composable
 private fun AuraPlay3DTitle(
@@ -964,33 +989,33 @@ private fun AuraPlay3DTitle(
         letterSpacing = (-0.5).sp
     )
 
-    val extrudeFar = if (colors.isDark) Color(0xFF0A3A5C) else Color(0xFF0E456B)
-    val extrudeNear = if (colors.isDark) Color(0xFF1584B8) else Color(0xFF167CB3)
+    val extrudeFar = if (colors.isDark) Color(0xFF0F2642) else Color(0xFF1E3A8A)
+    val extrudeNear = if (colors.isDark) Color(0xFF1E40AF) else Color(0xFF2563EB)
 
-    val frontFaceBrush = remember(colors.isDark, colors.accentPrimary, colors.accentEmerald) {
+    val frontFaceBrush = remember(colors.isDark) {
         if (colors.isDark) {
             Brush.verticalGradient(
                 colors = listOf(
-                    Color(0xFF9DF7FF),
-                    colors.accentPrimary,
-                    colors.accentEmerald
+                    Color(0xFF93C5FD),
+                    Color(0xFF60A5FA),
+                    Color(0xFF3B82F6)
                 )
             )
         } else {
             Brush.verticalGradient(
                 colors = listOf(
-                    Color(0xFF0B2540),
-                    Color(0xFF006D9E),
-                    Color(0xFF00B4D8)
+                    ElegantAppTitleBlue,
+                    Color(0xFF1D4ED8),
+                    Color(0xFF2563EB)
                 )
             )
         }
     }
     val castShadowStyle = remember(colors.isDark, baseStyle) {
         baseStyle.copy(
-            color = if (colors.isDark) Color(0xFF00D4FF).copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.12f),
+            color = if (colors.isDark) Color(0xFF3B82F6).copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.12f),
             shadow = Shadow(
-                color = if (colors.isDark) Color(0xFF00D4FF).copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.18f),
+                color = if (colors.isDark) Color(0xFF3B82F6).copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.15f),
                 offset = Offset(1f, 1.5f),
                 blurRadius = 3.5f
             )
@@ -1032,7 +1057,7 @@ private fun AuraPlay3DTitle(
                 .offset(x = 0.18.dp, y = 0.22.dp)
                 .clearAndSetSemantics {}
         )
-        // Crisp pixel-aligned high-contrast 3D front face
+        // Crisp pixel-aligned elegant blue 3D front face
         Text(
             text = text,
             style = baseStyle.copy(brush = frontFaceBrush),
@@ -1044,8 +1069,7 @@ private fun AuraPlay3DTitle(
 
 /**
  * Tactile sculpted 3D music icon sphere beside the Home screen "AuraPlay" title:
- * extruded 3D cylinder base + multi-stop 3D spherical lighting orb + top-left glass meniscus gloss +
- * multi-layered extruded 3D music note glyph inside.
+ * subtle blue and purple gradient + glossy 3D glass sphere meniscus + extruded 3D music note glyph.
  */
 @Composable
 private fun AuraPlay3DMusicIcon(
@@ -1053,10 +1077,10 @@ private fun AuraPlay3DMusicIcon(
 ) {
     val colors = AuraGlassTheme.colors
     val density = LocalDensity.current
-    val baseExtrudeColor = if (colors.isDark) Color(0xFF020202) else lerp(colors.accentPrimary, Color(0xFF041426), 0.62f)
-    val midSphereDeep = lerp(colors.accentEmerald, Color(0xFF06253A), 0.55f)
-    val noteDeepExtrude = if (colors.isDark) Color(0xFF030303) else lerp(colors.accentPrimary, Color(0xFF031424), 0.78f)
-    val noteMidExtrude = if (colors.isDark) Color(0xFF0D0D0F) else lerp(colors.accentPrimary, Color(0xFF082E4A), 0.55f)
+    val baseExtrudeColor = if (colors.isDark) Color(0xFF0F0E1E) else Color(0xFF312E81)
+    val midSphereDeep = if (colors.isDark) Color(0xFF1E1B4B) else Color(0xFF4338CA)
+    val noteDeepExtrude = if (colors.isDark) Color(0xFF0F0E1E) else Color(0xFF1E1B4B)
+    val noteMidExtrude = if (colors.isDark) Color(0xFF1E1B4B) else Color(0xFF3730A3)
 
     Box(
         modifier = modifier
@@ -1077,7 +1101,7 @@ private fun AuraPlay3DMusicIcon(
                 .background(baseExtrudeColor)
         )
 
-        // 2. Sculpted 3D glossy crystal sphere body (pure obsidian black in Dark Mode)
+        // 2. Sculpted 3D glossy crystal sphere body with subtle blue and purple gradient
         Box(
             modifier = Modifier
                 .size(42.dp)
@@ -1086,8 +1110,8 @@ private fun AuraPlay3DMusicIcon(
                         Modifier.shadow(
                             elevation = 10.dp,
                             shape = CircleShape,
-                            ambientColor = colors.accentPrimary.copy(alpha = 0.55f),
-                            spotColor = colors.accentEmerald.copy(alpha = 0.45f)
+                            ambientColor = SoftLogoBlue.copy(alpha = 0.45f),
+                            spotColor = SoftLogoPurple.copy(alpha = 0.40f)
                         )
                     } else Modifier
                 )
@@ -1096,15 +1120,15 @@ private fun AuraPlay3DMusicIcon(
                     Brush.verticalGradient(
                         colors = if (colors.isDark) {
                             listOf(
-                                Color(0xFF101012),
-                                Color(0xFF050506),
+                                Color(0xFF241E3D),
+                                Color(0xFF141024),
                                 Color(0xFF000000)
                             )
                         } else {
                             listOf(
-                                Color(0xFF28B8DC),
-                                colors.accentPrimary,
-                                colors.accentEmerald,
+                                SoftLogoBlue,
+                                Color(0xFF818CF8),
+                                SoftLogoPurple,
                                 midSphereDeep
                             )
                         }
@@ -1116,7 +1140,7 @@ private fun AuraPlay3DMusicIcon(
                         drawOval(
                             brush = Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = 0.36f),
+                                    Color.White.copy(alpha = 0.42f),
                                     Color.Transparent
                                 ),
                                 startY = 0f,
@@ -1132,15 +1156,15 @@ private fun AuraPlay3DMusicIcon(
                     brush = Brush.linearGradient(
                         colors = if (colors.isDark) {
                             listOf(
-                                Color(0xFF28282B),
-                                Color(0xFF141416),
+                                Color(0xFF3F355C),
+                                Color(0xFF221A38),
                                 Color(0xFF000000)
                             )
                         } else {
                             listOf(
                                 Color.White.copy(alpha = 0.85f),
-                                colors.accentPrimary.copy(alpha = 0.42f),
-                                Color.Black.copy(alpha = 0.35f)
+                                SoftLogoBlue.copy(alpha = 0.45f),
+                                SoftLogoPurple.copy(alpha = 0.35f)
                             )
                         }
                     ),
@@ -1175,18 +1199,18 @@ private fun AuraPlay3DMusicIcon(
                     .size(22.dp)
                     .offset(x = 0.45.dp, y = 0.85.dp)
             )
-            // 3D. Front sculpted 3D music note face (luminous cyan in Dark Mode, crisp white in Light Mode)
+            // 3D. Front sculpted 3D music note face
             Icon(
                 imageVector = AuraIcons.MusicNote,
                 contentDescription = null,
-                tint = if (colors.isDark) colors.accentPrimary else Color.White,
+                tint = if (colors.isDark) Color(0xFFE0E7FF) else Color.White,
                 modifier = Modifier.size(22.dp)
             )
             // 3E. Top-left 3D specular rim glint
             Icon(
                 imageVector = AuraIcons.MusicNote,
                 contentDescription = null,
-                tint = if (colors.isDark) colors.accentEmerald.copy(alpha = 0.45f) else Color(0xFFE8FDFF).copy(alpha = 0.55f),
+                tint = if (colors.isDark) SoftLogoBlue.copy(alpha = 0.45f) else Color(0xFFEEF2FF).copy(alpha = 0.65f),
                 modifier = Modifier
                     .size(22.dp)
                     .offset(x = (-0.45).dp, y = (-0.55).dp)
@@ -1209,13 +1233,13 @@ private fun TrendingRecommendedCard(
             .testTag("trending_recommended_card_${track.id}"),
         shape = RoundedCornerShape(16.dp),
         tintColor = if (isActive) {
-            colors.accentPrimary.copy(alpha = if (colors.isDark) 0.22f else 0.16f)
+            if (colors.isDark) SoftPeachOrange.copy(alpha = 0.22f) else SoftPeachBg
         } else {
             colors.glassMedium
         },
         borderWidth = if (isActive) 1.2.dp else 1.dp,
-        accentBorder = if (isActive) colors.accentPrimary else colors.accentEmerald.copy(alpha = if (colors.isDark) 0.36f else 0.42f),
-        elevationShadow = if (isActive) 7.dp else 3.dp,
+        accentBorder = if (isActive) SoftPeachOrange else if (!colors.isDark) SoftPeachBorder.copy(alpha = 0.6f) else null,
+        elevationShadow = if (isActive) 7.dp else 5.dp,
         onClick = onClick
     ) {
         Column(
@@ -1242,9 +1266,9 @@ private fun TrendingRecommendedCard(
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    Color.Black.copy(alpha = 0.12f),
+                                    Color.Black.copy(alpha = 0.10f),
                                     Color.Transparent,
-                                    Color.Black.copy(alpha = 0.48f)
+                                    Color.Black.copy(alpha = 0.44f)
                                 )
                             )
                         )
@@ -1254,13 +1278,18 @@ private fun TrendingRecommendedCard(
                         .align(Alignment.TopStart)
                         .padding(4.dp)
                         .clip(CircleShape)
-                        .background(colors.elevated.copy(alpha = 0.88f))
-                        .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                        .background(if (colors.isDark) Color(0xFF2C1910) else SoftPeachBg)
+                        .border(
+                            width = 0.7.dp,
+                            color = if (colors.isDark) SoftPeachOrange.copy(alpha = 0.4f) else SoftPeachBorder,
+                            shape = CircleShape
+                        )
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = if (track.genre.isNotBlank()) track.genre else "Trending",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.accentEmerald,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = SoftPeachOrange,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1269,26 +1298,26 @@ private fun TrendingRecommendedCard(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(4.dp)
-                        .size(25.dp)
+                        .size(26.dp)
                         .clip(CircleShape)
                         .background(
-                            Brush.linearGradient(listOf(colors.accentPrimary, colors.accentEmerald))
+                            Brush.linearGradient(listOf(SoftPeachOrange, Color(0xFFFDBA74)))
                         ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (isActive && isPlaying) AuraIcons.Pause else AuraIcons.Play,
                         contentDescription = if (isActive && isPlaying) "Pause ${track.title}" else "Play ${track.title}",
-                        tint = colors.onAccent,
-                        modifier = Modifier.size(11.dp)
+                        tint = Color.White,
+                        modifier = Modifier.size(12.dp)
                     )
                 }
             }
 
             Text(
                 text = track.title,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (isActive) colors.accentPrimary else colors.textPrimary,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = if (isActive) SoftPeachOrange else colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

@@ -99,6 +99,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -132,6 +133,7 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.AuraGlassTheme
 import com.example.ui.theme.AuraIcons
 import com.example.ui.theme.AuraPlayTheme
+import com.example.ui.theme.*
 import com.example.ui.theme.resolveDarkTheme
 import com.example.ui.viewmodel.MainTab
 import com.example.ui.viewmodel.MusicUiState
@@ -791,13 +793,16 @@ private fun AuraPlayRootApp(
 private data class NavItemSpec(
     val tab: MainTab,
     val labelRes: Int,
-    val icon: ImageVector
+    val icon: ImageVector,
+    val pastelColor: Color,
+    val pastelBg: Color,
+    val pastelBorder: Color
 )
 
 /**
- * Ultra-smooth, GPU-composited Water Liquid Glass Floating Dock.
+ * Ultra-smooth, GPU-composited 3D Soft Glass Neumorphism Floating Dock.
  * Supports both tap transitions and live thumb-drag scrubbing across Home, Search,
- * Downloads, and Playlists with velocity-coupled liquid droplet stretch physics.
+ * Downloads, Playlists, and Settings with raised circular active pad physics.
  */
 @Composable
 private fun LiquidGlassFloatingDock(
@@ -813,11 +818,11 @@ private fun LiquidGlassFloatingDock(
     val density = LocalDensity.current
     val items = remember {
         listOf(
-            NavItemSpec(MainTab.HOME, R.string.nav_home, AuraIcons.Home),
-            NavItemSpec(MainTab.SEARCH, R.string.nav_search, Icons.Filled.Search),
-            NavItemSpec(MainTab.DOWNLOADS, R.string.nav_downloads, AuraIcons.Download),
-            NavItemSpec(MainTab.PLAYLISTS, R.string.nav_playlists, AuraIcons.QueueMusic),
-            NavItemSpec(MainTab.SETTINGS, R.string.nav_settings, Icons.Filled.Settings)
+            NavItemSpec(MainTab.HOME, R.string.nav_home, AuraIcons.Home, SoftLavender, SoftLavenderBg, SoftLavenderBorder),
+            NavItemSpec(MainTab.SEARCH, R.string.nav_search, Icons.Filled.Search, SoftLightBlue, SoftLightBlueBg, SoftLightBlueBorder),
+            NavItemSpec(MainTab.DOWNLOADS, R.string.nav_downloads, AuraIcons.Download, SoftGreen, SoftGreenBg, SoftGreenBorder),
+            NavItemSpec(MainTab.PLAYLISTS, R.string.nav_playlists, AuraIcons.QueueMusic, SoftIndigo, SoftIndigoBg, SoftIndigoBorder),
+            NavItemSpec(MainTab.SETTINGS, R.string.nav_settings, Icons.Filled.Settings, SoftSlateBlue, SoftSlateBlueBg, Color(0xFFC4D1E2))
         )
     }
     val selectedIndex = items.indexOfFirst { it.tab == selectedTab }.coerceAtLeast(0)
@@ -893,26 +898,34 @@ private fun LiquidGlassFloatingDock(
     }
 
     val dockShape = RoundedCornerShape(36.dp)
-    val dockBackgroundColor = if (colors.isDark) {
-        Color.Black.copy(alpha = 0.90f)
-    } else {
-        Color.White
+    val dockBackgroundBrush = remember(colors.isDark) {
+        if (colors.isDark) {
+            Brush.verticalGradient(
+                listOf(Color.Black.copy(alpha = 0.92f), Color.Black.copy(alpha = 0.94f))
+            )
+        } else {
+            Brush.linearGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.94f),
+                    Color(0xFFF1F6FF).copy(alpha = 0.90f),
+                    Color(0xFFE7EFFD).copy(alpha = 0.88f)
+                )
+            )
+        }
     }
     val dockBorderBrush = remember(colors.isDark) {
-        Brush.verticalGradient(
+        Brush.linearGradient(
             colors = if (colors.isDark) {
                 listOf(
                     Color(0xFF3F3F46).copy(alpha = 0.56f),
                     Color(0xFF27272A).copy(alpha = 0.48f),
-                    Color(0xFF18181B).copy(alpha = 0.45f),
-                    Color(0xFF27272A).copy(alpha = 0.40f)
+                    Color(0xFF18181B).copy(alpha = 0.45f)
                 )
             } else {
                 listOf(
-                    Color(0xFFCBD5E1).copy(alpha = 0.80f),
-                    Color(0xFFE2E8F0).copy(alpha = 0.72f),
-                    Color(0xFFCBD5E1).copy(alpha = 0.68f),
-                    Color(0xFF94A3B8).copy(alpha = 0.54f)
+                    Color.White.copy(alpha = 0.98f),
+                    Color(0xFFE3ECFB).copy(alpha = 0.90f),
+                    Color(0xFFC5D5EE).copy(alpha = 0.82f)
                 )
             }
         )
@@ -920,7 +933,7 @@ private fun LiquidGlassFloatingDock(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(72.dp)
+            .height(74.dp)
             .graphicsLayer {
                 if (!isLowPowerMode) {
                     val flex = touchFlex.value
@@ -931,14 +944,14 @@ private fun LiquidGlassFloatingDock(
                 }
             }
             .shadow(
-                elevation = if (colors.isDark) 14.dp else 10.dp,
+                elevation = if (colors.isDark) 14.dp else 12.dp,
                 shape = dockShape,
-                ambientColor = if (colors.isDark) Color.Black.copy(alpha = 0.65f) else Color(0xFF64748B).copy(alpha = 0.22f),
-                spotColor = if (colors.isDark) Color.Black.copy(alpha = 0.55f) else Color(0xFF475569).copy(alpha = 0.18f)
+                ambientColor = if (colors.isDark) Color.Black.copy(alpha = 0.65f) else NeuShadowCool.copy(alpha = 0.54f),
+                spotColor = if (colors.isDark) Color.Black.copy(alpha = 0.55f) else NeuShadowCool.copy(alpha = 0.42f)
             )
             .clip(dockShape)
-            .background(dockBackgroundColor)
-            .border(1.dp, dockBorderBrush, dockShape)
+            .background(dockBackgroundBrush)
+            .border(1.2.dp, dockBorderBrush, dockShape)
             .testTag("liquid_glass_dock")
     ) {
 
@@ -1075,8 +1088,21 @@ private fun LiquidGlassFloatingDock(
                 if (isLowPowerMode) 0f else lensLift.value.coerceIn(0f, 1f)
             }
 
-            // 8K ultra-stretchable Liquid Glass sliding water droplet (0 idle CPU/GPU frames)
-            PureWaterLiquidDroplet(
+            val activeItem = items[selectedIndex]
+            val activeCircleBg by animateColorAsState(
+                targetValue = if (colors.isDark) lerp(Color(0xFF14141C), activeItem.pastelColor, 0.22f) else activeItem.pastelBg,
+                animationSpec = tween(durationMillis = 260),
+                label = "dockActiveCircleBg"
+            )
+            val activeCircleBorder by animateColorAsState(
+                targetValue = if (colors.isDark) activeItem.pastelColor.copy(alpha = 0.42f) else activeItem.pastelBorder,
+                animationSpec = tween(durationMillis = 260),
+                label = "dockActiveCircleBorder"
+            )
+            val activeCircleSizeDp = minOf(slotWidthDp - 4.dp, maxHeight).coerceAtLeast(0.dp)
+
+            // Active navigation tab: soft raised 3D circular neumorphic pad with smooth sliding physics
+            Box(
                 modifier = Modifier
                     .width(slotWidthDp)
                     .fillMaxHeight()
@@ -1093,22 +1119,70 @@ private fun LiquidGlassFloatingDock(
                         transformOrigin = TransformOrigin(pivotX, 0.5f)
                         translationX = pos * slotWidthPx
                         translationY = -lift * 1.6f + squish * 0.8f
-                        // Highly elastic Poisson liquid elongation & jelly bounce settle
-                        scaleX = 1f + lift * 0.14f + stretch * 0.38f - squish * 0.14f
-                        scaleY = 1f + lift * 0.10f - stretch * 0.13f + squish * 0.13f
-                        rotationZ = if (isLowPowerMode) 0f else signedDelta * 2.0f + vel * 1.45f
+                        scaleX = 1f + lift * 0.12f + stretch * 0.30f - squish * 0.12f
+                        scaleY = 1f + lift * 0.08f - stretch * 0.10f + squish * 0.10f
+                        rotationZ = if (isLowPowerMode) 0f else signedDelta * 1.6f + vel * 1.2f
                         cameraDistance = 16f * density.density
                     },
-                shape = RoundedCornerShape(30.dp),
-                motionPhaseProvider = {
-                    dropletIndex.value * 1.55f + dragVelocityBoostState.floatValue * 1.25f
-                },
-                stretchProvider = computeStretch,
-                lensLiftProvider = computeLift,
-                animateAmbientRipple = false,
-                iosDialerLens = true,
-                ecoMode = isLowPowerMode
-            )
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(activeCircleSizeDp)
+                        .then(
+                            if (!colors.isDark) {
+                                Modifier.shadow(
+                                    elevation = 7.dp,
+                                    shape = CircleShape,
+                                    ambientColor = NeuShadowCool.copy(alpha = 0.52f),
+                                    spotColor = activeItem.pastelColor.copy(alpha = 0.24f)
+                                )
+                            } else Modifier
+                        )
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                colors = if (colors.isDark) {
+                                    listOf(
+                                        lerp(activeCircleBg, Color.White, 0.08f),
+                                        activeCircleBg,
+                                        lerp(activeCircleBg, Color.Black, 0.28f)
+                                    )
+                                } else {
+                                    listOf(
+                                        Color.White.copy(alpha = 0.96f),
+                                        activeCircleBg.copy(alpha = 0.90f),
+                                        lerp(activeCircleBg, activeItem.pastelColor, 0.18f).copy(alpha = 0.86f)
+                                    )
+                                }
+                            )
+                        )
+                        .border(
+                            width = 1.25.dp,
+                            brush = Brush.linearGradient(
+                                colors = if (colors.isDark) {
+                                    listOf(activeCircleBorder, activeCircleBorder.copy(alpha = 0.35f))
+                                } else {
+                                    listOf(Color.White, activeCircleBorder)
+                                }
+                            ),
+                            shape = CircleShape
+                        )
+                ) {
+                    PureWaterLiquidDroplet(
+                        modifier = Modifier.fillMaxSize(),
+                        shape = CircleShape,
+                        motionPhaseProvider = {
+                            dropletIndex.value * 1.55f + dragVelocityBoostState.floatValue * 1.25f
+                        },
+                        stretchProvider = computeStretch,
+                        lensLiftProvider = computeLift,
+                        animateAmbientRipple = false,
+                        iosDialerLens = true,
+                        ecoMode = isLowPowerMode
+                    )
+                }
+            }
 
             Row(
                 modifier = Modifier.fillMaxSize(),
@@ -1118,9 +1192,9 @@ private fun LiquidGlassFloatingDock(
                     val isSelectedTab = selectedTab == item.tab
                     val interactionSource = remember { MutableInteractionSource() }
                     val targetLabelColor = when {
-                        isSelectedTab -> colors.accentPrimary
+                        isSelectedTab -> item.pastelColor
                         colors.isDark -> colors.textSecondary
-                        else -> Color(0xFF1B2B3A)
+                        else -> MutedDarkGrey
                     }
                     val labelColor by animateColorAsState(
                         targetValue = targetLabelColor,
@@ -1136,7 +1210,7 @@ private fun LiquidGlassFloatingDock(
                             .clip(RoundedCornerShape(28.dp))
                             .clickable(
                                 interactionSource = interactionSource,
-                                indication = ripple(color = colors.accentPrimary.copy(alpha = 0.20f)),
+                                indication = ripple(color = item.pastelColor.copy(alpha = 0.22f)),
                                 onClick = { onSelectTab(item.tab) }
                             )
                             .testTag("nav_tab_${item.tab.route}"),
@@ -1159,6 +1233,7 @@ private fun LiquidGlassFloatingDock(
                                 icon = item.icon,
                                 contentDescription = stringResource(item.labelRes),
                                 isActive = isSelectedTab,
+                                activeColor = item.pastelColor,
                                 size = 22.dp
                             )
                             if (item.tab == MainTab.DOWNLOADS && (downloadCount > 0 || isDownloading)) {
@@ -1166,21 +1241,23 @@ private fun LiquidGlassFloatingDock(
                                     modifier = Modifier
                                         .offset(x = 8.dp, y = (-4).dp)
                                         .clip(CircleShape)
-                                        .background(if (isDownloading) colors.accentPrimary else colors.accentEmerald)
+                                        .background(if (isDownloading) item.pastelColor else SoftGreen)
                                         .padding(horizontal = 4.dp, vertical = 1.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = if (isDownloading) "↓" else downloadCount.coerceAtMost(99).toString(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.onAccent
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White
                                     )
                                 }
                             }
                         }
                         Text(
                             text = stringResource(item.labelRes),
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (isSelectedTab) FontWeight.Bold else FontWeight.Medium
+                            ),
                             color = labelColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1209,24 +1286,25 @@ private fun Dock3DIcon(
     icon: ImageVector,
     contentDescription: String,
     isActive: Boolean,
+    activeColor: Color = SoftLavender,
     size: Dp = 22.dp
 ) {
     val colors = AuraGlassTheme.colors
     val targetPrimaryColor = when {
-        isActive -> colors.accentPrimary
-        colors.isDark -> Color(0xFFE4ECF5)
-        else -> Color(0xFF1E3245)
+        isActive -> activeColor
+        colors.isDark -> lerp(activeColor, Color(0xFFD8E4F2), 0.50f)
+        else -> lerp(activeColor, MutedDarkGrey, 0.34f)
     }
     val primaryColor by animateColorAsState(
         targetValue = targetPrimaryColor,
         animationSpec = tween(durationMillis = 220),
         label = "dock3dIconColor"
     )
-    val extrudeColor = lerp(primaryColor, Color.Black, if (colors.isDark) 0.50f else 0.36f)
-    val shadowColor = Color.Black.copy(alpha = if (colors.isDark) 0.72f else 0.22f)
+    val extrudeColor = lerp(primaryColor, if (colors.isDark) Color.Black else DarkNavyTitle, if (colors.isDark) 0.52f else 0.36f)
+    val shadowColor = (if (colors.isDark) Color.Black else DarkNavyTitle).copy(alpha = if (colors.isDark) 0.68f else 0.20f)
 
     Box(
-        modifier = Modifier.size(size + 9.dp),
+        modifier = Modifier.size(size + 7.dp),
         contentAlignment = Alignment.Center
     ) {
         // Layer 1: Cast 3D floating shadow
@@ -1236,16 +1314,16 @@ private fun Dock3DIcon(
             tint = shadowColor,
             modifier = Modifier
                 .size(size)
-                .offset(x = 0.7.dp, y = 2.4.dp)
+                .offset(x = 0.65.dp, y = 2.1.dp)
         )
-        // Layer 2: Solid 3D extruded bevel rim (gives physical thickness)
+        // Layer 2: Solid 3D extruded bevel rim (physical depth)
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = extrudeColor,
             modifier = Modifier
                 .size(size)
-                .offset(x = 0.2.dp, y = 1.25.dp)
+                .offset(x = 0.2.dp, y = 1.05.dp)
         )
         // Layer 3: Sculpted front 3D icon face
         Icon(
@@ -1253,6 +1331,15 @@ private fun Dock3DIcon(
             contentDescription = contentDescription,
             tint = primaryColor,
             modifier = Modifier.size(size)
+        )
+        // Layer 4: Subtle top-left specular highlight
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = if (colors.isDark) 0.22f else 0.36f),
+            modifier = Modifier
+                .size(size)
+                .offset(x = (-0.3).dp, y = (-0.35).dp)
         )
     }
 }
@@ -1271,11 +1358,11 @@ private fun GlassSideNavigationRail(
     val density = LocalDensity.current
     val items = remember {
         listOf(
-            NavItemSpec(MainTab.HOME, R.string.nav_home, AuraIcons.Home),
-            NavItemSpec(MainTab.SEARCH, R.string.nav_search, Icons.Filled.Search),
-            NavItemSpec(MainTab.DOWNLOADS, R.string.nav_downloads, AuraIcons.Download),
-            NavItemSpec(MainTab.PLAYLISTS, R.string.nav_playlists, AuraIcons.QueueMusic),
-            NavItemSpec(MainTab.SETTINGS, R.string.nav_settings, Icons.Filled.Settings)
+            NavItemSpec(MainTab.HOME, R.string.nav_home, AuraIcons.Home, SoftLavender, SoftLavenderBg, SoftLavenderBorder),
+            NavItemSpec(MainTab.SEARCH, R.string.nav_search, Icons.Filled.Search, SoftLightBlue, SoftLightBlueBg, SoftLightBlueBorder),
+            NavItemSpec(MainTab.DOWNLOADS, R.string.nav_downloads, AuraIcons.Download, SoftGreen, SoftGreenBg, SoftGreenBorder),
+            NavItemSpec(MainTab.PLAYLISTS, R.string.nav_playlists, AuraIcons.QueueMusic, SoftIndigo, SoftIndigoBg, SoftIndigoBorder),
+            NavItemSpec(MainTab.SETTINGS, R.string.nav_settings, Icons.Filled.Settings, SoftSlateBlue, SoftSlateBlueBg, Color(0xFFC4D1E2))
         )
     }
     val selectedIndex = items.indexOfFirst { it.tab == selectedTab }.coerceAtLeast(0)
@@ -1331,15 +1418,27 @@ private fun GlassSideNavigationRail(
     }
 
     val railShape = RoundedCornerShape(28.dp)
-    val railBackgroundColor = if (colors.isDark) {
-        Color.Black.copy(alpha = 0.90f)
-    } else {
-        Color.White
+    val railBackgroundBrush = remember(colors.isDark) {
+        if (colors.isDark) {
+            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.92f), Color.Black.copy(alpha = 0.94f)))
+        } else {
+            Brush.linearGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.94f),
+                    Color(0xFFF1F6FF).copy(alpha = 0.90f),
+                    Color(0xFFE7EFFD).copy(alpha = 0.88f)
+                )
+            )
+        }
     }
-    val railBorderColor = if (colors.isDark) {
-        Color(0xFF27272A).copy(alpha = 0.55f)
-    } else {
-        Color(0xFFCBD5E1).copy(alpha = 0.78f)
+    val railBorderBrush = remember(colors.isDark) {
+        Brush.linearGradient(
+            colors = if (colors.isDark) {
+                listOf(Color(0xFF27272A).copy(alpha = 0.55f), Color(0xFF18181B).copy(alpha = 0.45f))
+            } else {
+                listOf(Color.White.copy(alpha = 0.98f), Color(0xFFC5D5EE).copy(alpha = 0.82f))
+            }
+        )
     }
     Box(
         modifier = Modifier
@@ -1349,14 +1448,14 @@ private fun GlassSideNavigationRail(
             .navigationBarsPadding()
             .padding(vertical = 12.dp, horizontal = 10.dp)
             .shadow(
-                elevation = if (colors.isDark) 12.dp else 8.dp,
+                elevation = if (colors.isDark) 12.dp else 10.dp,
                 shape = railShape,
-                ambientColor = if (colors.isDark) Color.Black.copy(alpha = 0.60f) else Color(0xFF64748B).copy(alpha = 0.20f),
-                spotColor = if (colors.isDark) Color.Black.copy(alpha = 0.50f) else Color(0xFF475569).copy(alpha = 0.16f)
+                ambientColor = if (colors.isDark) Color.Black.copy(alpha = 0.60f) else NeuShadowCool.copy(alpha = 0.50f),
+                spotColor = if (colors.isDark) Color.Black.copy(alpha = 0.50f) else NeuShadowCool.copy(alpha = 0.38f)
             )
             .clip(railShape)
-            .background(railBackgroundColor)
-            .border(1.dp, railBorderColor, railShape)
+            .background(railBackgroundBrush)
+            .border(1.2.dp, railBorderBrush, railShape)
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -1452,7 +1551,18 @@ private fun GlassSideNavigationRail(
                 }
             }
 
-            PureWaterLiquidDroplet(
+            val activeRailItem = items[selectedIndex]
+            val activeRailBg by animateColorAsState(
+                targetValue = if (colors.isDark) lerp(Color(0xFF14141C), activeRailItem.pastelColor, 0.22f) else activeRailItem.pastelBg,
+                animationSpec = tween(durationMillis = 260),
+                label = "railActiveCircleBg"
+            )
+            val activeRailBorder by animateColorAsState(
+                targetValue = if (colors.isDark) activeRailItem.pastelColor.copy(alpha = 0.42f) else activeRailItem.pastelBorder,
+                animationSpec = tween(durationMillis = 260),
+                label = "railActiveCircleBorder"
+            )
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(slotHeightDp)
@@ -1467,20 +1577,61 @@ private fun GlassSideNavigationRail(
 
                         transformOrigin = TransformOrigin(0.5f, pivotY)
                         translationY = pos * slotHeightPx
-                        scaleY = 1f + stretch * 0.38f - squish * 0.14f
-                        scaleX = 1f + (if (isDragging) 0.14f else 0f) - stretch * 0.13f + squish * 0.13f
+                        scaleY = 1f + stretch * 0.30f - squish * 0.12f
+                        scaleX = 1f + (if (isDragging) 0.10f else 0f) - stretch * 0.10f + squish * 0.10f
                         cameraDistance = 16f * density.density
                     },
-                shape = RoundedCornerShape(18.dp),
-                motionPhaseProvider = {
-                    dropletIndex.value * 1.55f + dragVelocityBoostState.floatValue * 1.25f
-                },
-                stretchProvider = computeStretch,
-                lensLiftProvider = { if (isDragging) 1f else computeStretch().coerceIn(0f, 0.85f) },
-                animateAmbientRipple = false,
-                iosDialerLens = true,
-                ecoMode = isLowPowerMode
-            )
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(minOf(62.dp, slotHeightDp - 4.dp).coerceAtLeast(0.dp))
+                        .then(
+                            if (!colors.isDark) {
+                                Modifier.shadow(
+                                    elevation = 7.dp,
+                                    shape = CircleShape,
+                                    ambientColor = NeuShadowCool.copy(alpha = 0.50f),
+                                    spotColor = activeRailItem.pastelColor.copy(alpha = 0.22f)
+                                )
+                            } else Modifier
+                        )
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                colors = if (colors.isDark) {
+                                    listOf(lerp(activeRailBg, Color.White, 0.08f), activeRailBg)
+                                } else {
+                                    listOf(
+                                        Color.White.copy(alpha = 0.96f),
+                                        activeRailBg.copy(alpha = 0.90f),
+                                        lerp(activeRailBg, activeRailItem.pastelColor, 0.18f).copy(alpha = 0.86f)
+                                    )
+                                }
+                            )
+                        )
+                        .border(
+                            width = 1.2.dp,
+                            brush = Brush.linearGradient(
+                                colors = if (colors.isDark) listOf(activeRailBorder, activeRailBorder.copy(alpha = 0.35f)) else listOf(Color.White, activeRailBorder)
+                            ),
+                            shape = CircleShape
+                        )
+                ) {
+                    PureWaterLiquidDroplet(
+                        modifier = Modifier.fillMaxSize(),
+                        shape = CircleShape,
+                        motionPhaseProvider = {
+                            dropletIndex.value * 1.55f + dragVelocityBoostState.floatValue * 1.25f
+                        },
+                        stretchProvider = computeStretch,
+                        lensLiftProvider = { if (isDragging) 1f else computeStretch().coerceIn(0f, 0.85f) },
+                        animateAmbientRipple = false,
+                        iosDialerLens = true,
+                        ecoMode = isLowPowerMode
+                    )
+                }
+            }
 
             Column(
                 modifier = Modifier.fillMaxSize(),
@@ -1489,9 +1640,9 @@ private fun GlassSideNavigationRail(
                 items.forEachIndexed { idx, item ->
                     val isSelectedTab = selectedTab == item.tab
                     val targetLabelColor = when {
-                        isSelectedTab -> colors.accentPrimary
+                        isSelectedTab -> item.pastelColor
                         colors.isDark -> colors.textSecondary
-                        else -> Color(0xFF1B2B3A)
+                        else -> MutedDarkGrey
                     }
                     val labelColor by animateColorAsState(
                         targetValue = targetLabelColor,
@@ -1506,7 +1657,7 @@ private fun GlassSideNavigationRail(
                             .clip(RoundedCornerShape(18.dp))
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
-                                indication = ripple(color = colors.accentPrimary.copy(alpha = 0.22f)),
+                                indication = ripple(color = item.pastelColor.copy(alpha = 0.22f)),
                                 onClick = { onSelectTab(item.tab) }
                             )
                             .testTag("rail_tab_${item.tab.route}"),
@@ -1530,6 +1681,7 @@ private fun GlassSideNavigationRail(
                                     icon = item.icon,
                                     contentDescription = stringResource(item.labelRes),
                                     isActive = isSelectedTab,
+                                    activeColor = item.pastelColor,
                                     size = 22.dp
                                 )
                                 if (item.tab == MainTab.DOWNLOADS && (downloadCount > 0 || isDownloading)) {
@@ -1538,13 +1690,15 @@ private fun GlassSideNavigationRail(
                                             .offset(x = 6.dp, y = (-4).dp)
                                             .size(8.dp)
                                             .clip(CircleShape)
-                                            .background(if (isDownloading) colors.accentPrimary else colors.accentEmerald)
+                                            .background(if (isDownloading) item.pastelColor else SoftGreen)
                                     )
                                 }
                             }
                             Text(
                                 text = stringResource(item.labelRes),
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (isSelectedTab) FontWeight.Bold else FontWeight.Medium
+                                ),
                                 color = labelColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis

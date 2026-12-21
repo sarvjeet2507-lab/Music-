@@ -2294,9 +2294,10 @@ class LatestMusicApi(
             featuredDeewana = featuredDef?.await()
         }
 
+        val deewana = featuredDeewana
         val baseInterleaved = interleaveLists(primaryBuckets)
-        var interleaved = if (featuredDeewana != null) {
-            listOf(featuredDeewana!!) + baseInterleaved
+        var interleaved = if (deewana != null) {
+            listOf(deewana) + baseInterleaved
         } else {
             baseInterleaved
         }
@@ -2312,8 +2313,8 @@ class LatestMusicApi(
             val secondaryPage = ((saavnPage + 1) % 4) + 1
             val secondaryBuckets = fetchPool(secondaryPoolIdx, secondaryPage)
             val combinedInterleaved = interleaveLists(primaryBuckets + secondaryBuckets)
-            interleaved = if (featuredDeewana != null) {
-                listOf(featuredDeewana!!) + combinedInterleaved
+            interleaved = if (deewana != null) {
+                listOf(deewana) + combinedInterleaved
             } else {
                 combinedInterleaved
             }
@@ -2332,8 +2333,8 @@ class LatestMusicApi(
         }
         val seedRandom = kotlin.random.Random(absSeed.toLong() * 7919L + System.nanoTime())
         val shuffledPool = finalPool.shuffled(seedRandom)
-        val resultTracks = if (refreshSeed == 0 && featuredDeewana != null) {
-            val match = finalPool.firstOrNull { it.id == featuredDeewana!!.id }
+        val resultTracks = if (refreshSeed == 0 && deewana != null) {
+            val match = finalPool.firstOrNull { it.id == deewana.id }
             if (match != null) {
                 listOf(match) + shuffledPool.filterNot { it.id == match.id }.take(19)
             } else {

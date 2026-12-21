@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,11 +80,13 @@ import com.example.ui.components.GlassPanel
 import com.example.ui.components.GlassTrackRow
 import com.example.ui.components.LiquidSegmentItem
 import com.example.ui.components.LiquidWaterSegmentedBar
+import com.example.ui.components.Neu3DCircularBadge
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.formatAlbumDuration
 import com.example.ui.components.formatTimeMs
 import com.example.ui.theme.AuraGlassTheme
 import com.example.ui.theme.AuraIcons
+import com.example.ui.theme.*
 import com.example.ui.viewmodel.MusicUiState
 
 private val QUICK_SEARCH_TAGS = listOf(
@@ -259,12 +262,12 @@ fun SearchScreen(
         item(key = "search_header", contentType = "header") {
             Text(
                 text = stringResource(R.string.search_screen_title),
-                style = MaterialTheme.typography.displaySmall,
+                style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.ExtraBold),
                 color = colors.textPrimary
             )
         }
 
-        // Water Liquid Glass Search Input
+        // 3D Soft Glass Neumorphic Search Input
         item(key = "search_input_bar", contentType = "search_input") {
             val rowInteractionSource = remember { MutableInteractionSource() }
             GlassPanel(
@@ -274,7 +277,9 @@ fun SearchScreen(
                     .testTag("search_input_container"),
                 shape = RoundedCornerShape(28.dp),
                 tintColor = colors.glassStrong,
-                accentBorder = if (isSearchFocused || textFieldValue.text.isNotBlank()) colors.accentPrimary else colors.glassBorderTop,
+                borderWidth = 1.2.dp,
+                accentBorder = if (isSearchFocused || textFieldValue.text.isNotBlank()) SoftLightBlue else null,
+                elevationShadow = if (colors.isDark) 12.dp else 7.dp,
                 onClick = null
             ) {
                 Row(
@@ -284,14 +289,16 @@ fun SearchScreen(
                             interactionSource = rowInteractionSource,
                             indication = null
                         ) { openKeyboard() }
-                        .padding(start = 16.dp, end = 6.dp),
+                        .padding(start = 9.dp, end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Search,
-                        contentDescription = "Open search keyboard",
-                        tint = colors.accentPrimary,
-                        modifier = Modifier.size(22.dp)
+                    Neu3DCircularBadge(
+                        icon = Icons.Filled.Search,
+                        tint = SoftLightBlue,
+                        backgroundColor = SoftLightBlueBg,
+                        borderColor = SoftLightBlueBorder,
+                        size = 38.dp,
+                        iconSize = 18.dp
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     BasicTextField(
@@ -387,16 +394,31 @@ fun SearchScreen(
 
 
 
-        // Quick Search Suggestion Pills
+        // Quick Search Suggestion Pills (soft pastel glass chips)
         if (uiState.settings.networkMode != PlaybackNetworkMode.OFFLINE_ONLY) {
             item(key = "quick_search_pills", contentType = "quick_pills") {
+                val pillPalettes = remember {
+                    listOf(
+                        Triple(SoftLightBlue, SoftLightBlueBg, SoftLightBlueBorder),
+                        Triple(SoftMintGreen, SoftMintBg, SoftMintBorder),
+                        Triple(SoftLavender, SoftLavenderBg, SoftLavenderBorder),
+                        Triple(SoftPeachOrange, SoftPeachBg, SoftPeachBorder)
+                    )
+                }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(QUICK_SEARCH_TAGS, key = { it }, contentType = { "quick_tag" }) { tag ->
+                    itemsIndexed(QUICK_SEARCH_TAGS, key = { _, tag -> tag }, contentType = { _, _ -> "quick_tag" }) { idx, tag ->
                         val selected = uiState.searchQuery.equals(tag, ignoreCase = true)
+                        val pal = pillPalettes[idx % pillPalettes.size]
                         GlassPanel(
-                            shape = RoundedCornerShape(18.dp),
-                            tintColor = if (selected) colors.accentPrimary.copy(alpha = 0.22f) else colors.glassSubtle,
-                            accentBorder = if (selected) colors.accentPrimary else null,
+                            shape = CircleShape,
+                            tintColor = when {
+                                selected && colors.isDark -> pal.first.copy(alpha = 0.22f)
+                                selected -> pal.second
+                                colors.isDark -> colors.glassSubtle
+                                else -> colors.glassStrong
+                            },
+                            accentBorder = if (selected) pal.first else if (!colors.isDark) pal.third.copy(alpha = 0.72f) else null,
+                            elevationShadow = 3.dp,
                             onClick = {
                                 dispatchLocalQuery(TextFieldValue(tag, TextRange(tag.length)))
                             },
@@ -404,9 +426,11 @@ fun SearchScreen(
                         ) {
                             Text(
                                 text = tag,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (selected) colors.accentPrimary else colors.textSecondary,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                ),
+                                color = if (selected) pal.first else colors.textPrimary,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
                             )
                         }
                     }
@@ -507,35 +531,24 @@ fun SearchScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(colors.accentPrimary.copy(alpha = if (colors.isDark) 0.18f else 0.12f))
-                                .border(
-                                    width = 0.8.dp,
-                                    color = colors.accentPrimary.copy(alpha = 0.35f),
-                                    shape = CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = AuraIcons.ArtistMic,
-                                contentDescription = null,
-                                tint = colors.accentPrimary,
-                                modifier = Modifier.size(13.dp)
-                            )
-                        }
+                        Neu3DCircularBadge(
+                            icon = AuraIcons.ArtistMic,
+                            tint = SoftLightBlue,
+                            backgroundColor = SoftLightBlueBg,
+                            borderColor = SoftLightBlueBorder,
+                            size = 28.dp,
+                            iconSize = 15.dp
+                        )
                         Text(
                             text = if (uiState.selectedSingerGroup == SingerGroup.LOFI) {
                                 "Lo-Fi • All Singers"
                             } else {
                                 "Top Singers & Artists"
                             },
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = colors.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -543,13 +556,15 @@ fun SearchScreen(
                     }
                     GlassPanel(
                         shape = CircleShape,
-                        tintColor = colors.glassMedium
+                        tintColor = if (colors.isDark) SoftLightBlue.copy(alpha = 0.18f) else SoftLightBlueBg,
+                        accentBorder = SoftLightBlueBorder,
+                        elevationShadow = 3.dp
                     ) {
                         Text(
                             text = "${uiState.featuredSingersForGroup.size} artists",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.accentPrimary,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = SoftLightBlue,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
                 }
@@ -562,19 +577,22 @@ fun SearchScreen(
                         GlassPanel(
                             shape = CircleShape,
                             tintColor = if (selected) {
-                                colors.accentEmerald.copy(alpha = if (colors.isDark) 0.24f else 0.18f)
+                                if (colors.isDark) SoftGreen.copy(alpha = 0.24f) else SoftMintBg
                             } else {
-                                colors.glassMedium
+                                colors.glassStrong
                             },
-                            accentBorder = if (selected) colors.accentEmerald else null,
+                            accentBorder = if (selected) SoftGreen else if (!colors.isDark) Color(0xFFD0DEF4) else null,
+                            elevationShadow = if (selected) 5.dp else 3.dp,
                             onClick = { onSelectSingerGroup(group) },
                             modifier = Modifier.testTag("singer_group_${group.name.lowercase()}")
                         ) {
                             Text(
                                 text = group.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) colors.accentEmerald else colors.textSecondary,
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                ),
+                                color = if (selected) SoftGreen else colors.textSecondary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                             )
                         }
                     }
@@ -609,15 +627,17 @@ fun SearchScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = AuraIcons.History,
-                                contentDescription = null,
-                                tint = colors.accentPrimary,
-                                modifier = Modifier.size(19.dp)
+                            Neu3DCircularBadge(
+                                icon = AuraIcons.History,
+                                tint = SoftIndigo,
+                                backgroundColor = SoftIndigoBg,
+                                borderColor = SoftIndigoBorder,
+                                size = 28.dp,
+                                iconSize = 15.dp
                             )
                             Text(
                                 text = "Search History",
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                 color = colors.textPrimary
                             )
                         }
@@ -696,11 +716,13 @@ fun SearchScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = AuraIcons.History,
-                            contentDescription = null,
-                            tint = colors.accentEmerald,
-                            modifier = Modifier.size(19.dp)
+                        Neu3DCircularBadge(
+                            icon = AuraIcons.History,
+                            tint = SoftGreen,
+                            backgroundColor = SoftGreenBg,
+                            borderColor = SoftGreenBorder,
+                            size = 28.dp,
+                            iconSize = 15.dp
                         )
                         Text(
                             text = if (recentlyPlayed.isNotEmpty()) {
@@ -708,15 +730,15 @@ fun SearchScreen(
                             } else {
                                 "Recently Played"
                             },
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             color = colors.textPrimary
                         )
                     }
                     if (recentlyPlayed.isNotEmpty()) {
                         Text(
                             text = "Clear",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.textSecondary,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = SoftLightBlue,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable(onClick = onClearPlayHistory)
@@ -732,7 +754,9 @@ fun SearchScreen(
                     GlassPanel(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp),
-                        tintColor = colors.glassSubtle
+                        tintColor = if (colors.isDark) colors.glassSubtle else SoftLightBlueBg.copy(alpha = 0.65f),
+                        accentBorder = if (colors.isDark) null else SoftLightBlueBorder,
+                        elevationShadow = 5.dp
                     ) {
                         Text(
                             text = "Songs you play will appear here for instant replay.",
@@ -788,27 +812,7 @@ fun SearchScreen(
                 }
             }
 
-            // Matching Albums Section
-            if (albums.isNotEmpty()) {
-                item(key = "search_albums_header") {
-                    Text(
-                        text = "Matching Albums (${albums.size})",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = colors.textPrimary
-                    )
-                }
-                item(key = "search_albums_row") {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(albums, key = { it.id }) { album ->
-                            GlassAlbumCard(
-                                album = album,
-                                onOpenAlbum = { onOpenAlbum(album) },
-                                onPlayAlbum = { onPlayAlbum(album) }
-                            )
-                        }
-                    }
-                }
-            }
+
 
             // Matching Tracks Section
             item(key = "search_tracks_header") {

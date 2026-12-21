@@ -8,8 +8,8 @@ val ObsidianSurface = Color(0xFF000000)
 val ObsidianElevated = Color(0xFF040404)
 
 // Core Crystal Water Light Canvas (Luminous Glacial Ice Mist so white liquid glass gleams clearly)
-val CrystalLightBg = Color(0xFFF1F7FE)
-val CrystalLightSurface = Color(0xFFF7FBFF)
+val CrystalLightBg = Color(0xFFFFFFFF)
+val CrystalLightSurface = Color(0xFFFFFFFF)
 val CrystalLightElevated = Color(0xFFFFFFFF)
 
 // Luminous Aurora Accents (AMOLED Dark)
@@ -34,6 +34,52 @@ val GlassFillStrong = Color(0xFF050505)
 val GlassBorderTop = Color(0xFF1E1E1E)
 val GlassBorderBottom = Color(0xFF0E0E0E)
 val GlassHighlight = Color(0xFF0B0B0B)
+
+// Soft Multi-Color Pastel & 3D Neumorphism Theme Accents
+val SoftLogoBlue = Color(0xFF4F6DF5)
+val SoftLogoPurple = Color(0xFF7C3AED)
+val ElegantAppTitleBlue = Color(0xFF1D4ED8)
+val IcyBlueCanvasTop = Color(0xFFEDF4FF)
+val IcyBlueCanvasMid = Color(0xFFE2ECFC)
+val IcyBlueCanvasBottom = Color(0xFFE9F1FE)
+val NeuShadowCool = Color(0xFFAEC2E0)
+val NeuHighlightWhite = Color(0xFFFFFFFF)
+
+val SoftLavender = Color(0xFF7C5CE6)
+val SoftLavenderBg = Color(0xFFEEE9FF)
+val SoftLavenderBorder = Color(0xFFD7CCFC)
+val SoftPurplePlayStart = Color(0xFF9F7AEA)
+val SoftPurplePlayEnd = Color(0xFF6D4AFF)
+val SoftPurplePlayRing = Color(0xFFD9CCFC)
+
+val SoftTeal = Color(0xFF0D9488)
+val SoftTealBg = Color(0xFFE0F7F4)
+val SoftTealBorder = Color(0xFF99E6DC)
+val SoftPeachOrange = Color(0xFFEA8439)
+val SoftPeachBg = Color(0xFFFFEFE2)
+val SoftPeachBorder = Color(0xFFFAD3B4)
+val SoftMintGreen = Color(0xFF15803D)
+val SoftMintBg = Color(0xFFE2F7EA)
+val SoftMintBorder = Color(0xFFA7E3BE)
+val SoftLightBlue = Color(0xFF2563EB)
+val SoftLightBlueBg = Color(0xFFDCEBFF)
+val SoftLightBlueBorder = Color(0xFFB3D1FC)
+val DarkNavyTitle = Color(0xFF0B1E48)
+val MutedDarkGrey = Color(0xFF3E4C63)
+val SoftIndigo = Color(0xFF5561D6)
+val SoftIndigoBg = Color(0xFFE9ECFE)
+val SoftIndigoBorder = Color(0xFFC9CFF8)
+val SoftSlateBlue = Color(0xFF3B5578)
+val SoftSlateBlueBg = Color(0xFFE5ECF5)
+val SoftRosePink = Color(0xFFE05D79)
+val SoftRoseBg = Color(0xFFFFE9EE)
+val SoftRoseBorder = Color(0xFFF9C6D2)
+val SubtleBlue = Color(0xFF3B76E8)
+val SubtleBlueBg = Color(0xFFE0ECFF)
+val SubtleBlueBorder = Color(0xFFBCD5FC)
+val SoftGreen = Color(0xFF1B9E68)
+val SoftGreenBg = Color(0xFFDCF5EA)
+val SoftGreenBorder = Color(0xFFA5DFC4)
 
 // Typography Tokens (Pure Dark Defaults - High-Contrast Crisp Readability)
 val TextPrimary = Color(0xFFEAF4FA)
@@ -88,25 +134,25 @@ val DarkAuraGlassColors = AuraGlassColors(
 
 val LightAuraGlassColors = AuraGlassColors(
     isDark = false,
-    background = CrystalLightBg,
-    surface = CrystalLightSurface,
-    elevated = CrystalLightElevated,
-    accentPrimary = CrystalCyan,
-    accentEmerald = CrystalEmerald,
-    accentCoral = CrystalCoral,
-    accentAmber = CrystalAmber,
+    background = IcyBlueCanvasMid,
+    surface = Color(0xFFF3F7FE),
+    elevated = Color(0xFFFFFFFF),
+    accentPrimary = SoftLavender,
+    accentEmerald = SoftGreen,
+    accentCoral = SoftRosePink,
+    accentAmber = SoftPeachOrange,
     onAccent = Color.White,
-    glassSubtle = Color(0x8CFFFFFF),
-    glassMedium = Color(0xB5FFFFFF),
-    glassStrong = Color(0xDBFFFFFF),
+    glassSubtle = Color(0xFFF0F5FD),
+    glassMedium = Color(0xFFF6F9FF),
+    glassStrong = Color(0xFFFAFDFE),
     glassBorderTop = Color(0xFFFFFFFF),
-    glassBorderBottom = Color(0x360C2D57),
-    glassMeniscus = Color(0xF2FFFFFF),
-    glassBottomDepth = Color(0x220A305C),
-    textPrimary = Color(0xFF08172B),
-    textSecondary = Color(0xFF3E5573),
-    textMuted = Color(0xFF6B809E),
-    trackInactive = Color(0x1C0A1E3D)
+    glassBorderBottom = Color(0xFFCEDCF2),
+    glassMeniscus = Color(0xFFFFFFFF),
+    glassBottomDepth = Color(0xFFC5D5EE),
+    textPrimary = DarkNavyTitle,
+    textSecondary = Color(0xFF475A7B),
+    textMuted = Color(0xFF6B7E9E),
+    trackInactive = Color(0xFFD9E4F5)
 )
 
 data class AuraPalette(

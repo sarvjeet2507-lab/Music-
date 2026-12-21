@@ -42,10 +42,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -56,10 +58,13 @@ import com.example.data.local.TrackEntity
 import com.example.ui.components.GlassCircleIconButton
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.GlassTrackRow
+import com.example.ui.components.Neu3DCircularBadge
+import com.example.ui.components.Neu3DIcon
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.formatAlbumDuration
 import com.example.ui.theme.AuraGlassTheme
 import com.example.ui.theme.AuraIcons
+import com.example.ui.theme.*
 import com.example.ui.theme.auraPaletteForKey
 import com.example.ui.viewmodel.MusicUiState
 
@@ -167,7 +172,7 @@ private fun PlaylistsListContent(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.nav_playlists),
-                        style = MaterialTheme.typography.displaySmall,
+                        style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.ExtraBold),
                         color = colors.textPrimary
                     )
                     Text(
@@ -184,17 +189,18 @@ private fun PlaylistsListContent(
                     if (playlists.isNotEmpty()) {
                         GlassPanel(
                             modifier = Modifier.testTag("playlists_select_mode_button"),
-                            shape = RoundedCornerShape(16.dp),
+                            shape = CircleShape,
                             tintColor = if (isSelectMode) {
-                                colors.accentCoral.copy(alpha = 0.20f)
+                                SoftRoseBg
                             } else {
-                                colors.glassMedium
+                                colors.glassStrong
                             },
                             accentBorder = if (isSelectMode) {
-                                colors.accentCoral.copy(alpha = 0.65f)
+                                SoftRosePink
                             } else {
-                                colors.accentPrimary.copy(alpha = 0.40f)
+                                Color(0xFFD0DEF4)
                             },
+                            elevationShadow = 4.dp,
                             onClick = {
                                 isSelectMode = !isSelectMode
                                 selectedPlaylistIds = emptySet()
@@ -202,35 +208,40 @@ private fun PlaylistsListContent(
                         ) {
                             Text(
                                 text = if (isSelectMode) "Cancel" else "Select",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (isSelectMode) colors.accentCoral else colors.textPrimary,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (isSelectMode) SoftRosePink else colors.textPrimary,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                             )
                         }
                     }
 
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(Brush.horizontalGradient(listOf(colors.accentPrimary, colors.accentEmerald)))
+                            .shadow(
+                                elevation = 6.dp,
+                                shape = CircleShape,
+                                ambientColor = SoftGreen.copy(alpha = 0.35f)
+                            )
+                            .clip(CircleShape)
+                            .background(Brush.verticalGradient(listOf(Color(0xFF28B57A), SoftGreen)))
                             .clickable(onClick = onCreatePlaylistClick)
-                            .padding(horizontal = 14.dp, vertical = 11.dp)
+                            .padding(horizontal = 15.dp, vertical = 10.dp)
                             .testTag("create_playlist_button")
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Add,
                                 contentDescription = null,
-                                tint = colors.onAccent,
+                                tint = Color.White,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = "New",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = colors.onAccent
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White
                             )
                         }
                     }
@@ -327,8 +338,9 @@ private fun PlaylistsListContent(
                 GlassPanel(
                     modifier = Modifier.testTag("liked_songs_playlist_card"),
                     shape = RoundedCornerShape(24.dp),
-                    tintColor = colors.accentCoral.copy(alpha = if (colors.isDark) 0.16f else 0.12f),
-                    accentBorder = colors.accentCoral.copy(alpha = 0.65f),
+                    tintColor = if (colors.isDark) SoftRosePink.copy(alpha = 0.14f) else colors.glassMedium,
+                    accentBorder = if (colors.isDark) SoftRosePink.copy(alpha = 0.45f) else SoftRoseBorder.copy(alpha = 0.85f),
+                    elevationShadow = 6.dp,
                     onClick = { onOpenPlaylist(PlaylistEntity.LIKED_SONGS_ID) }
                 ) {
                     Row(
@@ -340,24 +352,34 @@ private fun PlaylistsListContent(
                         Box(
                             modifier = Modifier
                                 .size(66.dp)
+                                .shadow(
+                                    elevation = 6.dp,
+                                    shape = RoundedCornerShape(18.dp),
+                                    ambientColor = SoftRosePink.copy(alpha = 0.35f)
+                                )
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(
-                                    Brush.linearGradient(listOf(colors.accentCoral, colors.accentPrimary))
+                                    Brush.linearGradient(listOf(SoftRosePink, SoftLavender, SoftIndigo))
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = Color.White.copy(alpha = 0.55f),
+                                    shape = RoundedCornerShape(18.dp)
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Favorite,
+                            Neu3DIcon(
+                                icon = Icons.Filled.Favorite,
                                 contentDescription = "Liked Songs",
-                                tint = colors.onAccent,
-                                modifier = Modifier.size(30.dp)
+                                tint = Color.White,
+                                size = 30.dp
                             )
                         }
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = likedSongsPlaylist.playlist.name,
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                 color = colors.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -384,14 +406,14 @@ private fun PlaylistsListContent(
                                     } else {
                                         "${likedTracks.size} songs • ${formatAlbumDuration(likedDurationMs)}"
                                     },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.accentCoral
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = SoftRosePink
                                 )
                                 if (likedOfflineCount > 0) {
                                     Text(
                                         text = "• $likedOfflineCount offline",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colors.accentEmerald
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = SoftGreen
                                     )
                                 }
                             }
@@ -401,21 +423,27 @@ private fun PlaylistsListContent(
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .size(44.dp)
+                                    .shadow(
+                                        elevation = 6.dp,
+                                        shape = CircleShape,
+                                        ambientColor = SoftPurplePlayEnd.copy(alpha = 0.40f)
+                                    )
                                     .clip(CircleShape)
                                     .background(
-                                        Brush.linearGradient(
-                                            listOf(colors.accentCoral, colors.accentPrimary)
+                                        Brush.verticalGradient(
+                                            listOf(SoftPurplePlayStart, SoftPurplePlayEnd)
                                         )
                                     )
+                                    .border(1.5.dp, SoftPurplePlayRing, CircleShape)
                                     .clickable { onPlayTracks(likedTracks, 0, false) }
                                     .testTag("play_liked_songs_playlist_button"),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = AuraIcons.Play,
+                                Neu3DIcon(
+                                    icon = AuraIcons.Play,
                                     contentDescription = "Play Liked Songs",
-                                    tint = colors.onAccent,
-                                    modifier = Modifier.size(20.dp)
+                                    tint = Color.White,
+                                    size = 20.dp
                                 )
                             }
                         }
@@ -429,24 +457,27 @@ private fun PlaylistsListContent(
                 GlassPanel(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(24.dp),
-                    tintColor = colors.glassSubtle
+                    tintColor = colors.glassMedium,
+                    elevationShadow = 6.dp
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(28.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            imageVector = AuraIcons.QueueMusic,
-                            contentDescription = null,
-                            tint = colors.accentPrimary,
-                            modifier = Modifier.size(40.dp)
+                        Neu3DCircularBadge(
+                            icon = AuraIcons.QueueMusic,
+                            tint = SoftIndigo,
+                            backgroundColor = SoftIndigoBg,
+                            borderColor = SoftIndigoBorder,
+                            size = 56.dp,
+                            iconSize = 28.dp
                         )
                         Text(
                             text = stringResource(R.string.empty_playlists_title),
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             color = colors.textPrimary
                         )
                         Text(

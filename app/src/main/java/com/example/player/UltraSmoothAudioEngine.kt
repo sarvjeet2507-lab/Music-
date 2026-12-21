@@ -13,9 +13,9 @@ enum class SoundQualityProfile(
     val description: String
 ) {
     DOLBY_ATMOS_VISION_8K(
-        label = "Dolby Atmos Vision 8K (32-bit / 64-bit)",
+        label = "Dolby Atmos Vision 8K",
         shortBadge = "8K DOLBY ATMOS",
-        description = "Master-grade 32-bit/64-bit 8K spatial audio with extreme clarity & cinematic height"
+        description = "Master-grade 8K spatial audio with extreme clarity & cinematic height"
     ),
     DOLBY_ATMOS_VISION_4K(
         label = "Dolby Atmos Vision 4K (Hi-Res Studio)",
@@ -23,9 +23,9 @@ enum class SoundQualityProfile(
         description = "High-definition 4K spatial mastering with rich surround staging"
     ),
     ULTRA_HD(
-        label = "Ultra HD 32-bit",
+        label = "Ultra HD Hi-Res",
         shortBadge = "ULTRA HD",
-        description = "32-bit Hi-Res clarity, wide studio headroom & crystal detail"
+        description = "Hi-Res clarity, wide studio headroom & crystal detail"
     ),
     DOLBY_ATMOS(
         label = "Dolby Atmos",

@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -80,6 +81,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -99,6 +101,12 @@ import androidx.lifecycle.compose.currentStateAsState
 import com.example.R
 import com.example.data.remote.ArtworkCache
 import com.example.ui.theme.AuraGlassTheme
+import com.example.ui.theme.IcyBlueCanvasBottom
+import com.example.ui.theme.IcyBlueCanvasMid
+import com.example.ui.theme.IcyBlueCanvasTop
+import com.example.ui.theme.NeuHighlightWhite
+import com.example.ui.theme.NeuShadowCool
+import com.example.ui.theme.SoftLightBlue
 import com.example.ui.theme.auraPaletteForKey
 import kotlin.math.abs
 import kotlin.math.cos
@@ -192,12 +200,22 @@ fun DynamicAuraBackground(
         }
     }
 
+    val icyBackdropBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                IcyBlueCanvasTop,
+                IcyBlueCanvasMid,
+                IcyBlueCanvasBottom
+            )
+        )
+    }
+
     val veilBrush = remember(bgBase) {
         Brush.verticalGradient(
             colors = listOf(
-                bgBase.copy(alpha = 0.28f),
-                bgBase.copy(alpha = 0.50f),
-                bgBase.copy(alpha = 0.74f)
+                IcyBlueCanvasTop.copy(alpha = 0.56f),
+                IcyBlueCanvasMid.copy(alpha = 0.68f),
+                IcyBlueCanvasBottom.copy(alpha = 0.78f)
             )
         )
     }
@@ -208,9 +226,9 @@ fun DynamicAuraBackground(
         ambientBlurReady = true
     }
 
-    Box(modifier = modifier.fillMaxSize().background(bgBase)) {
+    Box(modifier = modifier.fillMaxSize().background(icyBackdropBrush)) {
         if (ambientBlurReady && dynamicBlurEnabled && !isSystemPowerSaver && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            // Render at 1/4 resolution (1/16th pixels) and GPU-upscale 4x for silky 20.dp blur with near-zero cost
+            // Render at 1/4 resolution (1/16th pixels) and GPU-upscale 4x for silky ambient tint with near-zero cost
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
@@ -225,7 +243,7 @@ fun DynamicAuraBackground(
                         .graphicsLayer {
                             scaleX = 4f
                             scaleY = 4f
-                            alpha = 0.11f
+                            alpha = 0.04f
                         }
                 )
             }
@@ -235,57 +253,57 @@ fun DynamicAuraBackground(
             val phase = phaseState.floatValue
             val w = size.width
             val h = size.height
-            val dx1 = cos(phase) * w * 0.14f
-            val dy1 = sin(phase) * h * 0.06f
-            val dx2 = sin(phase * 0.85f) * w * 0.16f
-            val dy2 = cos(phase * 0.85f) * h * 0.07f
-            val dx3 = cos(phase * 0.65f + 1.4f) * w * 0.12f
+            val dx1 = cos(phase) * w * 0.10f
+            val dy1 = sin(phase) * h * 0.05f
+            val dx2 = sin(phase * 0.85f) * w * 0.12f
+            val dy2 = cos(phase * 0.85f) * h * 0.05f
+            val dx3 = cos(phase * 0.65f + 1.4f) * w * 0.09f
 
-            // 1. Primary liquid caustic pool (top-left aurora water prism)
+            // 1. Soft top-left porcelain highlight
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        primaryGlow.copy(alpha = 0.34f),
-                        primaryGlow.copy(alpha = 0.10f),
+                        Color.White.copy(alpha = 0.65f),
+                        primaryGlow.copy(alpha = 0.08f),
                         Color.Transparent
                     ),
-                    center = Offset(w * 0.16f + dx1, h * 0.12f + dy1),
-                    radius = w * 0.92f
+                    center = Offset(w * 0.18f + dx1, h * 0.10f + dy1),
+                    radius = w * 0.85f
                 ),
-                radius = w * 0.92f,
-                center = Offset(w * 0.16f + dx1, h * 0.12f + dy1)
+                radius = w * 0.85f,
+                center = Offset(w * 0.18f + dx1, h * 0.10f + dy1)
             )
 
-            // 2. Secondary liquid prism bloom (mid-right hydro glow)
+            // 2. Ultra-subtle mid-right cool blue mist
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        secondaryGlow.copy(alpha = 0.28f),
-                        secondaryGlow.copy(alpha = 0.07f),
+                        Color(0xFFCFE0FF).copy(alpha = 0.28f),
+                        secondaryGlow.copy(alpha = 0.05f),
                         Color.Transparent
                     ),
-                    center = Offset(w * 0.88f + dx2, h * 0.42f + dy2),
-                    radius = w * 0.84f
+                    center = Offset(w * 0.88f + dx2, h * 0.44f + dy2),
+                    radius = w * 0.80f
                 ),
-                radius = w * 0.84f,
-                center = Offset(w * 0.88f + dx2, h * 0.42f + dy2)
+                radius = w * 0.80f,
+                center = Offset(w * 0.88f + dx2, h * 0.44f + dy2)
             )
 
-            // 3. Deep ambient refraction pool (bottom-left lift behind dock)
+            // 3. Soft lavender-blue floor glow behind dock
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        primaryGlow.copy(alpha = 0.22f),
+                        Color(0xFFDCE6FF).copy(alpha = 0.34f),
                         Color.Transparent
                     ),
-                    center = Offset(w * 0.24f + dx3, h * 0.86f - dy1 * 0.5f),
+                    center = Offset(w * 0.28f + dx3, h * 0.88f - dy1 * 0.4f),
                     radius = w * 0.72f
                 ),
                 radius = w * 0.72f,
-                center = Offset(w * 0.24f + dx3, h * 0.86f - dy1 * 0.5f)
+                center = Offset(w * 0.28f + dx3, h * 0.88f - dy1 * 0.4f)
             )
 
-            // 4. Adaptive crystal veil (keeps text razor-sharp over soft ambient glow, zero waves)
+            // 4. Calm icy-blue crystal veil for crisp dark-navy readability
             drawRect(brush = veilBrush)
         }
     }
@@ -1403,9 +1421,9 @@ fun LiquidWaterSegmentedBar(
                 } else Modifier
             ),
         shape = RoundedCornerShape(outerCornerRadius),
-        tintColor = if (colors.isDark) Color(0xFF000000) else Color(0xFFF6F9FC),
-        borderWidth = 1.3.dp,
-        accentBorder = if (colors.isDark) Color(0xFF242428) else Color.White,
+        tintColor = if (colors.isDark) Color(0xFF000000) else Color(0xFFEDF3FC),
+        borderWidth = 1.2.dp,
+        accentBorder = if (colors.isDark) Color(0xFF242428) else Color(0xFFD0DEF4),
         waterTextureIntensity = 0.0f
     ) {
         // Pure-plane 4K 3D Black (Dark Mode) / Pure-plane 4K 3D White (Light Mode)
@@ -1570,12 +1588,12 @@ fun LiquidWaterSegmentedBar(
             ) {
                 items.forEachIndexed { idx, item ->
                     val isSelectedSegment = clampedSelected == idx
-                    val activeTextColor = item.activeColor ?: if (colors.isDark) colors.accentPrimary else Color(0xFF0F172A)
+                    val activeTextColor = item.activeColor ?: if (colors.isDark) colors.accentPrimary else SoftLightBlue
                     val segmentTextColor by animateColorAsState(
                         targetValue = when {
                             isSelectedSegment -> activeTextColor
                             colors.isDark -> colors.textSecondary
-                            else -> Color(0xFF475569)
+                            else -> Color(0xFF3E4C63)
                         },
                         animationSpec = tween(durationMillis = 200),
                         label = "segColor_$idx"
@@ -1633,8 +1651,8 @@ fun GlassPanel(
     val colors = AuraGlassTheme.colors
     val liquidGlass = AuraGlassTheme.liquidGlassEnabled
     val resolvedTint = tintColor ?: colors.glassSubtle
-    // Clean, cohesive crystal-clear water liquid-glass texture across Light Mode; 100% pure black in Dark Mode
-    val resolvedTextureIntensity = if (colors.isDark) 0f else (waterTextureIntensity ?: 0.34f).coerceIn(0f, 1.0f)
+    // Soft 3D Glass Neumorphism bevel border (white top-left sheen, subtle icy-blue/accent bottom-right rim)
+    val resolvedTextureIntensity = if (colors.isDark) 0f else (waterTextureIntensity ?: 0.14f).coerceIn(0f, 1.0f)
     val borderBrush = remember(liquidGlass, colors.isDark, accentBorder, colors.glassBorderBottom) {
         if (liquidGlass) {
             Brush.linearGradient(
@@ -1648,11 +1666,10 @@ fun GlassPanel(
                     )
                 } else {
                     listOf(
-                        Color.White.copy(alpha = 0.96f),
-                        accentBorder?.copy(alpha = 0.82f) ?: Color(0xFFEAF7FF).copy(alpha = 0.78f),
-                        colors.glassBorderBottom,
-                        accentBorder?.copy(alpha = 0.44f) ?: Color(0xFFEAF7FF).copy(alpha = 0.40f),
-                        Color.White.copy(alpha = 0.76f)
+                        NeuHighlightWhite.copy(alpha = 0.98f),
+                        accentBorder?.copy(alpha = 0.72f) ?: Color(0xFFEAF2FF).copy(alpha = 0.90f),
+                        accentBorder?.copy(alpha = 0.50f) ?: Color(0xFFCFDDF2).copy(alpha = 0.85f),
+                        NeuHighlightWhite.copy(alpha = 0.72f)
                     )
                 }
             )
@@ -1666,7 +1683,7 @@ fun GlassPanel(
         }
     }
 
-    // Pure water droplet color (crystal aqua / glass water refractions)
+    // Translucent white-glass neumorphic body honoring resolvedTint in Light Mode; pure OLED black in Dark Mode
     val liquidBodyBrush = remember(liquidGlass, colors.isDark, resolvedTint, colors.surface) {
         if (!liquidGlass) {
             val solidBase = if (colors.isDark) Color(0xFF090D16) else colors.surface
@@ -1679,12 +1696,11 @@ fun GlassPanel(
                 )
             )
         } else {
-            Brush.verticalGradient(
-                colors = listOf(
-                    Color(0xFFF0F9FF).copy(alpha = 0.88f),
-                    Color(0xFFE0F2FE).copy(alpha = 0.72f),
-                    Color(0xFFBAE6FD).copy(alpha = 0.46f)
-                )
+            val topLight = lerp(Color.White, resolvedTint, 0.28f).copy(alpha = 0.94f)
+            val midBody = lerp(Color(0xFFF6F9FF), resolvedTint, 0.58f).copy(alpha = 0.88f)
+            val bottomSoft = lerp(Color(0xFFEAF2FD), resolvedTint, 0.72f).copy(alpha = 0.84f)
+            Brush.linearGradient(
+                colors = listOf(topLight, midBody, bottomSoft)
             )
         }
     }
@@ -1693,8 +1709,8 @@ fun GlassPanel(
         Modifier.shadow(
             elevation = elevationShadow,
             shape = shape,
-            ambientColor = (accentBorder ?: colors.accentPrimary).copy(alpha = 0.16f),
-            spotColor = (accentBorder ?: colors.accentPrimary).copy(alpha = 0.13f)
+            ambientColor = NeuShadowCool.copy(alpha = 0.42f),
+            spotColor = (accentBorder ?: NeuShadowCool).copy(alpha = 0.30f)
         )
     } else Modifier
 
@@ -2004,7 +2020,13 @@ fun GlassSeekBar(
                 cornerRadius = corner
             )
 
-            val thumbX = (size.width * displayFraction).coerceIn(9.dp.toPx(), size.width - 9.dp.toPx())
+            val thumbPad = 9.dp.toPx()
+            val maxThumbX = (size.width - thumbPad).coerceAtLeast(thumbPad)
+            val thumbX = if (size.width <= thumbPad * 2f) {
+                size.width / 2f
+            } else {
+                (size.width * displayFraction).coerceIn(thumbPad, maxThumbX)
+            }
             drawCircle(
                 color = startCol.copy(alpha = 0.35f),
                 radius = 12.dp.toPx() * thumbScale,
@@ -2016,6 +2038,128 @@ fun GlassSeekBar(
                 center = Offset(thumbX, centerY)
             )
         }
+    }
+}
+
+/**
+ * Subtle sculpted 3D icon with natural cast shadow, micro-bevel extrusion,
+ * crisp colored face, and delicate top-left specular highlight.
+ */
+@Composable
+fun Neu3DIcon(
+    icon: ImageVector,
+    contentDescription: String?,
+    tint: Color,
+    size: Dp = 20.dp,
+    modifier: Modifier = Modifier
+) {
+    val colors = AuraGlassTheme.colors
+    val extrudeColor = lerp(tint, if (colors.isDark) Color.Black else Color(0xFF0B1E48), if (colors.isDark) 0.50f else 0.34f)
+    val shadowColor = (if (colors.isDark) Color.Black else Color(0xFF0B1E48)).copy(alpha = if (colors.isDark) 0.60f else 0.16f)
+
+    Box(
+        modifier = modifier.size(size + 3.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = shadowColor,
+            modifier = Modifier
+                .size(size)
+                .offset(x = 0.6.dp, y = 1.6.dp)
+        )
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = extrudeColor,
+            modifier = Modifier
+                .size(size)
+                .offset(x = 0.15.dp, y = 0.85.dp)
+        )
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(size)
+        )
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = if (colors.isDark) 0.22f else 0.32f),
+            modifier = Modifier
+                .size(size)
+                .offset(x = (-0.25).dp, y = (-0.3).dp)
+        )
+    }
+}
+
+/**
+ * Soft raised 3D circular neumorphic icon badge for section headers and accents.
+ */
+@Composable
+fun Neu3DCircularBadge(
+    icon: ImageVector,
+    tint: Color,
+    backgroundColor: Color,
+    borderColor: Color = tint.copy(alpha = 0.32f),
+    size: Dp = 28.dp,
+    iconSize: Dp = 15.dp,
+    modifier: Modifier = Modifier
+) {
+    val colors = AuraGlassTheme.colors
+    val badgeBrush = remember(colors.isDark, backgroundColor) {
+        if (colors.isDark) {
+            Brush.linearGradient(
+                colors = listOf(
+                    tint.copy(alpha = 0.28f),
+                    tint.copy(alpha = 0.14f)
+                )
+            )
+        } else {
+            Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.96f),
+                    backgroundColor,
+                    lerp(backgroundColor, tint, 0.12f)
+                )
+            )
+        }
+    }
+    Box(
+        modifier = modifier
+            .size(size)
+            .then(
+                if (!colors.isDark) {
+                    Modifier.shadow(
+                        elevation = 4.dp,
+                        shape = CircleShape,
+                        ambientColor = NeuShadowCool.copy(alpha = 0.45f),
+                        spotColor = tint.copy(alpha = 0.22f)
+                    )
+                } else Modifier
+            )
+            .clip(CircleShape)
+            .background(badgeBrush)
+            .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    colors = if (colors.isDark) {
+                        listOf(tint.copy(alpha = 0.48f), tint.copy(alpha = 0.18f))
+                    } else {
+                        listOf(Color.White.copy(alpha = 0.98f), borderColor)
+                    }
+                ),
+                shape = CircleShape
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Neu3DIcon(
+            icon = icon,
+            contentDescription = null,
+            tint = tint,
+            size = iconSize
+        )
     }
 }
 
